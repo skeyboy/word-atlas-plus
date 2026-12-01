@@ -32,7 +32,7 @@
 - [ ] 授权 release 构建验证：`flutter build apk --dart-define=CONTENT_LICENSE=granted` 后安装，书房正文/音频/插画可正常加载。
 - [ ] debug 构建回归：不传参数时书房仍可用（内部验证不受闸门影响）。
 - [ ] iOS 侧同样完成上述 release 验证（TestFlight 包验证一次）。
-- [ ] Web 公开预览（若启用）：确认部署侧书房远程数据不可公开访问（该渠道无 `dart.vm.product` 闸门兜底）。
+- [ ] Web 公开预览（若启用）：确认 `ContentPolicy.isWebBuild` 生效（Web 构建默认阻断书房正文），并确认部署侧静态数据不可被直连抓取。
 
 ## 5. 音频/插画来源清单
 

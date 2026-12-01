@@ -24,7 +24,8 @@
 | `ContentLicense.internalOnly / granted` | 内容授权状态枚举，默认 `internalOnly` |
 | `ContentPolicy.licenseEnv` | `String.fromEnvironment('CONTENT_LICENSE', defaultValue: 'internal')`，构建期注入 |
 | `ContentPolicy.isProductBuild` | `bool.fromEnvironment('dart.vm.product')`，release/AOT 为 true |
-| `ContentPolicy.remoteCopyrightedEnabled` | `!isProductBuild || license == granted`——debug/profile/测试始终放行；release 默认**关闭**书房远程内容 |
+| `ContentPolicy.isWebBuild` | `dart.library.js_interop` / `dart.library.html` 常量，Web 构建为 true（Web 无 AOT 标记，需单独判定） |
+| `ContentPolicy.remoteCopyrightedEnabled` | `(!isProductBuild && !isWebBuild) \|\| license == granted`——debug/profile/测试放行；release/AOT 与 Web 构建默认**关闭**书房远程内容 |
 | `ContentPolicy.distributionNoteZh` | 分发合规说明文案，供「我的 / 关于」与书房空态展示 |
 
 即：release/AOT 构建默认关闭书房远程正文，显示授权说明而非内容；仅当授权链完成后，发布构建才允许显式传入 `--dart-define=CONTENT_LICENSE=granted` 开启。上线前的构建行为验证明细见 [`docs/licensing/preflight-checklist.md`](../licensing/preflight-checklist.md) §4。

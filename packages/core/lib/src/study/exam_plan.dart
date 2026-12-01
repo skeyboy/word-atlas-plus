@@ -37,8 +37,11 @@ class ExamPlan {
       status != ExamPlanStatus.none && status != ExamPlanStatus.passed;
 }
 
-/// 目标分数 → CEFR 上限索引（A1=0..C2=5）。
-/// >=8→5(C2)  >=7→4(C1)  >=6→3(B1)  否则→2(A2)。
+/// 目标分数 → CEFR 上限索引（下标对应 `AtlasInfo.cefr`：A1=0…C2=5）。
+/// >=8→5(C2)  >=7→4(C1)  >=6→3(B2)  否则→2(B1)。
+///
+/// 注意：调研文档把 idx3 注为 B1，实际数据集 `cefr` 为
+/// `[A1, A2, B1, B2, C1, C2]`，idx3 = B2；公式本身按索引取值，无需偏移。
 int examTargetLevel(double band) {
   if (band >= 8) return 5;
   if (band >= 7) return 4;

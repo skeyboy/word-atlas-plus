@@ -11,7 +11,7 @@
 | B 内测分发 | TestFlight、企业签名、Android 内测包（限定人群） | release 构建默认关闭；需 `--dart-define=CONTENT_LICENSE=granted` 且完成授权链 |
 | C 公开上架（国际） | App Store、Google Play | 同上，且需平台合规问卷通过 |
 | D 公开上架（国内安卓商店） | 各国内应用市场 | 同上，另需软著等资质（待法务确认口径） |
-| E Web 公开预览 | 公网可访问的网页版 | 无 `dart.vm.product` 闸门兜底，需部署侧另行限制 |
+| E Web 公开预览 | 公网可访问的网页版 | `ContentPolicy.isWebBuild` 判定，Web 构建默认关闭；仍需部署侧确认数据不可直连 |
 
 ## 1. 矩阵
 
@@ -35,7 +35,7 @@
 **关键结论**：
 
 1. **A 列（内部验证）全放行**——这正是代码闸门的默认行为（release 默认关闭，debug 不受限）。
-2. **B/C/D/E 列对书房远程内容（译文/音频/插画）全线「需授权」**——即《小王子》授权链完成前，任何对外形态都必须屏蔽书房正文。代码闸门已覆盖 B/C/D（release 判定）；**E（Web）无闸门兜底，需部署侧确认不公开书房数据**。
+2. **B/C/D/E 列对书房远程内容（译文/音频/插画）全线「需授权」**——即《小王子》授权链完成前，任何对外形态都必须屏蔽书房正文。代码闸门已覆盖 B/C/D（release 判定）与 E（Web 构建判定）；**E 仍建议部署侧确认远程数据不可直连**，因为闸门只约束 App 侧请求。
 3. sfx、Reading 短文、占位封面是书房之外的次级阻断项，公开前同样要处理。
 
 ## 2. 替代方案（在授权完成或作为永久替代）
@@ -53,5 +53,5 @@
 ## 3. 与代码闸门的联动
 
 - B/C/D 渠道的 release 构建默认 `remoteCopyrightedEnabled = false`，书房显示 `ContentPolicy.distributionNoteZh` 授权说明而非正文；只有授权链完成后的构建才允许 `--dart-define=CONTENT_LICENSE=granted`。
-- E（Web）不受 `dart.vm.product` 闸门保护：若做 Web 公开预览，需在部署配置中确认书房远程数据不可访问（待与部署方案对齐）。
+- E（Web）由 `ContentPolicy.isWebBuild`（`dart.library.js_interop` / `dart.library.html`）单独判定，Web 构建默认关闭书房正文；但闸门只约束 App 侧请求，部署配置仍需确认静态数据不可被直连抓取。
 - 上线前逐项验证见 `preflight-checklist.md` §4。
