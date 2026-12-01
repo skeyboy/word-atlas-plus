@@ -1,0 +1,184 @@
+# 功能开发任务总表（线上对齐路线图）
+
+> 本文是对 `docs/research/` 四份模块调研文档的**综合与排序**，用于决策"先做什么、依赖是什么、每阶段交付什么"。
+> 详细规格（数据 schema、交互状态机、逐字文案、验收标准）见各模块调研文档，本文不重复。
+>
+> 调研对象：线上产品 `https://0xlei.tech/words/`（一手 JS chunk 取证）；对照当前 Flutter 实现。
+> 优先级：**P0** = 首版最小闭环；**P1** = 完整体验；**P2** = 增强/polish；**P3** = 仅占位。
+
+---
+
+## 1. 核心结论：线上 vs 当前的结构性差距
+
+线上导航五项为 **今日 / 图鉴 / 书房 / 练习 / 我的**，异步 chunk 另有 `Learn`、`ReadingPage`、`About`。当前 Flutter 实现以开源基础版为蓝本，存在三类差距：
+
+| 类别 | 模块 | 差距 |
+| --- | --- | --- |
+| **全新模块（当前无）** | 书房 Books | 文学名著分级阅读器：书架、章节星图、中英对照、点词查义、逐句朗读（变速/英美）、阅读设置、全屏聆听模式。数据接口已验证公开可得 |
+| **全新模块（当前无）** | 阅读 Reading | 词光短文 + T/F/NG 判断题；答题写入独立 `progress.drills`，**不计入单词复习进度**。270+ 篇数据接口已验证公开可得 |
+| **有但需对齐** | Today / Learn / Atlas / Practice / Me | 交互与文案细节差异：自动评分闭环、反馈卡、拼写字母槽、三视图+虚拟滚动、五档状态筛选、20×7 热力图、考试计划等 |
+| **当前多余** | 星图 Galaxy（独立 Tab） | 线上无独立星图导航，星图是图鉴内的"星图视图"。建议并入 Atlas，让出第 3 位 Tab 给书房 |
+
+**数据可行性已实测确认**：`books/index.json`（小王子 27 章全文/音频/插画）、`atlas/extras/readings/index.json`（270+ 篇）均公开 200。内容版权需产品/法务确认（详见 §5 风险）。
+
+---
+
+## 2. 任务总量与分布
+
+| 模块文档 | 任务 ID 段 | 数量 | 首版闭环（P0）重点 |
+| --- | --- | --- | --- |
+| today-learn.md | TL-01~28 | 28 | Learn 自动评分闭环、反馈卡、拼写字母槽 |
+| atlas-books.md | AT-01~06 / BK-01~21 | 27 | Books 数据/端口/书架/阅读器/朗读（BK-01~14）、Atlas 筛选与视图 |
+| practice-reading.md | R1~9 / P1~4 / P3b | 14 | Reading 模型/数据源/骨架、T/F/NG 答题与 `drills` 记录 |
+| me-galaxy.md | ME-01~12 / NAV-01~02 / GAL-01~05 | 19 | 统计/热力图/考试计划、导航改造、星图并入图鉴 |
+| **合计** | — | **88** | — |
+
+> 各任务的确切优先级（P0/P1/P2/P3）与验收标准见对应模块文档的 §6 任务表；本文按阶段而非优先级整合。
+
+---
+
+## 3. 分阶段交付路线
+
+> 阶段按依赖关排序；同一阶段内任务可并行。跨文档的依赖（如 NAV-01 依赖书房、AT-06 与 GAL-01 联动）已在任务备注中标注。
+
+### Phase 0 — 数据地基与公共底座（P0，可立即开工）
+
+先把领域模型与数据源准备好，后续所有模块都依赖这些。
+
+| 任务 | 内容 | 文档 |
+| --- | --- | --- |
+| BK-01 | Books 领域 freezed 模型 + 严格校验 DTO | atlas-books |
+| BK-02 | `core/ports` 新增 `BooksSource` / `BooksStore` 端口 | atlas-books |
+| BK-03 | network `BooksApi` / `RemoteBooksSource`（缓存/404/HTML 兜底） | atlas-books |
+| BK-04 | storage `LocalBooksStore`（两套 key、校验、导入导出） | atlas-books |
+| R1 | Reading freezed 模型 + `[[id\|text]]` 解析 + `Progress.drills` 字段 | practice-reading |
+| R2 | `ReadingSource` 端口 + network 实现（含重试/校验） | practice-reading |
+| TL-28 | core 扩展：`wordOfTheDay`/`addExtraNew`/`SfxPlayer` / settings 字段 | today-learn |
+| — | `Progress.version` 递增 + 迁移：为 `drills` / books 状态做向后兼容 | 跨模块（ME-09/BK-20/R1） |
+
+> **决策点 D1**：Books/Reading 状态"并入 `Progress`"还是"独立 SharedPreferences key"。路线图默认**并入 `Progress` + 版本迁移**（备份统一），需产品确认。
+
+### Phase 1 — 打通最小可用闭环（P0）
+
+目标是"能读书、能答题、学习交互正确、导航切到线上形态"。
+
+| 任务 | 内容 | 文档 |
+| --- | --- | --- |
+| BK-05~06 | `feature_books` 骨架 + 路由/DI + 书架 UI（含 8 本占位卡） | atlas-books |
+| BK-08~10 | 章节加载页 + 阅读器骨架 + 段落/词级渲染（三模式） | atlas-books |
+| BK-11~14 | 点词查义 + 阅读设置 + 朗读引擎 + 底部播放器 | atlas-books |
+| BK-16 | 滚动进度 / 已读判定 / 书签 / 恢复位置 | atlas-books |
+| R3 | `feature_reading` 骨架 + `ReadingRoute` + 双 Tab | practice-reading |
+| R7~8 | T/F/NG 答题 + 独立 `drills` 记录 | practice-reading |
+| TL-01~05 | Learn：键盘支持、反馈卡、自动评分闭环、选项样式、拼写字母槽 | today-learn |
+| AT-01~02 | Atlas：搜索升级 + 五档状态/话题筛选 | atlas-books |
+| ME-01~04 | Me：统计对齐、热力图、考试计划、dailyNew 1–200 | me-galaxy |
+| NAV-01 | 导航对齐：移除 `GalaxyRoute`，加入 `ReadRoute`（书房壳） | me-galaxy |
+
+> **决策点 D2**：Learn 是否彻底移除手动评分四按钮（TL-03）以对齐线上自动评分，或保留"专家模式"开关。
+> **决策点 D3**：星图去留——路线图默认"并入 Atlas 星图视图"（GAL-01），需 lead/产品拍板；若完全移除，GAL-01~05 取消。
+
+### Phase 2 — 完整体验（P1）
+
+| 模块 | 任务 | 内容 |
+| --- | --- | --- |
+| Books | BK-07, BK-15, BK-17, BK-19, BK-20 | 书详情星图、全屏聆听、章末词表、平台适配、备份集成 |
+| Reading | R4~6, R9 | 短文列表/筛选、正文 token 渲染、查词弹层、本地化与回归 |
+| Today/Learn | TL-06~14, TL-15~19, TL-28 | 慢速/音效/动效/总结、Today 三态卡/ greet/streak/每日一词 |
+| Atlas | AT-04~05 | 虚拟滚动、词卡 morph 转场 |
+| Practice | P1~2 | 选词范围、词级判定算法移植 |
+| Me/Galaxy | ME-05~11, NAV-02, GAL-01~02 | 设置补全、主题扩展、关于页、快捷键同步、星图迁移+手势 |
+
+### Phase 3 — 增强与治理（P2/P3）
+
+Books 缓存/prefetch（BK-18）、可访问性埋点（BK-21）、Today 开场 canvas/考试计划/路线（TL-20~27）、Practice 句集与雅思专项入口（P3/P3b/P4）、星图 HUD/星座海报/mini 星图（GAL-03~05）、环境音归属迁移（ME-12）等。
+
+---
+
+## 4. 关键跨模块依赖链
+
+```mermaid
+flowchart LR
+  P0[Phase 0: 模型/端口/数据源] --> BK[Books 链 BK-05→21]
+  P0 --> RD[Reading 链 R3→9]
+  P0 --> LN[Learn 闭环 TL-01→14]
+  P0 --> AT[Atlas 对齐 AT-01→06]
+  AT -->|AT-06| GAL[星图并入图鉴 GAL-01→05]
+  BK -->|提供书房页| NAV[NAV-01 导航改造]
+  RD -->|短文 tab| NAV
+  GAL -->|让出 tab| NAV
+  NAV --> NAV2[NAV-02 快捷键同步]
+  BK -->|BK-12 承接环境音| ME[ME-12]
+  LN -->|TL-09 总结| GAL5[GAL-05 mini 星图]
+```
+
+**必须按顺序的三条链**：
+1. `AT-06`（星图接入 Atlas 视图）→ `GAL-01`（迁移入口）→ `NAV-01`（移除独立 tab）——否则导航改造后星图无处可达。
+2. `BK-03`（Books 数据源）→ `BK-05`（骨架）→ `BK-08`（章节页）——书房页落地前，NAV-01 不能引用空路由。
+3. `R1`（`Progress.drills`）→ `R8`（答题记录）——数据模型先行，否则答题无处落盘。
+
+**设置层契约（避免入口冲突）**：ME-04「自动计划开启时禁用手动 dailyNew 滑块」只作用于**设置页的持久化写入**；Today 的「再学 5 个新词」CTA 会用 `{extra:5, planAuto:false, dailyNew:n+5}` 做**会话内临时 settings 覆盖**绕过自动计划（TL-16），不得被滑块禁用逻辑拦截。实现上保持"持久化设置只读、会话内临时副本可覆盖"的分层，无需新增字段。
+
+---
+
+## 5. 风险与待确认（需 lead / 产品拍板）
+
+| # | 事项 | 结论 / 影响 |
+| --- | --- | --- |
+| D1（**已定**） | Books/Reading 状态并入 `Progress` vs 独立 key | **并入 `Progress` + `@Default` 迁移**（见 [decisions/d1-storage.md](decisions/d1-storage.md)）：统一备份是产品承诺，瘦 `BooksStore` 门面保解耦 |
+| D2（**已定**） | Learn 移除手动评分 or 保留专家模式 | **默认自动评分 + opt-in 专家模式**（见 [decisions/d2-rating.md](decisions/d2-rating.md)）：P0 落地自动闭环解锁 TL-03，专家模式 P2 后置 |
+| D3（**已定**） | 星图完全移除 or 并入 Atlas 视图 | **并入图鉴视图**（见 [decisions/d3-galaxy-merge.md](decisions/d3-galaxy-merge.md)）：用户已拍板；GAL-01~05 保留、NAV-01 让位书房 |
+| R-版权（**高风险**） | 《小王子》线上为**真实新译演绎作品**（早期"原创占位"结论已证伪，系 fixture 死代码）；8 本名著仅元数据无正文，《老人与海》原著仍在版权期 | 见 [decisions/licensing.md](decisions/licensing.md) 与 [licensing/](licensing/README.md)：仅**内部技术验证可用、不分发**；正式上架前须完成翻译权授权链 + 分辖区法务确认，或替换为自译公有领域原著。**代码闸门已落地**：`ContentPolicy.remoteCopyrightedEnabled` 在 release/AOT 构建默认关闭书房远程内容，仅在 `--dart-define=CONTENT_LICENSE=granted` 时开启 |
+| R-公式（**已解决**） | 考试计划反推公式已从主 bundle 还原（含 `band→CEFR` 映射、天数/冲刺/落后状态判定、daily 计算），详见 today-learn.md §1.2 | 可作 ME-03/TL-22 验收标准，无需再等产品给公式 |
+| R-练习记录 | Practice 写入 `progress.typing` 保留 500 条（当前 Flutter 仅 50 条）；明确"不计入单词复习进度" | P3b 对齐容量与副标题文案，与 Reading 的 `drills` 是两条独立记录线 |
+| R-音频 | 线上用 WebAudio 裁句变速，Flutter 需原生方案（新增依赖？） | BK-13 需评估 `just_waveform` / 预处理句级音频 |
+| R-素材 | 动态插画 `scenes.json`、粒子 mood 授权未确认 | BK-15 可降级为静态题图，不阻断主链路 |
+| R-兼容性 | 线上备份 JSON schema 与当前 `fromJson` 是否完全兼容未验证 | ME-09/BK-20 需真实文件互导验证 |
+
+---
+
+## 6. 详细文档索引
+
+| 文档 | 覆盖模块 | 任务 ID |
+| --- | --- | --- |
+| [research/today-learn.md](research/today-learn.md) | Today 今日 + Learn 学习会话 | TL-01~28 |
+| [research/atlas-books.md](research/atlas-books.md) | Atlas 图鉴 + Books 书房 | AT-01~06 / BK-01~21 |
+| [research/practice-reading.md](research/practice-reading.md) | Practice 练习 + Reading 阅读 | R1~9 / P1~4 |
+| [research/me-galaxy.md](research/me-galaxy.md) | Me 我的 + Galaxy 星图 + 导航 | ME-01~12 / NAV-01~02 / GAL-01~05 |
+| [platform-adaptation.md](platform-adaptation.md) | PC Sidebar / 移动 tabbar 平台适配 | — |
+| [verification.md](verification.md) | 跨包集成验证记录 | — |
+| [licensing/README.md](licensing/README.md) | 版权授权链、分发矩阵、上线前检查清单 | — |
+
+---
+
+## 7. 当前进度（2026-12-01 批次）
+
+P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI 测试通过、macOS debug 与 Android release 构建成功）。本批次继续推进 P1：
+
+| 工作流 | 任务 | 状态 | 交付要点 |
+| --- | --- | --- | --- |
+| 公共地基 | TL-28 延伸 / 授权闸门 / 共享组件 | ✅ 已完成 | `AppSettings.examDate/targetBand/planAuto`、`BooksPrefs.highlight`、`ContentPolicy`、`HeatmapGrid`、`RingProgress`、books/me/today/galaxy 中英文案 |
+| Books | BK-12~BK-17 | ✅ 已完成 | 阅读设置弹层、句级朗读引擎（变速/英美/中英）、底部播放器与快捷键、全屏聆听 karaoke、章末雅思词表、进度恢复与已读判定 |
+| Me | ME-01~ME-04 | ✅ 已完成 | 5 项统计与空态、20×7 热力图、考试计划反推公式与 7 种状态、dailyNew 1–200 |
+| Today | TL-15~TL-19 | ✅ 已完成 | Journey 三态卡、只复习/再学 5 个、时段问候、Streak 面板、每日一词 |
+| Galaxy | GAL-02 | ✅ 已完成 | 拖拽旋转、双指/滚轮缩放、两段式点击、dwell、手势与命中反变换 |
+| 版权 | 授权链落地 | ✅ 已完成 | `docs/licensing/` 授权链/分发矩阵/上线检查清单，与 `ContentPolicy` 呼应 |
+| 路由 | 深链修复（阻断级） | ✅ 已完成 | 子路由显式小写 path，`/atlas?view=galaxy` 与 `/galaxy` 重定向恢复；新增路由契约测试 |
+
+> 本批次验收：全仓 `flutter analyze --no-pub` 无问题；9 个包/宿主共 98 条测试通过；macOS debug 与 Android release APK 构建成功。明细见 [verification.md](verification.md)。
+
+### P2 批次（同日，体验增强）
+
+| 工作流 | 任务 | 状态 | 交付要点 |
+| --- | --- | --- | --- |
+| 公共地基 | 设置字段 / 5 主题 / 文案 | ✅ 已完成 | `AppSettings.route/routeTopic/recall/wordFont/illus`；`AppPalette` + `AppTheme.options/modeOf/lightOf/darkOf`（classic/aurora/starlight 明暗 6 套）；`AppFonts`；me/about/galaxy/today/books 中英文案 |
+| Books | BK-18 缓存与 prefetch | ✅ 已完成 | `CachedBooksSource`（内存 LRU 4 章 + 磁盘 12 章/3 MiB LRU）、`index.json` 索引、相邻章 800ms 预取、断网命中磁盘可续读、设置面板缓存管理 + 离线徽标 |
+| Books | BK-19 音频会话与平台适配 | ✅ 已完成 | `AudioSessionCoordinator`（music 配置、中断暂停不自动续播、拔耳机暂停）、iOS `UIBackgroundModes=audio`；设置面板移动端底部抽屉 / 桌面 420 对话框；窗口 resize 夹滚动、输入框聚焦不抢快捷键 |
+| Me | ME-05~ME-09 | ✅ 已完成 | 起点/路线+话题/先回想/自动播放/开屏/词库(dev)/导览重置、主题 5 值、字体与插画风格、复习目标 85/90/95 分段、备份时间戳 + 30 MiB + 结果反馈 |
+| Me | ME-10~ME-12 | ✅ 已完成 | 独立关于页（7 区块）、`feature_me` 拆 `settings/` 五文件且 barrel 不变、环境音迁出 Me（书房承接） |
+| Galaxy | GAL-03 HUD | ✅ 已完成 | 放大/缩小/回到全景/随机已学/分享 PNG（RepaintBoundary + share_plus）、边界禁用、语义标签、`showHud` 嵌入开关 |
+| Today | TL-20 路线面板 | ✅ 已完成 | 六站 CEFR 双进度（seen/mastered 与图鉴同源）、起点旗标、点击 `/atlas?level=` 深链；Atlas 消费 level query（会话级） |
+
+> P2 验收：全仓 analyze 无问题；11 个包/宿主共 133 条测试通过；macOS debug 与 Android release 构建成功。明细见 [verification.md](verification.md)。
+
+**下一批（P3/P2 余项）候选**：BK-20 备份集成 Books 状态、BK-21 可访问性/埋点、AT-04 虚拟滚动、AT-05 词卡 morph、GAL-04 星座面板与海报、GAL-05 mini 星图、TL-21/22/24/25/26、ME 词库切换消费、Android `audio_service` 后台播放。

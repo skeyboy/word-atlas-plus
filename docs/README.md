@@ -4,6 +4,18 @@
 
 - [architecture.md](architecture.md)：项目定位、分层与依赖图、各包职责、宿主路由/DI 聚合、feature_me 独立运行、数据流与技术选型落点。
 - [configuration.md](configuration.md)：FVM/SDK 版本、Melos 脚本、代码生成命令与版本锁定、`AppSettings` 全部开关、FSRS 参数、API 与数据源说明。
+- [platform-adaptation.md](platform-adaptation.md)：参考 Web 的响应式发现、PC Sidebar / 移动 tabbar 的平台决策与理由、两端 shell 实现位置、断点/安全区/全屏学习/键盘与手势差异、平台特定操作清单。
+- [verification.md](verification.md)：跨包集成验证运行方式、2026-12-01 P1 批次测试矩阵、路由深链修复与授权闸门验证。
+- [licensing/README.md](licensing/README.md)：**版权授权链**——权利拆解、分发矩阵（内部/内测/上架/Web）、上线前检查清单；与 `ContentPolicy` 代码闸门对应。
+
+### 线上产品调研与开发路线（针对 0xlei.tech/words 一手取证）
+
+- [development-roadmap.md](development-roadmap.md)：**总表**——线上 vs 当前的结构性差距、88 项任务分阶段交付路线、跨模块依赖链、决策与风险。
+- [decisions/README.md](decisions/README.md)：**决策汇总**——D1 状态并入 Progress、D2 默认自动评分+专家模式、D3 星图并入图鉴（含一版三步方案）、版权合规结论（含《小王子》"原创占位"误判更正）。子文档：[d1-storage](decisions/d1-storage.md) / [d2-rating](decisions/d2-rating.md) / [d3-galaxy-merge](decisions/d3-galaxy-merge.md) / [licensing](decisions/licensing.md)。
+- [research/today-learn.md](research/today-learn.md)：今日 + 学习会话（TL-01~28）。
+- [research/atlas-books.md](research/atlas-books.md)：图鉴 + 书房全新模块（AT-01~06 / BK-01~21，含数据 schema 与从零开发规格）。
+- [research/practice-reading.md](research/practice-reading.md)：练习 + 阅读全新模块（R1~9 / P1~4，含 T/F/NG 判定与 drills 记录）。
+- [research/me-galaxy.md](research/me-galaxy.md)：我的 + 星图 + 导航改造（ME-01~12 / NAV-01~02 / GAL-01~05）。
 
 ## 快速上手
 
@@ -47,5 +59,7 @@ cd packages/core && /Users/lee/fvm/versions/3.47.8/bin/flutter test
 
 - 不要直接用系统 `flutter`（3.41.4 / Dart 3.11.1），也不要用本环境不可用的 `fvm` 包装命令；统一用绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/{flutter,dart}`。版本细节见 [configuration.md](configuration.md#sdk-与版本)。
 - 代码生成有两类：`build_runner`（freezed / retrofit / injectable / riverpod / auto_route）与 slang CLI（`dart run slang`），不要混用。
+- **分发构建与书房内容**：release/AOT 构建默认关闭远程书籍正文与音频（授权闸门）。仅在授权文件齐备后追加 `--dart-define=CONTENT_LICENSE=granted`，详见 [licensing/preflight-checklist.md](licensing/preflight-checklist.md)。
+- 新增主 tab 时必须在 `apps/{mobile,desktop}/lib/src/router.dart` 给 `MainShell` 子路由显式声明小写 `path`（如 `path: 'atlas'`），否则深链与 `RedirectRoute` 会因 PascalCase 默认路径失效；`apps/mobile/test/router_paths_test.dart` 是契约回归。
 - `*.freezed.dart`、`*.g.dart`、`router.gr.dart`、`di*.config.dart`、`strings.g.dart` 都是生成文件，不要手改。
 - 已知环境限制（2026-12-01）：macOS debug 构建正常；release AOT 受 Flutter 3.47.8 + Xcode 27 工具链影响失败（属环境问题而非代码问题），因此 `build:desktop` 脚本使用 `--debug`。

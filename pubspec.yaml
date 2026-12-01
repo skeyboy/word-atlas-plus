@@ -17,6 +17,8 @@ workspace:
   - packages/feature_practice
   - packages/feature_galaxy
   - packages/feature_me
+  - packages/feature_books
+  - packages/feature_reading
   - apps/mobile
   - apps/desktop
 

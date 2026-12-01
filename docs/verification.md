@@ -1,0 +1,138 @@
+# 跨包集成验证记录
+
+## 运行方式
+
+```bash
+cd /Volumes/PSSD/own/word-atlas-plus/packages/network
+export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH
+dart test test/atlas_flow_test.dart
+```
+
+结果：**8/8 通过**（Dart 3.13.7 / Flutter 3.47.8）。
+
+## 测试文件
+
+`packages/network/test/atlas_flow_test.dart`，纯 Dart（`package:test`），不依赖 Flutter binding。
+
+| # | 用例 | 验证内容 |
+| --- | --- | --- |
+| 1 | index.json 解析 | 7298 词、19 topics、chunk=100、6 个 CEFR 级别 |
+| 2 | WordRef.fromList | 7298 个引用、id 唯一、字段取值合理、order 连续 |
+| 3 | todayPlan | 空进度下 fresh 受 `dailyNew` 限制、due 为空、minutes ≥ 1 |
+| 4 | buildSession | 新词按 5 个一组先 intro 后 quiz、quiz 乱序且 id 不重复、选择题 4 选项含答案 |
+| 5 | reviewOnly | 仅生成 quiz、无 intro |
+| 6 | gradeFor + fsrs.review | Again/Hard/Good/Easy 四档、s>0、due>now、st 合法、preview 与 review 一致 |
+| 7 | 序列化往返 | 生产路径 `jsonEncode`→`jsonDecode`→`fromJson` 往返一致；cards / session / days / typing / bookmarks 等字段完整还原；`AppSettings` 同理 |
+| 8 | entries/0.json | 首词条 `WordEntry` 解析成功，senses / ex 非空 |
+
+## 需注意的约束与已知差距（只报告，未修改他人文件）
+
+1. **序列化约束：持久化必须经 JSON 字符串往返，不要在内存里直接 `fromJson(toJson())`。**
+   - 位置：`packages/core/lib/src/domain/progress.g.dart` 的 `_$ProgressToJson` / `_$ActiveSessionToJson`。
+   - 现象：生成的 `toJson()` 输出中，嵌套字段（`cards` / `days` / `typing` / `session` / `steps`）仍是 freezed 对象而非纯 JSON Map。因此 `Progress.fromJson(progress.toJson())`（内存直接往返）会抛 `type '_CardState' is not a subtype of type 'Map<String, dynamic>'`。
+   - **生产路径是正确且安全的**：`LocalProgressStore.saveProgress` / `exportBackup` / `importBackup` 一律走 `jsonEncode(progress.toJson())` → `jsonDecode` → `Progress.fromJson`。`jsonEncode` 会递归调用每个 freezed 子类的 `toJson()`，`jsonDecode` 后得到纯净 `Map<String, dynamic>`，强转成立。集成测试第 7 项已用该真实路径验证，往返一致、数据安全。
+   - 结论：这不是产品 bug，无需修改生成配置。只需记住"序列化往返要经过 JSON 字符串"，各嵌套模型（`CardState`/`DayStat`/`TypingRound`/`StudyStep`）自身的 `toJson/fromJson` 均正确。
+
+2. **星图手势已补齐（2026-12-01 批次）。** `feature_galaxy` 现已实现 GAL-02：拖拽旋转、双指/滚轮焦点缩放、两段式点击、dwell/长按选中、命中反变换与 reduce-motion 降级，逻辑层 `galaxy_gesture.dart` 有 17 条单测。原「仅 onTapUp」差距关闭。
+
+3. **测试首次运行出现的瞬时 `SIGTERM`（exit 137）**：`dart test` 在依赖解析阶段被外部终止；重跑后正常通过，未复现，判定为环境瞬时问题。
+
+---
+
+## 2026-12-01 P1 批次验证（Books 朗读/Me 计划/Today 三态/Galaxy 手势/授权链）
+
+### 1. 全仓静态分析
+
+`flutter analyze --no-pub`（workspace 全量）→ **No issues found**。
+
+### 2. 单元与集成测试
+
+统一加 `DART_HOOKS_DISABLED=1`（沙盒 native asset hook 限制）。
+
+| 包 | 用例数 | 覆盖 |
+| --- | --- | --- |
+| packages/core | 31 | 模型兼容 + ContentPolicy + 考试计划字段 + BooksPrefs.highlight |
+| packages/network | 8 | Atlas 数据流与序列化往返 |
+| packages/feature_reading | 6 | `[[id\|text]]` 解析 |
+| packages/feature_today | 14 | 时段问候边界、今日一词稳定性、目标公式、周柱、会话意图一次性消费 |
+| packages/feature_me | 13 | 考试计划 7 种状态、need/daily 公式、clamp 5–60、effectiveDaily 回落 |
+| packages/feature_books | 2 | 句级朗读队列构建（en/zh、无音频跳过）、章末词表排序与 24 上限 |
+| packages/feature_galaxy | 17 | 旋转/缩放钳制、命中反变换、拖拽误触、pinch 与点击互斥 |
+| apps/mobile | 6 | DI 冒烟 2 + 路由契约 4 |
+| apps/desktop | 1 | DI 冒烟 |
+
+### 3. 阻断级发现：主 tab 深链不可达（已修复）
+
+- **现象**：`/atlas?view=galaxy` 只匹配到 `MainShell` 根节点，子路由不命中；`/galaxy` 的 `RedirectRoute` 因此把用户送回首页，星图深链与 Today「查看已学词卡」跳转均失效。
+- **根因**：`AutoRoute` 对未声明 `path` 的子路由用 `route name` 生成路径（`Atlas`/`Read`/`Practice`/`Me`，PascalCase），而深链与重定向目标写的是小写 `/atlas`。auto_route 路径匹配区分大小写。
+- **修复**：两端 `apps/{mobile,desktop}/lib/src/router.dart` 的 `MainShell` children 显式声明 `path: 'atlas' | 'read' | 'practice' | 'me'`（子路径不能以 `/` 开头，写成 `/atlas` 会触发 assert）。
+- **回归**：`apps/mobile/test/router_paths_test.dart` 4/4 —— `/atlas?view=galaxy` 解析到子路由且 `view=galaxy`、`/galaxy` 重定向保留 `redirectedFrom`、`/read` `/me` `/practice` 可达、`/learn` 顶层路径正常。
+- **经验**：跨包手写 `PageRouteInfo` 时，`path` 必须与深链/重定向约定一致；新增 tab 时同步补路由契约测试。
+
+### 4. 授权闸门（ContentPolicy）
+
+- release/AOT 构建默认 `remoteCopyrightedEnabled == false`，`feature_books` 书架显示 `licenseBlocked` 空态与 `licenseNotice` 页脚，不再拉取/展示受版权保护的正文与音频。
+- 调试、profile、测试构建不受限，保证内部验证；公开分发需 `--dart-define=CONTENT_LICENSE=granted` 且授权文件齐备（见 `docs/licensing/preflight-checklist.md`）。
+- 注意：Web 构建没有 `dart.vm.product` 兜底，Web 预览必须由部署侧屏蔽书房数据访问。
+
+### 5. 构建产物
+
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `build/macos/Build/Products/Debug/word_atlas_desktop.app`（1m02s） |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `build/app/outputs/flutter-apk/app-release.apk`（60.2MB，1m04s） |
+
+构建日志仅有既有第三方告警（audio_session 未使用返回值、Metal 搜索路径缺失），无代码问题。
+
+> release APK 使用的是默认 `CONTENT_LICENSE=internal`：安装到设备后书房会走授权阻断态（显示说明而非正文），这是本批次预期的合规行为；需要验证正文时用 debug/profile 构建。
+
+---
+
+## 2026-12-01 P2 批次验证（Books 缓存/音频会话、Me 设置与关于页、Galaxy HUD、Today 路线）
+
+### 1. 全仓静态分析
+
+`flutter analyze --no-pub`（workspace 全量）→ **No issues found**。
+
+### 2. 单元与集成测试（133 条）
+
+| 包 | 用例数 | 覆盖 |
+| --- | --- | --- |
+| packages/core | 31 | 模型兼容（含 P2 新字段默认值）+ ContentPolicy |
+| packages/network | 8 | Atlas 数据流与序列化往返 |
+| packages/storage | 10 | 章级缓存：网络成功写盘、内存/磁盘命中、断网回退、prefetch 静默、章数与字节 LRU、命中刷新、损坏 JSON 回源、clearCache |
+| packages/feature_reading | 6 | `[[id\|text]]` 解析 |
+| packages/feature_today | 23 | 原 14 + 路线面板 9（6 档补零、mastered 边界 st=2&s≥21、seen 统计、空 refs、分母 0） |
+| packages/feature_me | 19 | 考试计划 13 + 设置格式 6（起点映射与钳制、备份文件名、30 MiB 边界、UTF-8 字节） |
+| packages/feature_books | 2 | 句级朗读队列、章末词表排序与 24 上限 |
+| packages/feature_galaxy | 26 | 手势 17 + HUD 9（随机选星不越界、居中 pan 反变换、缩放边界、focusScale 钳制） |
+| apps/mobile | 7 | DI 冒烟 2 + 路由契约 5（新增 `/atlas?level=B1` query 断言） |
+| apps/desktop | 1 | DI 冒烟（`BooksSource` 断言更新为 `CachedBooksSource`） |
+
+统一加 `DART_HOOKS_DISABLED=1`（沙盒 native asset hook 限制）。
+
+### 3. 本批次关键实现约束
+
+1. **缓存分层**：内存 LRU（4 章）→ 磁盘 `<appSupport>/books-cache/<book>/ch-<n>.json`（索引 `index.json`，12 章 / 3 MiB 上限，按 `lastUsed` 淘汰）→ 网络。命中磁盘时**不发网络请求**，网络失败再兜底查盘，保证断网续读已缓存章。
+2. **缓存实现 Flutter-free**：`CachedBooksSource` 不 import Flutter，目录由宿主注入（`booksCacheSupportDirectory`），因此可在 `dart test` 下用临时目录完整验证。
+3. **音频会话**：`AudioSessionConfiguration.music()` 幂等配置；`interruption begin` → pause + 标记，`end` 不自动续播；`becomingNoisy` → pause；同一次中断只提示一次。iOS 增加 `UIBackgroundModes: audio`。
+4. **平台差异**：阅读设置面板按平台/宽度切换底部抽屉与 420 桌面对话框；正文桌面 760 居中；输入框聚焦时不拦截空格/方向键；`didChangeMetrics` 后夹滚动偏移。
+5. **主题扩展**：`AppTheme.resolve(palette, brightness)` 统一出 6 套配色（classic/aurora/starlight × 明暗），组件只用 `colorScheme` 与 `AppPalette`，不写死颜色。
+6. **路线数据口径**：`mastered` 与图鉴同源（`st == stateReview && s >= masteredStability`，直接引用 core 常量），避免两处判定漂移。
+
+### 4. 构建产物
+
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `build/macos/Build/Products/Debug/word_atlas_desktop.app`（43s） |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `build/app/outputs/flutter-apk/app-release.apk`（60.6MB，1m32s） |
+
+新增插件（`share_plus`、`audio_session`、`path_provider`）在两端均链接成功；日志仅有既有 Metal 搜索路径与 Built-in Kotlin 迁移提示，无代码问题。
+
+### 5. 遗留与下一步
+
+- Android 后台长播仍无 `audio_service`/media session，切后台可能被系统回收（本轮只做音频焦点与中断）。
+- ME-05 的 `route`/`routeTopic` 已持久化，但 `feature_learn` 尚未消费「按话题取新词」，当前仅为设置项。
+- 功能导览重置只写回 `onboarded=false`，宿主未实现引导页。
+- Web 端不支持本轮星图 PNG 导出（`dart:io`），且 `CONTENT_LICENSE` 无 Web 兜底。
+

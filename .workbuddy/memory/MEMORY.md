@@ -22,3 +22,12 @@
 - Retrofit API 文件 part 名为 `.g.dart`；返回类型使用非前缀导入的 core 类型。
 - 共享依赖容器 `appLocator`（ui_kit），宿主 `@InjectableInit()` 初始化。
 - 跨包路由由宿主显式定义 PageRouteInfo 子类，不依赖 auto_route 跨包扫描。
+- **主 tab 子路由必须显式小写 `path`**（`path: 'atlas'`，不能写成 `/atlas`）：auto_route 对未声明 path 的子路由用 PascalCase 的 route name 作路径，导致 `/atlas` 深链与 `RedirectRoute` 失效。回归测试 `apps/mobile/test/router_paths_test.dart`。
+- 内容授权：`ContentPolicy`（core）在 release/AOT 默认关闭书房远程正文，发布需 `--dart-define=CONTENT_LICENSE=granted`；授权链见 `docs/licensing/`。
+
+## 已落地能力（2026-12-01 P1）
+- Books：句级朗读（just_audio，变速/英美/中英）、底部播放器+快捷键、全屏聆听 karaoke、章末雅思词表、进度恢复/已读。
+- Me：5 项统计、20×7 热力图（`HeatmapGrid`）、考试计划反推（`exam_plan.dart`）、dailyNew 1–200。
+- Today：Journey 三态卡、只复习/再学 5 个（`SessionIntent` 一次性槽）、时段问候、Streak 面板、每日一词。
+- Galaxy：GAL-02 手势（`galaxy_gesture.dart` 纯逻辑 + 命中反变换）。
+- 授权闸门：`packages/core/lib/src/licensing.dart`；文档 `docs/licensing/`。

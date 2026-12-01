@@ -8,6 +8,22 @@
 - 业务 UI 与逻辑全部落在 package 中；`apps/mobile`（iOS / Android）与 `apps/desktop`（macOS / Windows）只提供平台入口、依赖注入初始化、路由聚合和响应式外壳。
 - 词库数据来自公开静态 JSON 服务，学习进度只存本地（可导出/导入 JSON 备份）。
 
+> **产品对齐状态**：当前实现以开源基础版（`reference/word-atlas`）为蓝本。对线上产品 `https://0xlei.tech/words` 的一手调研（见 [research/](research/)）发现线上已独立迭代出当前实现的模块之外的新功能，规划中的演进方向见 [功能开发任务总表](development-roadmap.md)。
+
+### 线上产品版图 vs 当前实现（调研结论速览）
+
+线上导航为「今日 / 图鉴 / **书房** / 练习 / 我的」五项，异步 chunk 还包括 `Learn`、`ReadingPage`、`About` 等。与开源基础版/当前 Flutter 实现的关键差异：
+
+| 模块 | 线上 | 当前实现 | 结论 |
+| --- | --- | --- | --- |
+| 今日 / 学习 / 图鉴 / 练习 / 我的 | 有 | 有 | 功能细节有差异，逐项见调研文档 |
+| **书房 Books** | 有（文学名著分级阅读器：书架、章节、中英对照、点词查义、逐句朗读、阅读设置） | **无** | 全新模块，数据接口 `books/index.json` 已验证公开可得 |
+| **阅读 Reading** | 有（词光短文 + T/F/NG 判断题，明确不计入单词复习进度） | **无** | 全新模块，数据接口待确认 |
+| 星图 Galaxy | 无独立导航（开源仓库有 WebGL 星图） | 有独立 Tab（CustomPaint，仅点击拾取） | 当前多余项，去留待产品决策 |
+| 进度模型 | `progress.drills` 统一记录 read/打字练习（`{n,c,last}`） | 仅 `typing: List<TypingRound>`，无 `drills` | 新增 Reading/Books 需扩展 `Progress` 字段，保持备份兼容 |
+
+详细调研、模块内部架构设计与任务拆分见 `docs/research/{today-learn,atlas-books,practice-reading,me-galaxy}.md`。
+
 ## 分层与依赖方向
 
 > 下图中箭头 `A → B` 表示 A 的 `pubspec.yaml` 依赖 B。各 feature 对 `core/network/storage/localization/ui_kit` 的重复直连已省略，完整依赖见各包 `pubspec.yaml`。
@@ -90,14 +106,14 @@ flowchart TD
 
 ## 宿主 App 如何聚合路由与 DI
 
-两个宿主的 `lib/` 代码完全一致，仅生成的 `router.gr.dart` 中 import 的 package 名不同（`word_atlas_mobile` / `word_atlas_desktop`）。
+两个宿主共享同一套路由与 DI 聚合方式（`router.dart` / `routes.dart` / `di.dart` 结构一致），但外壳 `shell.dart` 按平台分化：**PC 为常驻可折叠 Sidebar（`_DesktopSidebar`），移动端为底部 `NavigationBar` tabbar**；`app.dart` 移动端另有 `AnnotatedRegion<SystemUiOverlayStyle>` 状态栏适配。具体见 [platform-adaptation.md](platform-adaptation.md)。生成的 `router.gr.dart` 中 import 的 package 名不同（`word_atlas_mobile` / `word_atlas_desktop`）。
 
 1. **DI 初始化**（`apps/*/lib/main.dart` → `src/di.dart`）：
    `WidgetsFlutterBinding.ensureInitialized()` → `configureDependencies()`（内部调用 `appLocator.init()`，实现来自生成的 `di.config.dart`）→ `appLocator<LocalProgressStore>().initialize()` 读取 SharedPreferences → `runApp(const ProviderScope(child: WordAtlasApp()))`。
    `appLocator` 定义在 `ui_kit/lib/src/di/locator.dart`，是全应用共享的 `GetIt.instance`；`injectable` 通过 `@LazySingleton(as: AtlasSource/ProgressStore)` 与 `@module NetworkModule` 注册实现。
 2. **主题与国际化**（`src/app.dart`）：`ref.watch(appSettingsProvider)` 决定 `ThemeMode`（`system/light/dark`），外层包 `TranslationProvider`，`MaterialApp.router` 使用 `AppRouter().config()`。
 3. **路由聚合**（`src/router.dart` + `src/routes.dart`）：`@AutoRouterConfig` 的 `AppRouter` 继承 `RootStackRouter`；`MainRoute` 是初始壳路由，子路由为 `TodayRoute / AtlasRoute / GalaxyRoute / PracticeRoute / MeRoute`；`LearnRoute` 作为独立全屏路由。由于 auto_route 生成器不扫描依赖包中的 `@RoutePage()`，宿主在 `routes.dart` 显式定义 `PageRouteInfo` 子类，把各 feature 的 Page 包装成 `PageInfo`。
-4. **外壳**（`src/shell.dart`）：`AutoTabsRouter` 管理 5 个 Tab；`Responsive` 断点（compact < 600，medium < 1000）决定 compact 用底部 `NavigationBar`、medium/expanded 用 `NavigationRail`。业务页面本身不区分平台。
+4. **外壳**（`src/shell.dart`）：`AutoTabsRouter` 管理 5 个 Tab；两端按平台分化——桌面 `_DesktopSidebar`（展开 220px / 折叠 72px，键盘 Alt/⌘/Ctrl+1~5 切页、Ctrl/⌘+B 折叠，窄屏强制折叠）；移动端 `NavigationBar`（标签常显、64px 热区、安全区由内置 `SafeArea` 处理）。`Responsive` 断点 compact < 600 / medium < 1000 仅用于桌面折叠判定与内容宽度约束。业务页面本身不区分平台。
 
 ## feature_me 如何独立运行
 
