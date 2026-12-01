@@ -13,10 +13,23 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'constellation_poster_layout.dart';
 
+/// 海报内「英文词」样式（星座名等大字文案）：委托 [AppFonts.wordStyle]，
+/// 字体族与 letterSpacing（classic 0.6 / 其余 -0.2）由 AppFonts 统一决定。
+/// 海报经 `ui.PictureRecorder` 自绘（等价 RepaintBoundary 截图），
+/// TextStyle 属性传入即可正常渲染，无需额外处理。
+TextStyle posterWordStyle(
+  String wordFont, {
+  required double fontSize,
+  Color? color,
+}) =>
+    AppFonts.wordStyle(wordFont, fontSize: fontSize, color: color);
+
 /// 渲染星座海报为 PNG 字节。
 ///
 /// 文案（[title]/[subtitle]/[name]/[progressLabel]/[footer]/[brand]）
 /// 在调用侧经 i18n 解析后传入，本模块不依赖 localization。
+/// [wordFont] 为「英文字体」设置（sans/serif/classic）：星座名与副标题行
+/// 应用对应字体族，其余说明文字保持默认；null 时维持原样式。
 Future<Uint8List> renderConstellationPoster({
   required PosterLayout layout,
   required String title,
@@ -27,6 +40,7 @@ Future<Uint8List> renderConstellationPoster({
   required String brand,
   required Color accent,
   TextStyle? brandStyle,
+  String? wordFont,
   double pixelRatio = 1.0,
 }) async {
   final ratio = pixelRatio <= 0 ? 1.0 : pixelRatio;
@@ -36,7 +50,7 @@ Future<Uint8List> renderConstellationPoster({
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder, Offset.zero & Size(w, h));
   _paint(canvas, layout, title, subtitle, name, progressLabel, footer, brand,
-      accent, brandStyle);
+      accent, brandStyle, wordFont);
   final picture = recorder.endRecording();
   try {
     final image = await picture.toImage(
@@ -66,6 +80,7 @@ void _paint(
   String brand,
   Color accent,
   TextStyle? brandStyle,
+  String? wordFont,
 ) {
   final rect = Offset.zero & Size(layout.width, layout.height);
 
@@ -99,15 +114,23 @@ void _paint(
       centerDx: layout.width / 2,
       topDy: 92);
   _drawText(canvas, subtitle,
-      style: const TextStyle(color: Colors.white54, fontSize: 28),
+      style: wordFont == null
+          ? const TextStyle(color: Colors.white54, fontSize: 28)
+          // AppFonts 在前、原样式在后：fontSize/color 以原样式为准，
+          // 字体族与 letterSpacing 由 AppFonts 提供。
+          : posterWordStyle(wordFont, fontSize: 28)
+              .merge(const TextStyle(color: Colors.white54, fontSize: 28)),
       centerDx: layout.width / 2,
       topDy: 168);
   _drawText(canvas, name,
-      style: TextStyle(
-        color: accent,
-        fontSize: 76,
-        fontWeight: FontWeight.bold,
-      ),
+      style: wordFont == null
+          ? TextStyle(
+              color: accent,
+              fontSize: 76,
+              fontWeight: FontWeight.bold,
+            )
+          : posterWordStyle(wordFont, fontSize: 76, color: accent)
+              .merge(const TextStyle(fontWeight: FontWeight.bold)),
       centerDx: layout.width / 2,
       topDy: 236);
 
@@ -174,8 +197,13 @@ void _paint(
   }
 
   // 底部：品牌名 + 提示短句（单行截断）。
+  // brandStyle（主题样式）→ 词字体（wordFont）→ 海报固定色号/字号，后者覆盖前者。
   _drawText(canvas, brand,
-      style: (brandStyle ?? const TextStyle()).merge(const TextStyle(
+      style: (brandStyle ?? const TextStyle())
+          .merge(wordFont == null
+              ? const TextStyle()
+              : posterWordStyle(wordFont, fontSize: 30))
+          .merge(const TextStyle(
         color: AppColors.goldSoft,
         fontSize: 30,
         fontWeight: FontWeight.w600,

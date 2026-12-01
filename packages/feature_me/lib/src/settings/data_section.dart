@@ -34,6 +34,7 @@ class DataSection extends ConsumerWidget {
           SettingTile(
             icon: Icons.layers,
             title: t.me.exportAll,
+            subtitle: t.me.backupAllHint,
             onTap: () => _exportAll(context, ref, t),
           ),
           SettingTile(

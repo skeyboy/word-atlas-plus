@@ -218,6 +218,8 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
         brand: '词光 Word Atlas',
         accent: theme.colorScheme.primary,
         brandStyle: theme.textTheme.titleMedium,
+        // 海报内英文文案（星座名/副标题/品牌词）跟随「英文字体」设置。
+        wordFont: ref.read(appSettingsProvider).wordFont,
       );
       await _sharePngBytes(
         bytes,
