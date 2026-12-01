@@ -12,6 +12,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'books_controller.dart';
 import 'listening_page.dart';
+import 'offline_controller.dart';
 import 'reader_audio.dart';
 import 'vocab.dart';
 
@@ -40,6 +41,9 @@ class BookChaptersPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(current?.titleZh ?? t.books.chapters),
         centerTitle: false,
+        actions: [
+          if (current != null) _OfflinePackButton(book: current),
+        ],
       ),
       body: ContentWidth(
         maxWidth: 900,
@@ -1320,6 +1324,8 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         _fieldLabel(t.books.offline),
         _cacheSummary(),
         const SizedBox(height: 8),
+        _OfflinePackSummary(bookId: widget.bookId),
+        const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
@@ -1361,3 +1367,96 @@ Widget _fieldLabel(String text) => Padding(
   padding: const EdgeInsets.only(bottom: 8, top: 4),
   child: Text(text, style: const TextStyle(fontSize: 13)),
 );
+
+/// 整书离线包入口（W3）：预下载全部章节 + 封面 + 场景插画。
+///
+/// - 授权闸门（release 内部分发构建）关闭或宿主未注册管理器时隐藏；
+/// - 下载中显示进度，失败 SnackBar 明确提示，成功显示离线徽标。
+class _OfflinePackButton extends ConsumerWidget {
+  const _OfflinePackButton({required this.book});
+
+  final Book book;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ContentPolicy.remoteCopyrightedEnabled) return const SizedBox.shrink();
+    final manager = ref.watch(bookOfflineManagerProvider);
+    if (manager == null) return const SizedBox.shrink();
+
+    final status = ref.watch(bookOfflineStatusProvider(book.id));
+    final ui = ref.watch(offlinePackDownloaderProvider(book.id));
+    final progress = ui.progress;
+
+    ref.listen(offlinePackDownloaderProvider(book.id), (_, next) {
+      final result = next.result;
+      if (result == null) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (result.success) {
+        messenger.showSnackBar(
+          SnackBar(content: const Text('离线包已就绪，无网络也可阅读本书。')),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: const Text('离线包下载失败，请检查网络后重试。')),
+        );
+      }
+    });
+
+    if (progress != null) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: Center(
+          child: Text(
+            '${progress.$1}/${progress.$2} 章',
+            style: TextStyle(fontSize: 12, color: AppColors.gold),
+          ),
+        ),
+      );
+    }
+    if (status.value?.ready ?? false) {
+      return IconButton(
+        tooltip: t.books.offlineReady,
+        icon: Icon(Icons.cloud_done_outlined, color: AppColors.gold),
+        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: const Text('离线包已就绪，无网络也可阅读本书。')),
+        ),
+      );
+    }
+    return IconButton(
+      tooltip: '下载离线包',
+      icon: const Icon(Icons.download_outlined),
+      onPressed: ui.running
+          ? null
+          : () => ref
+              .read(offlinePackDownloaderProvider(book.id).notifier)
+              .download(book),
+    );
+  }
+}
+
+/// 缓存管理面板中的整书离线包覆盖状态（W3）。
+class _OfflinePackSummary extends ConsumerWidget {
+  const _OfflinePackSummary({required this.bookId});
+
+  final String bookId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ContentPolicy.remoteCopyrightedEnabled) return const SizedBox.shrink();
+    final manager = ref.watch(bookOfflineManagerProvider);
+    if (manager == null) return const SizedBox.shrink();
+    final status = ref.watch(bookOfflineStatusProvider(bookId));
+    final progress = ref.watch(offlinePackDownloaderProvider(bookId)).progress;
+    final muted = TextStyle(fontSize: 12, color: AppColors.muted);
+    if (progress != null) {
+      return Text('整书离线包：下载中 ${progress.$1}/${progress.$2} 章',
+          style: TextStyle(fontSize: 12, color: AppColors.gold));
+    }
+    final ready = status.value?.ready ?? false;
+    if (!ready) {
+      return Text('整书离线包：未下载', style: muted);
+    }
+    final chapters = status.value?.chapters ?? 0;
+    return Text('整书离线包：已就绪（$chapters 章）', style: muted);
+  }
+}

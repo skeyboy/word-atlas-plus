@@ -9,6 +9,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'books_controller.dart';
 import 'chapter_page.dart';
+import 'offline_controller.dart';
 
 /// 线上书架中的 8 本占位书：仅元数据，无正文，点击提示敬请期待。
 const List<_Upcoming> _upcoming = <_Upcoming>[
@@ -79,7 +80,6 @@ class BooksPage extends ConsumerWidget {
     }
 
     final async = ref.watch(booksControllerProvider);
-    final source = ref.watch(booksSourceProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(t.books.title), centerTitle: false),
@@ -152,7 +152,6 @@ class BooksPage extends ConsumerWidget {
                   itemBuilder: (context, i) => _bookCard(
                     context,
                     ref,
-                    source,
                     state.index.books[i],
                     state.progress.pos[state.index.books[i].id],
                   ),
@@ -220,7 +219,6 @@ class BooksPage extends ConsumerWidget {
   Widget _bookCard(
     BuildContext context,
     WidgetRef ref,
-    BooksSource source,
     Book book,
     BookPos? pos,
   ) {
@@ -240,15 +238,7 @@ class BooksPage extends ConsumerWidget {
             Expanded(
               child: Hero(
                 tag: 'book-cover-${book.id}',
-                child: Image.network(
-                  source.coverUrl(book.id, thumb: true),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: AppColors.goldSoft,
-                    alignment: Alignment.center,
-                    child: Icon(Icons.auto_stories, color: AppColors.gold, size: 40),
-                  ),
-                ),
+                child: CachedBookCover(bookId: book.id),
               ),
             ),
             Padding(
@@ -273,6 +263,8 @@ class BooksPage extends ConsumerWidget {
                   Row(
                     children: [
                       _chip(book.level),
+                      const SizedBox(width: 6),
+                      _OfflineReadyDot(bookId: book.id),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -393,4 +385,62 @@ class _PrefetchContinueState extends State<_PrefetchContinue> {
 
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// 书架封面（W3）：优先读磁盘缓存（离线可显示），未命中回退网络加载，
+/// 两者都失败时降级现有占位样式。
+class CachedBookCover extends ConsumerWidget {
+  const CachedBookCover({super.key, required this.bookId});
+
+  final String bookId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final file = ref.watch(bookCoverFileProvider(bookId)).value;
+    final fallback = Container(
+      color: AppColors.goldSoft,
+      alignment: Alignment.center,
+      child: Icon(Icons.auto_stories, color: AppColors.gold, size: 40),
+    );
+    if (file != null && file.existsSync()) {
+      return Image.file(
+        file,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Image.network(
+          ref.watch(booksSourceProvider).coverUrl(bookId, thumb: true),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        ),
+      );
+    }
+    return Image.network(
+      ref.watch(booksSourceProvider).coverUrl(bookId, thumb: true),
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback,
+    );
+  }
+}
+
+/// 已生成整书离线包的小角标（W3）。
+class _OfflineReadyDot extends ConsumerWidget {
+  const _OfflineReadyDot({required this.bookId});
+
+  final String bookId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final manager = ref.watch(bookOfflineManagerProvider);
+    if (manager == null || !ContentPolicy.remoteCopyrightedEnabled) {
+      return const SizedBox.shrink();
+    }
+    final status = ref.watch(bookOfflineStatusProvider(bookId));
+    final ready = status.value?.ready ?? false;
+    if (!ready) return const SizedBox.shrink();
+    return Icon(
+      Icons.cloud_done_outlined,
+      size: 14,
+      color: AppColors.gold,
+      semanticLabel: t.books.offlineReady,
+    );
+  }
 }
