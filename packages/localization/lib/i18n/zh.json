@@ -86,7 +86,13 @@
     "prefsRouteTopic": "按话题成组",
     "prefsTopic": "话题",
     "prefsTopicAny": "不限话题",
-    "prefsDone": "保存"
+    "prefsDone": "保存",
+    "mistakePanelTitle": "错词重练",
+    "mistakeToday": "今日错词",
+    "mistakeTotal": "累计错词",
+    "mistakeAccuracyToday": "今日正确率",
+    "mistakeRetry": "重练 {n} 个错词",
+    "mistakeEmpty": "暂无错词"
   },
   "atlas": {
     "title": "单词图鉴",

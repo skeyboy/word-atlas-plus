@@ -2,6 +2,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'mistake_stats.dart';
 import 'today_logic.dart';
 
 part 'today_controller.g.dart';
@@ -28,6 +29,7 @@ class TodayState {
     required this.canAddFive,
     required this.wordOfDay,
     required this.wordRefs,
+    required this.mistakeStats,
   });
 
   final List<String> dueIds;
@@ -69,6 +71,9 @@ class TodayState {
 
   /// 全量词引用列表，供后台预取按 order 定位 chunk。
   final List<WordRef> wordRefs;
+
+  /// 今日 / 累计错词统计与重练候选，口径与 Progress.days 一致。
+  final MistakeStats mistakeStats;
 
   List<String> get plan => [...dueIds, ...newIds];
 
@@ -133,6 +138,7 @@ class TodayController extends _$TodayController {
       canAddFive: service.nextNew(progress, settings, 1).isNotEmpty,
       wordOfDay: wordOfTheDay(refs, now),
       wordRefs: refs,
+      mistakeStats: MistakeStats.of(progress, now: now),
     );
   }
 

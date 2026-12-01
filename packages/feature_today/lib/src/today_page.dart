@@ -9,12 +9,14 @@ import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'mistake_stats.dart';
 import 'today_controller.dart';
 import 'today_prefetch.dart';
 import 'topic_tiles.dart';
 import 'widgets/exam_banner.dart';
 import 'widgets/greeting_header.dart';
 import 'widgets/journey_card.dart';
+import 'widgets/mistake_panel.dart';
 import 'widgets/route_plan_card.dart';
 import 'widgets/streak_panel.dart';
 import 'widgets/teaser_strip.dart';
@@ -116,6 +118,11 @@ class _TodayPageState extends ConsumerState<TodayPage> {
                   ],
                   const SizedBox(height: 16),
                   StreakPanel(state: s),
+                  const SizedBox(height: 16),
+                  MistakePanel(
+                    stats: s.mistakeStats,
+                    onRetry: () => _retryMistakes(context, ref, s.mistakeStats),
+                  ),
                   if (s.wordOfDay != null) ...[
                     const SizedBox(height: 16),
                     WordOfDayCard(
@@ -205,6 +212,13 @@ class _TodayPageState extends ConsumerState<TodayPage> {
       case JourneyAction.viewLearned:
         _openAtlas(context);
     }
+  }
+
+  /// 错词重练：以错词本为唯一词源，reviewOnly 意图保证不安排新词，走既有 /learn 深链。
+  void _retryMistakes(BuildContext context, WidgetRef ref, MistakeStats stats) {
+    if (!stats.canRetry) return;
+    final retry = mistakeRetrySession(stats.retryIds);
+    unawaited(_openLearn(context, ref, ids: retry.ids, intent: retry.intent));
   }
 
   /// 写入待学 ids 与会话意图后进入 Learn；返回时刷新今日数据（进度可能已变化）。

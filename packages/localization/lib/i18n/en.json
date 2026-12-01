@@ -86,7 +86,13 @@
     "prefsRouteTopic": "By topic",
     "prefsTopic": "Topic",
     "prefsTopicAny": "Any topic",
-    "prefsDone": "Save"
+    "prefsDone": "Save",
+    "mistakePanelTitle": "Review mistakes",
+    "mistakeToday": "Mistakes today",
+    "mistakeTotal": "Total mistakes",
+    "mistakeAccuracyToday": "Accuracy today",
+    "mistakeRetry": "Review {n} mistakes",
+    "mistakeEmpty": "No mistakes yet"
   },
   "atlas": {
     "title": "Word Atlas",
