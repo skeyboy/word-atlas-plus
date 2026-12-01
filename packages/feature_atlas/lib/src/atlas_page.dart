@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_galaxy/feature_galaxy.dart';
 import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_network/network.dart' show RemoteAtlasSource;
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
 import 'atlas_word_tile.dart';
 import 'word_detail_sheet.dart';
+import 'word_morph.dart';
 
 /// 图鉴三视图；持久化值对应 [AppSettings.view]。
 enum AtlasView { grid, list, galaxy }
@@ -334,10 +336,11 @@ class _ResultArea extends ConsumerWidget {
     // 选用 PageStorageKey 而非手动缓存 offset：由框架在元素销毁/重建时
     // 自动存取，无需管理 ScrollController 生命周期与初始偏移注入。
     final sig = '${s.level ?? ''}|${s.topic ?? ''}|${s.query.trim()}';
-    Widget item(WordRef r) => _AtlasWordCard(
+    Widget item(WordRef r, {bool morph = false}) => _AtlasWordCard(
           wordRef: r,
           levelLabel: s.info.cefr[r.cefr],
           topicLabel: s.info.topics[r.topic][1],
+          morph: morph,
         );
 
     // list 视图强制单列；grid 视图沿用宽屏多列（窄屏回落单列）。
@@ -366,7 +369,8 @@ class _ResultArea extends ConsumerWidget {
         mainAxisSpacing: 12,
       ),
       itemCount: s.filtered.length,
-      itemBuilder: (context, i) => item(s.filtered[i]),
+      // 多列网格才有卡片→详情面板的 morph 空间，单列回落弹层。
+      itemBuilder: (context, i) => item(s.filtered[i], morph: true),
     );
   }
 }
@@ -378,11 +382,15 @@ class _AtlasWordCard extends ConsumerWidget {
     required this.wordRef,
     required this.levelLabel,
     required this.topicLabel,
+    this.morph = false,
   });
 
   final WordRef wordRef;
   final String levelLabel;
   final String topicLabel;
+
+  /// 网格多列视图下启用卡片→详情面板的 morph 转场。
+  final bool morph;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -396,12 +404,16 @@ class _AtlasWordCard extends ConsumerWidget {
     return Row(
       children: [
         Expanded(
-          child: AtlasWordTile(
-            ref: wordRef,
-            levelLabel: levelLabel,
-            topicLabel: topicLabel,
-            isMastered: scheduler.isMastered(card),
-            onTap: () => showWordDetail(context, wordRef.id),
+          // Builder 提供词卡自身的 BuildContext，用于取卡片 RenderBox
+          // 计算全局 rect 作为 morph 起点。
+          child: Builder(
+            builder: (tileContext) => AtlasWordTile(
+              ref: wordRef,
+              levelLabel: levelLabel,
+              topicLabel: topicLabel,
+              isMastered: scheduler.isMastered(card),
+              onTap: () => _onTapTile(tileContext),
+            ),
           ),
         ),
         IconButton(
@@ -413,6 +425,33 @@ class _AtlasWordCard extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  /// 点击词卡：满足 morph 条件时飞入详情面板，否则回落底部弹层。
+  Future<void> _onTapTile(BuildContext tileContext) async {
+    if (morph) {
+      final reduceMotion = MediaQuery.disableAnimationsOf(tileContext);
+      final imageUrl = RemoteAtlasSource.imageUrlStatic(wordRef.id);
+      final box = tileContext.findRenderObject();
+      final canMorph = shouldMorph(
+        isGrid: morph,
+        hasImage: imageUrl.isNotEmpty,
+        reduceMotion: reduceMotion,
+      );
+      if (canMorph && box is RenderBox && box.hasSize && !box.size.isEmpty) {
+        final from = box.localToGlobal(Offset.zero) & box.size;
+        if (!from.isEmpty) {
+          await showWordMorph(
+            tileContext,
+            id: wordRef.id,
+            from: from,
+            imageUrl: imageUrl,
+          );
+          return;
+        }
+      }
+    }
+    await showWordDetail(tileContext, wordRef.id);
   }
 
   Future<void> _toggleBookmark(WidgetRef ref) async {
