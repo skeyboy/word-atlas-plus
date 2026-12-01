@@ -10,6 +10,7 @@ dependencies:
   word_atlas_core:
     path: ../core
   retrofit: ^4.10.0
+  injectable: ^3.0.0
   dio: ^5.9.0
   freezed_annotation: ^3.1.0
   json_annotation: ^4.12.0
@@ -19,3 +20,4 @@ dev_dependencies:
   retrofit_generator: ^10.3.3
   freezed: 4.0.1
   json_serializable: ^6.15.2
+  injectable_generator: ^3.1.3
