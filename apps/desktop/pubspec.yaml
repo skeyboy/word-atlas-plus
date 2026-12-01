@@ -31,6 +31,10 @@ dependencies:
     path: ../../packages/feature_galaxy
   word_atlas_feature_me:
     path: ../../packages/feature_me
+  word_atlas_feature_books:
+    path: ../../packages/feature_books
+  word_atlas_feature_reading:
+    path: ../../packages/feature_reading
   flutter_riverpod: ^3.5.0
   riverpod_annotation: ^4.0.8
   auto_route: ^11.2.0

@@ -1,7 +1,77 @@
+import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_network/network.dart';
+import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'di.config.dart';
 
+/// 宿主依赖装配：injectable 生成的配置 + 显式注册跨包依赖。
+/// network/storage 包的 @LazySingleton/@module 注解只在其各自的
+/// injectable 配置中生效，宿主 @InjectableInit() 不会扫描依赖包，
+/// 因此这里必须显式注册，保证 `appLocator<ProgressStore>()` 等可用。
 @InjectableInit()
-Future<void> configureDependencies() async => appLocator.init();
+Future<void> configureDependencies() async {
+  appLocator.init();
+
+  // ---- storage ----
+  if (!appLocator.isRegistered<ProgressStore>()) {
+    final store = LocalProgressStore();
+    appLocator.registerLazySingleton<ProgressStore>(() => store);
+    appLocator.registerLazySingleton<LocalProgressStore>(() => store);
+  }
+  if (!appLocator.isRegistered<BooksStore>()) {
+    appLocator.registerLazySingleton<BooksStore>(
+      () => BooksStore(appLocator<ProgressStore>()),
+    );
+  }
+
+  // ---- network ----
+  if (!appLocator.isRegistered<Dio>()) {
+    appLocator.registerLazySingleton<Dio>(
+      () => Dio(
+        BaseOptions(
+          baseUrl: 'https://0xlei.tech/words/',
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 20),
+        ),
+      ),
+    );
+  }
+  if (!appLocator.isRegistered<AtlasApi>()) {
+    appLocator.registerLazySingleton<AtlasApi>(
+      () => AtlasApi(appLocator<Dio>()),
+    );
+  }
+  if (!appLocator.isRegistered<BooksApi>()) {
+    appLocator.registerLazySingleton<BooksApi>(
+      () => BooksApi(appLocator<Dio>()),
+    );
+  }
+  if (!appLocator.isRegistered<ReadingApi>()) {
+    appLocator.registerLazySingleton<ReadingApi>(
+      () => ReadingApi(appLocator<Dio>()),
+    );
+  }
+
+  // ---- 数据源（core 端口 -> network 实现）----
+  if (!appLocator.isRegistered<AtlasSource>()) {
+    appLocator.registerLazySingleton<AtlasSource>(
+      () => RemoteAtlasSource(appLocator<AtlasApi>()),
+    );
+  }
+  if (!appLocator.isRegistered<BooksSource>()) {
+    appLocator.registerLazySingleton<BooksSource>(
+      () => CachedBooksSource(
+        RemoteBooksSource(appLocator<BooksApi>()),
+        cacheDirectory: booksCacheSupportDirectory,
+      ),
+    );
+  }
+  if (!appLocator.isRegistered<ReadingSource>()) {
+    appLocator.registerLazySingleton<ReadingSource>(
+      () => RemoteReadingSource(appLocator<ReadingApi>()),
+    );
+  }
+}

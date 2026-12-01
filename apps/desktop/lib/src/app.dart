@@ -11,17 +11,13 @@ class WordAtlasApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
-    final mode = switch (settings.theme) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
+    final mode = AppTheme.modeOf(settings.theme);
     return TranslationProvider(
       child: MaterialApp.router(
         title: '词光 · Word Atlas',
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.lightOf(settings.theme),
+        darkTheme: AppTheme.darkOf(settings.theme),
         themeMode: mode,
         routerConfig: AppRouter().config(),
       ),

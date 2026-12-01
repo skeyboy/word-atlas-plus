@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:word_atlas_mobile/src/router.dart';
+
+/// 路由路径契约：主 tab 深链与旧 `/galaxy` 入口必须可达。
+///
+/// 踩坑记录：auto_route 对未声明 `path` 的子路由会用 route name（PascalCase，
+/// 如 `Atlas`）作为路径，导致 `/atlas`、`/galaxy` 重定向全部落到 MainShell 根节点。
+/// 修复方式是在 `router.dart` 的 MainShell children 上显式声明小写 `path`
+/// （子路径不能以 `/` 开头）。本测试锁定该契约。
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final router = AppRouter();
+
+  test('图鉴深链 /atlas?view=galaxy 解析到图鉴子路由', () {
+    final matches = router.matcher.match('/atlas?view=galaxy');
+    expect(matches, isNotNull);
+    final shell = matches!.last;
+    expect(shell.name, 'MainShell');
+    final children = shell.children ?? const [];
+    expect(children, isNotEmpty, reason: '应匹配到 MainShell 的子路由');
+    final atlas = children.last;
+    expect(atlas.path, 'atlas');
+    expect(atlas.queryParams.getString('view'), 'galaxy');
+  });
+
+  test('旧星图入口 /galaxy 重定向到图鉴星图视图', () {
+    final matches = router.matcher.match('/galaxy');
+    expect(matches, isNotNull);
+    final shell = matches!.last;
+    final atlas = (shell.children ?? const []).last;
+    expect(atlas.path, 'atlas');
+    expect(atlas.queryParams.getString('view'), 'galaxy');
+    expect(
+      matches.any((m) => m.redirectedFrom == '/galaxy'),
+      isTrue,
+      reason: '应保留重定向来源，说明 /galaxy 被 RedirectRoute 接住',
+    );
+  });
+
+  test('书房 /read 与我的 /me 子路由可达', () {
+    for (final path in ['/read', '/me', '/practice']) {
+      final matches = router.matcher.match(path);
+      expect(matches, isNotNull, reason: '$path 应可匹配');
+      expect((matches!.last.children ?? const []), isNotEmpty, reason: '$path 应匹配到子路由');
+    }
+  });
+
+  test('学习页 /learn 为顶层显式路径', () {
+    final matches = router.matcher.match('/learn');
+    expect(matches, isNotNull);
+    expect(matches!.last.path, '/learn');
+  });
+
+  test('图鉴级别深链 /atlas?level=B1 携带 query 到子路由', () {
+    final matches = router.matcher.match('/atlas?level=B1');
+    expect(matches, isNotNull);
+    final atlas = (matches!.last.children ?? const []).last;
+    expect(atlas.path, 'atlas');
+    expect(atlas.queryParams.getString('level'), 'B1');
+  });
+}

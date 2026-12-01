@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -11,18 +12,32 @@ class WordAtlasApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
-    final mode = switch (settings.theme) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
+    final mode = AppTheme.modeOf(settings.theme);
     return TranslationProvider(
       child: MaterialApp.router(
         title: '词光 · Word Atlas',
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.lightOf(settings.theme),
+        darkTheme: AppTheme.darkOf(settings.theme),
         themeMode: mode,
+        // 状态栏图标随实际生效的主题切换（ThemeMode.system 亦跟随系统）。
+        // 学习页是 /learn 独立全屏路由，内部可自行用 AnnotatedRegion 覆盖沉浸样式。
+        builder: (context, child) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+              systemStatusBarContrastEnforced: false,
+              systemNavigationBarColor: isDark ? AppColors.nightCard : Colors.white,
+              systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         routerConfig: AppRouter().config(),
       ),
     );
