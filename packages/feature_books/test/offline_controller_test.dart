@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_books/src/offline_controller.dart';
 import 'package:word_atlas_network/network.dart';
+import 'package:word_atlas_storage/storage.dart';
 
 Chapter _chapter(String book, int n) => Chapter(
       book: book,
@@ -161,6 +162,123 @@ void main() {
     final result =
         container.read(offlinePackDownloaderProvider('b1')).result;
     expect(result?.success, isTrue);
+  });
+
+  test('OfflinePackState：三态标签与修复判定', () {
+    final ready = OfflinePackState.fromCoverage(
+      const BookOfflineCoverage(
+        marked: true,
+        cachedChapters: <int>[1, 2],
+        totalChapters: 2,
+        complete: true,
+      ),
+    );
+    expect(ready.phase, OfflinePackPhase.ready);
+    expect(ready.label, '已就绪');
+    expect(ready.needsRepair, isFalse);
+
+    final partial = OfflinePackState.fromCoverage(
+      const BookOfflineCoverage(
+        marked: true,
+        cachedChapters: <int>[2, 3],
+        totalChapters: 3,
+        complete: false,
+      ),
+    );
+    expect(partial.phase, OfflinePackPhase.partial);
+    expect(partial.label, '部分缓存（2/3 章）');
+    expect(partial.needsRepair, isTrue);
+
+    final absent = OfflinePackState.fromCoverage(BookOfflineCoverage.empty);
+    expect(absent.phase, OfflinePackPhase.notDownloaded);
+    expect(absent.label, '未下载');
+  });
+
+  test('未注册管理器：离线状态为未下载', () async {
+    final container = containerWith(null);
+    addTearDown(container.dispose);
+
+    final state = await container.read(offlinePackStateProvider('b1').future);
+    expect(state.phase, OfflinePackPhase.notDownloaded);
+  });
+
+  test('章节丢失后状态为部分缓存，repair 续传后恢复已就绪', () async {
+    final source = _FakeSource();
+    final cached = CachedBooksSource(
+      source,
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 12,
+    );
+    final manager = BookOfflineManager(
+      cached,
+      BooksAssetCache(
+        (path) async => <int>[1],
+        cacheDirectory: () async => temp,
+      ),
+      cacheDirectory: () async => temp,
+    );
+    final container = containerWith(manager);
+    addTearDown(container.dispose);
+    final book = _book('b1', 3);
+
+    await manager.prepare(book);
+    File(
+      '${temp.path}${Platform.pathSeparator}books-cache'
+      '${Platform.pathSeparator}b1${Platform.pathSeparator}ch-1.json',
+    ).deleteSync();
+    var state = await container.read(offlinePackStateProvider('b1').future);
+    expect(state.phase, OfflinePackPhase.partial);
+    expect(state.label, '部分缓存（2/3 章）');
+
+    final progress = <int>[];
+    container.listen(offlinePackDownloaderProvider('b1'), (_, next) {
+      if (next.progress != null) progress.add(next.progress!.$1);
+    });
+    await container
+        .read(offlinePackDownloaderProvider('b1').notifier)
+        .repair(book);
+
+    expect(
+      container.read(offlinePackDownloaderProvider('b1')).result?.success,
+      isTrue,
+    );
+    expect(progress, isNotEmpty);
+    state = await container.read(offlinePackStateProvider('b1').future);
+    expect(state.phase, OfflinePackPhase.ready);
+  });
+
+  test('网络失败：repair 返回失败且状态保持部分缓存', () async {
+    final source = _FakeSource();
+    final cached = CachedBooksSource(
+      source,
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+    );
+    final manager = BookOfflineManager(
+      cached,
+      BooksAssetCache(
+        (path) async => <int>[1],
+        cacheDirectory: () async => temp,
+      ),
+      cacheDirectory: () async => temp,
+    );
+    final container = containerWith(manager);
+    addTearDown(container.dispose);
+    final book = _book('b1', 3);
+    await manager.prepare(book);
+
+    source.online = false;
+    await container
+        .read(offlinePackDownloaderProvider('b1').notifier)
+        .repair(book);
+
+    final result = container.read(offlinePackDownloaderProvider('b1')).result;
+    expect(result?.success, isFalse);
+    expect(result?.error, isNotNull);
+    final state = await container.read(offlinePackStateProvider('b1').future);
+    expect(state.phase, OfflinePackPhase.partial);
   });
 
   test('网络失败：下载结果为失败且状态未就绪', () async {

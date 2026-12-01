@@ -421,7 +421,7 @@ class CachedBookCover extends ConsumerWidget {
   }
 }
 
-/// 已生成整书离线包的小角标（W3）。
+/// 整书离线包角标（W5）：已就绪 / 部分缓存（n/总 章）/ 隐藏。
 class _OfflineReadyDot extends ConsumerWidget {
   const _OfflineReadyDot({required this.bookId});
 
@@ -433,14 +433,26 @@ class _OfflineReadyDot extends ConsumerWidget {
     if (manager == null || !ContentPolicy.remoteCopyrightedEnabled) {
       return const SizedBox.shrink();
     }
-    final status = ref.watch(bookOfflineStatusProvider(bookId));
-    final ready = status.value?.ready ?? false;
-    if (!ready) return const SizedBox.shrink();
-    return Icon(
-      Icons.cloud_done_outlined,
-      size: 14,
-      color: AppColors.gold,
-      semanticLabel: t.books.offlineReady,
+    final offline = ref.watch(offlinePackStateProvider(bookId)).value;
+    if (offline == null || offline.phase == OfflinePackPhase.notDownloaded) {
+      return const SizedBox.shrink();
+    }
+    if (offline.phase == OfflinePackPhase.ready) {
+      return Icon(
+        Icons.cloud_done_outlined,
+        size: 14,
+        color: AppColors.gold,
+        semanticLabel: t.books.offlineReady,
+      );
+    }
+    return Tooltip(
+      message: offline.i18nLabel,
+      child: Icon(
+        Icons.sync,
+        size: 14,
+        color: AppColors.muted,
+        semanticLabel: offline.i18nLabel,
+      ),
     );
   }
 }

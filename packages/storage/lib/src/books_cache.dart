@@ -95,6 +95,12 @@ class CachedBooksSource implements BooksSource {
     if (memoryHit != null) {
       _memory[key] = memoryHit;
       _lastServedFromCache = true;
+      // 内存副本仍在但磁盘副本可能已被 LRU 淘汰：补写磁盘，
+      // 让上层「修复离线包」能仅靠 loadChapter 恢复真实覆盖度。
+      await _ensureDiskLoaded();
+      if (!_disk.containsKey(key)) {
+        await _writeDisk(bookId, chapter, key, memoryHit);
+      }
       return memoryHit;
     }
 
@@ -161,6 +167,38 @@ class CachedBooksSource implements BooksSource {
 
   /// 已缓存到磁盘的章节数。
   Future<int> cachedChapterCount() async => (await cacheInfo()).chapters;
+
+  /// 指定书籍当前真实在磁盘的章节号（升序）。
+  ///
+  /// 以磁盘索引为准：索引中记录但文件已被外部删除的条目会从索引剔除，
+  /// 使整书离线包等上层消费者拿到的覆盖度与实际可读状态一致。
+  Future<List<int>> cachedChapterKeysFor(String bookId) async {
+    await _ensureDiskLoaded();
+    final root = await _ensureRoot();
+    final separator = Platform.pathSeparator;
+    final result = <int>[];
+    final missing = <String>[];
+    for (final entry in _disk.values) {
+      if (entry.book != bookId) continue;
+      final file = File(
+        '${root.path}$separator${entry.book}$separator'
+        'ch-${entry.chapter}.json',
+      );
+      if (file.existsSync()) {
+        result.add(entry.chapter);
+      } else {
+        missing.add(entry.key);
+      }
+    }
+    if (missing.isNotEmpty) {
+      for (final key in missing) {
+        _disk.remove(key);
+      }
+      await _flushIndex();
+    }
+    result.sort();
+    return result;
+  }
 
   @override
   Future<void> clearCache() async {

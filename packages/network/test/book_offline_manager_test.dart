@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -170,6 +171,166 @@ void main() {
     final manager = buildManager(_FakeSource());
     expect(await manager.status('../evil').then((s) => s.ready), isFalse);
     expect(cacheRoot().existsSync(), isFalse, reason: '非法 id 不应创建目录');
+  });
+
+  BookOfflineManager buildCachedManager(
+    CachedBooksSource cached, {
+    Future<List<int>> Function(String path)? fetch,
+  }) =>
+      BookOfflineManager(
+        cached,
+        BooksAssetCache(
+          fetch ?? (path) async => <int>[1, 2],
+          cacheDirectory: () async => temp,
+        ),
+        cacheDirectory: () async => temp,
+      );
+
+  test('offlineCoverage：整书完整落盘时为 complete', () async {
+    final inner = _FakeSource();
+    final cached = CachedBooksSource(
+      inner,
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 12,
+    );
+    final manager = buildCachedManager(cached);
+    await manager.prepare(_book('b1', 3));
+
+    final coverage = await manager.offlineCoverage('b1');
+    expect(coverage.marked, isTrue);
+    expect(coverage.cachedChapters, <int>[1, 2, 3]);
+    expect(coverage.totalChapters, 3);
+    expect(coverage.complete, isTrue);
+    expect(coverage.partial, isFalse);
+  });
+
+  test('offlineCoverage：LRU 淘汰后标记仍在但覆盖不完整', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+    );
+    final manager = buildCachedManager(cached);
+    await manager.prepare(_book('b1', 3));
+
+    final coverage = await manager.offlineCoverage('b1');
+    expect(coverage.marked, isTrue);
+    expect(coverage.cachedChapters, <int>[2, 3]);
+    expect(coverage.totalChapters, 3);
+    expect(coverage.complete, isFalse);
+    expect(coverage.partial, isTrue);
+
+    final unmarked = await manager.offlineCoverage('b9');
+    expect(unmarked.marked, isFalse);
+    expect(unmarked.complete, isFalse);
+  });
+
+  test('refreshOfflinePack：补回缺失章节与缺失资产并恢复完整标记', () async {
+    final inner = _FakeSource();
+    final cached = CachedBooksSource(
+      inner,
+      cacheDirectory: () async => temp,
+      memoryLimit: 4,
+      diskLimitChapters: 12,
+    );
+    final manager = buildCachedManager(cached);
+    final book = _book('b1', 3);
+    await manager.prepare(book);
+
+    // 模拟部分章节 / 资产丢失（容量足够时修复应恢复完整）。
+    File(
+      '${cacheRoot().path}${Platform.pathSeparator}b1'
+      '${Platform.pathSeparator}ch-1.json',
+    ).deleteSync();
+    expect((await manager.offlineCoverage('b1')).partial, isTrue);
+
+    // 模拟资产丢失：删掉封面文件，修复时应重新下载。
+    final cover = File(
+      '${cacheRoot().path}${Platform.pathSeparator}assets'
+      '${Platform.pathSeparator}books${Platform.pathSeparator}b1'
+      '${Platform.pathSeparator}cover-480.webp',
+    );
+    if (cover.existsSync()) cover.deleteSync();
+
+    final progress = <int>[];
+    final result = await manager.refreshOfflinePack(
+      'b1',
+      book: book,
+      onProgress: (done, total) => progress.add(done),
+    );
+    expect(result.success, isTrue, reason: '${result.error}');
+    expect(result.done, 3);
+    expect(progress, <int>[1, 2, 3]);
+    expect((await manager.offlineCoverage('b1')).complete, isTrue);
+    expect(cover.existsSync(), isTrue);
+  });
+
+  test('refreshOfflinePack：断网时返回失败结果而不抛异常', () async {
+    final inner = _FakeSource();
+    final cached = CachedBooksSource(
+      inner,
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+    );
+    final manager = buildCachedManager(cached);
+    await manager.prepare(_book('b1', 3));
+    expect((await manager.offlineCoverage('b1')).partial, isTrue);
+
+    inner.online = false;
+    final result = await manager.refreshOfflinePack('b1');
+    expect(result.success, isFalse);
+    expect(result.error, isNotNull);
+    expect((await manager.offlineCoverage('b1')).complete, isFalse);
+  });
+
+  test('refreshOfflinePack：旧格式标记（无 assetPaths）仍可修复', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 12,
+    );
+    final manager = buildCachedManager(cached);
+    final book = _book('b1', 3);
+    await manager.prepare(book);
+    File(
+      '${cacheRoot().path}${Platform.pathSeparator}b1'
+      '${Platform.pathSeparator}ch-1.json',
+    ).deleteSync();
+
+    // 覆写为 W3 旧标记格式。
+    final marker = File(
+      '${cacheRoot().path}${Platform.pathSeparator}offline'
+      '${Platform.pathSeparator}b1.json',
+    );
+    marker.writeAsStringSync(
+      jsonEncode(<String, dynamic>{
+        'book': 'b1',
+        'chapters': 3,
+        'assets': 3,
+        'at': DateTime.now().millisecondsSinceEpoch,
+      }),
+    );
+    final legacy = await manager.status('b1');
+    expect(legacy.ready, isTrue);
+    expect(legacy.chapters, 3);
+
+    final result = await manager.refreshOfflinePack('b1', book: book);
+    expect(result.success, isTrue, reason: '${result.error}');
+    expect((await manager.offlineCoverage('b1')).complete, isTrue);
+  });
+
+  test('offlineCoverage：未实现按书查询的数据源不会抛异常', () async {
+    final manager = buildManager(_FakeSource());
+    await manager.prepare(_book('b1', 2));
+
+    final coverage = await manager.offlineCoverage('b1');
+    expect(coverage.marked, isTrue);
+    expect(coverage.cachedChapters, isEmpty);
+    expect(coverage.complete, isFalse);
   });
 
   test('集成：CachedBooksSource 已缓存整书后断网，prepare 仍成功（磁盘回退）', () async {

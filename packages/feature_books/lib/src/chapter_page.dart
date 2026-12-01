@@ -1383,7 +1383,7 @@ class _OfflinePackButton extends ConsumerWidget {
     final manager = ref.watch(bookOfflineManagerProvider);
     if (manager == null) return const SizedBox.shrink();
 
-    final status = ref.watch(bookOfflineStatusProvider(book.id));
+    final offline = ref.watch(offlinePackStateProvider(book.id)).value;
     final ui = ref.watch(offlinePackDownloaderProvider(book.id));
     final progress = ui.progress;
 
@@ -1413,17 +1413,27 @@ class _OfflinePackButton extends ConsumerWidget {
         ),
       );
     }
-    if (status.value?.ready ?? false) {
+    if (offline?.phase == OfflinePackPhase.ready) {
       return IconButton(
         tooltip: t.books.offlineReady,
         icon: Icon(Icons.cloud_done_outlined, color: AppColors.gold),
         onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: const Text('离线包已就绪，无网络也可阅读本书。')),
+          SnackBar(content: Text(t.books.offlineDone)),
         ),
       );
     }
+    if (offline?.phase == OfflinePackPhase.partial) {
+      return IconButton(
+        tooltip: t.books.offlineRepair.replaceAll('{label}', offline!.i18nLabel),
+        icon: const Icon(Icons.sync, color: AppColors.gold),
+        onPressed: ui.running
+            ? null
+            : () =>
+                ref.read(offlinePackDownloaderProvider(book.id).notifier).repair(book),
+      );
+    }
     return IconButton(
-      tooltip: '下载离线包',
+      tooltip: t.books.offlineDownload,
       icon: const Icon(Icons.download_outlined),
       onPressed: ui.running
           ? null
@@ -1445,18 +1455,27 @@ class _OfflinePackSummary extends ConsumerWidget {
     if (!ContentPolicy.remoteCopyrightedEnabled) return const SizedBox.shrink();
     final manager = ref.watch(bookOfflineManagerProvider);
     if (manager == null) return const SizedBox.shrink();
-    final status = ref.watch(bookOfflineStatusProvider(bookId));
+    final offline = ref.watch(offlinePackStateProvider(bookId)).value;
     final progress = ref.watch(offlinePackDownloaderProvider(bookId)).progress;
     final muted = TextStyle(fontSize: 12, color: AppColors.muted);
     if (progress != null) {
-      return Text('整书离线包：下载中 ${progress.$1}/${progress.$2} 章',
-          style: TextStyle(fontSize: 12, color: AppColors.gold));
+      return Text(
+        t.books.offlineDownloading
+            .replaceAll('{done}', '${progress.$1}')
+            .replaceAll('{total}', '${progress.$2}'),
+        style: TextStyle(fontSize: 12, color: AppColors.gold),
+      );
     }
-    final ready = status.value?.ready ?? false;
-    if (!ready) {
-      return Text('整书离线包：未下载', style: muted);
+    if (offline == null) {
+      return Text(
+        t.books.offlinePackSummary
+            .replaceAll('{status}', t.books.offlineNotDownloaded),
+        style: muted,
+      );
     }
-    final chapters = status.value?.chapters ?? 0;
-    return Text('整书离线包：已就绪（$chapters 章）', style: muted);
+    return Text(
+      t.books.offlinePackSummary.replaceAll('{status}', offline.i18nLabel),
+      style: muted,
+    );
   }
 }

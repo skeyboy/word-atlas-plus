@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
@@ -30,6 +31,66 @@ Future<BookOfflineStatus> bookOfflineStatus(Ref ref, String bookId) async {
   return manager.status(bookId);
 }
 
+/// 整书离线包覆盖三态（W5）：在「已就绪 / 未下载」之间增加「部分缓存」。
+enum OfflinePackPhase { notDownloaded, partial, ready }
+
+/// 面向 UI 的离线包状态；[label] 可直接用于角标 / 缓存面板。
+class OfflinePackState {
+  const OfflinePackState(this.phase, {this.cached = 0, this.total = 0});
+
+  final OfflinePackPhase phase;
+  final int cached;
+  final int total;
+
+  bool get needsRepair => phase == OfflinePackPhase.partial;
+
+  String get label => switch (phase) {
+        OfflinePackPhase.ready => '已就绪',
+        OfflinePackPhase.partial => '部分缓存（$cached/$total 章）',
+        OfflinePackPhase.notDownloaded => '未下载',
+      };
+
+  static OfflinePackState fromCoverage(BookOfflineCoverage coverage) {
+    if (!coverage.marked) {
+      return const OfflinePackState(OfflinePackPhase.notDownloaded);
+    }
+    final phase = coverage.complete
+        ? OfflinePackPhase.ready
+        : OfflinePackPhase.partial;
+    return OfflinePackState(
+      phase,
+      cached: coverage.cachedCount,
+      total: coverage.totalChapters,
+    );
+  }
+}
+
+/// UI 层本地化标签（[label] 为纯逻辑中文基线，供单测与无 locale 场景）。
+extension OfflinePackStateI18n on OfflinePackState {
+  String get i18nLabel => switch (phase) {
+        OfflinePackPhase.ready => t.books.offlineReady,
+        OfflinePackPhase.partial => t.books.offlinePartial
+            .replaceAll('{cached}', '$cached')
+            .replaceAll('{total}', '$total'),
+        OfflinePackPhase.notDownloaded => t.books.offlineNotDownloaded,
+      };
+}
+
+/// 离线包真实覆盖度（标记 + 按书磁盘章节），供 UI 与测试直接读取。
+@riverpod
+Future<BookOfflineCoverage> bookOfflineCoverage(Ref ref, String bookId) async {
+  final manager = ref.watch(bookOfflineManagerProvider);
+  if (manager == null) return BookOfflineCoverage.empty;
+  return manager.offlineCoverage(bookId);
+}
+
+/// 三态离线包状态：书卡角标与设置缓存面板共用。
+@riverpod
+Future<OfflinePackState> offlinePackState(Ref ref, String bookId) async {
+  final coverage = await ref.watch(bookOfflineCoverageProvider(bookId).future);
+  return OfflinePackState.fromCoverage(coverage);
+}
+
 /// 单本书离线包的下载状态：进行中进度与最近一次结果。
 class OfflinePackUi {
   const OfflinePackUi({this.progress, this.result});
@@ -49,7 +110,7 @@ bool offlineEntryVisible({
 }) =>
     remoteEnabled && managerAvailable;
 
-/// 发起整书离线包预生成：成功后刷新状态，失败保留 error 供 UI 提示。
+/// 发起整书离线包预生成 / 续传：成功后刷新状态，失败保留 error 供 UI 提示。
 @riverpod
 class OfflinePackDownloader extends _$OfflinePackDownloader {
   @override
@@ -59,20 +120,30 @@ class OfflinePackDownloader extends _$OfflinePackDownloader {
     return const OfflinePackUi();
   }
 
-  Future<void> download(Book book) async {
+  Future<void> download(Book book, {bool repair = false}) async {
     final manager = ref.read(bookOfflineManagerProvider);
     if (manager == null || state.running) return;
     state = const OfflinePackUi(progress: (0, 0));
-    final result = await manager.prepare(
-      book,
-      onProgress: (done, total) {
-        if (ref.mounted) state = OfflinePackUi(progress: (done, total));
-      },
-    );
+    void report(int done, int total) {
+      if (ref.mounted) state = OfflinePackUi(progress: (done, total));
+    }
+
+    final result = repair
+        ? await manager.refreshOfflinePack(
+            bookId,
+            book: book,
+            onProgress: report,
+          )
+        : await manager.prepare(book, onProgress: report);
     if (!ref.mounted) return;
     if (result.success) {
       ref.invalidate(bookOfflineStatusProvider(bookId));
+      ref.invalidate(bookOfflineCoverageProvider(bookId));
+      ref.invalidate(offlinePackStateProvider(bookId));
     }
     state = OfflinePackUi(result: result);
   }
+
+  /// 「部分缓存」状态下的修复 / 续传入口，进度与首次下载一致。
+  Future<void> repair(Book book) => download(book, repair: true);
 }

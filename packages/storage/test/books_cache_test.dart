@@ -210,6 +210,38 @@ void main() {
     expect(file.existsSync(), isFalse);
   });
 
+  test('cachedChapterKeysFor：淘汰后的章节不再出现在按书查询结果中', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+    await cache.prefetch('b1', 1);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 2);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 3);
+
+    expect(await cache.cachedChapterKeysFor('b1'), <int>[2, 3]);
+    expect(chapterFile('b1', 1).existsSync(), isFalse);
+  });
+
+  test('cachedChapterKeysFor：外部删除文件后从索引剔除并按书隔离', () async {
+    final cache = build(_FakeSource());
+    await cache.prefetch('b1', 1);
+    await cache.prefetch('b1', 2);
+    await cache.prefetch('b2', 9);
+
+    expect(await cache.cachedChapterKeysFor('b1'), <int>[1, 2]);
+    expect(await cache.cachedChapterKeysFor('b2'), <int>[9]);
+    expect(await cache.cachedChapterKeysFor('b3'), isEmpty);
+
+    chapterFile('b1', 1).deleteSync();
+    expect(await cache.cachedChapterKeysFor('b1'), <int>[2]);
+    expect(await cache.cacheInfo().then((i) => i.chapters), 2, reason: 'b1 剩 1 章 + b2 1 章');
+
+    // 剔除已落盘到 index.json，新实例查询同样一致。
+    final fresh = build(_FakeSource());
+    expect(await fresh.cachedChapterKeysFor('b1'), <int>[2]);
+    expect(await fresh.cachedChapterKeysFor('b2'), <int>[9]);
+  });
+
   test('clearCache 清空内存与磁盘', () async {
     final cache = build(_FakeSource());
     await cache.loadChapter('b1', 1);
