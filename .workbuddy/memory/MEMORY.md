@@ -31,3 +31,11 @@
 - Today：Journey 三态卡、只复习/再学 5 个（`SessionIntent` 一次性槽）、时段问候、Streak 面板、每日一词。
 - Galaxy：GAL-02 手势（`galaxy_gesture.dart` 纯逻辑 + 命中反变换）。
 - 授权闸门：`packages/core/lib/src/licensing.dart`；文档 `docs/licensing/`。
+
+## 已落地能力（2026-12-01 P4 追加）
+- Atlas：网格词卡 FLIP morph（`word_morph_geometry.dart` + `WordDetailContent` 共用正文），无图/列表/星图/reduce-motion 回落弹层。
+- Galaxy：会话结尾 `SessionGlowCard` 逐颗点亮今日新学词（`session_glow.dart` 纯逻辑；`AppSettings.starLit` + reduce-motion 双闸门）。
+- Today：`word_prefetch.dart` 预取 due≤4+fresh≤6 词条分块（800ms 后）+ 今日页缩略图预热。
+- 词库：`settings.dataset` 真实生效——core `dataset.dart`/`wordbook.dart`、storage 进度键 `word-atlas:v2:<datasetId>` 与 `switchDataset`、network `LocalAtlasSource`、Me 导入/即时切换（私有库空则拒绝）。备份仍只含当前词库。
+- 验收基线：252 条测试（analyze 0 issue）；文档 `docs/verification.md` §6。
+
