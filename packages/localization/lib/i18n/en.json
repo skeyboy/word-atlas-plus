@@ -77,7 +77,16 @@
     "splashHint": "Tap a star to peek at today's words",
     "splashSkip": "Tap anywhere to continue",
     "topicTiles": "Topics",
-    "topicTilesHint": "Words you light up fill each topic's constellation"
+    "topicTilesHint": "Words you light up fill each topic's constellation",
+    "prefsTitle": "Learning preferences",
+    "prefsStart": "Starting level",
+    "prefsStartHint": "Changing the start level only affects future new words; existing progress is kept.",
+    "prefsRoute": "Route",
+    "prefsRouteSequential": "By difficulty",
+    "prefsRouteTopic": "By topic",
+    "prefsTopic": "Topic",
+    "prefsTopicAny": "Any topic",
+    "prefsDone": "Save"
   },
   "atlas": {
     "title": "Word Atlas",
@@ -325,7 +334,8 @@
     "datasetReportOk": "Valid: {n} words, {t} topics",
     "datasetReportIssues": "{n} issue(s): {issues}",
     "exportAll": "Export all word lists",
-    "datasetImportedAll": "Imported progress for {n} word list(s)"
+    "datasetImportedAll": "Imported progress for {n} word list(s)",
+    "backupAllHint": "Grouped format: exports progress for all word lists; older app versions cannot import it."
   },
   "theme": {
     "system": "System",

@@ -77,7 +77,16 @@
     "splashHint": "轻点星星，看看今天要学的词",
     "splashSkip": "轻触任意处继续",
     "topicTiles": "话题",
-    "topicTilesHint": "点亮每个话题的词，星座会随之亮起"
+    "topicTilesHint": "点亮每个话题的词，星座会随之亮起",
+    "prefsTitle": "学习偏好",
+    "prefsStart": "起点级别",
+    "prefsStartHint": "改起点只影响之后的新词，已学进度不变。",
+    "prefsRoute": "路线",
+    "prefsRouteSequential": "按难度顺序",
+    "prefsRouteTopic": "按话题成组",
+    "prefsTopic": "话题",
+    "prefsTopicAny": "不限话题",
+    "prefsDone": "保存"
   },
   "atlas": {
     "title": "单词图鉴",
@@ -325,7 +334,8 @@
     "datasetReportOk": "校验通过：{n} 个词，{t} 个话题",
     "datasetReportIssues": "{n} 处问题：{issues}",
     "exportAll": "导出全部词库",
-    "datasetImportedAll": "已导入 {n} 个词库的进度"
+    "datasetImportedAll": "已导入 {n} 个词库的进度",
+    "backupAllHint": "分组格式：一次导出全部词库进度；旧版本 App 无法导入。"
   },
   "theme": {
     "system": "跟随系统",
