@@ -1,42 +1,134 @@
-import 'dart:math';
-
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 part 'practice_controller.g.dart';
 
+/// 练习模式：单词 / 例句 / 听写。
 enum PracticeMode { word, sentence, dictation }
 
-class PracticeState {
-  const PracticeState({
-    required this.text,
-    required this.mode,
-    this.input = '',
-    this.finishedAt,
+/// 每轮题目数量。
+const int kPracticeQuestions = 5;
+
+/// 一道练习题：target 为需要打出的英文文本。
+class PracticeItem {
+  const PracticeItem({
+    required this.id,
+    required this.word,
+    required this.zh,
+    required this.ipa,
+    required this.media,
+    required this.target,
   });
 
-  final String text;
-  final PracticeMode mode;
-  final String input;
-  final DateTime? finishedAt;
+  final String id;
+  final String word;
+  final String zh;
+  final String ipa;
 
-  int get correctChars {
+  /// 媒体位标记（听写模式发音按钮用）。
+  final int media;
+  final String target;
+}
+
+/// 多题连续打字练习状态：题目队列、每题输入、逐字符正确数与累计用时。
+class PracticeState {
+  const PracticeState({
+    required this.mode,
+    required this.items,
+    this.index = 0,
+    this.inputs = const <String>[],
+    this.frozenCorrect = const <int>[],
+    this.elapsedMs = 0,
+    required this.currentStartMs,
+    this.finished = false,
+  });
+
+  final PracticeMode mode;
+  final List<PracticeItem> items;
+  final int index;
+
+  /// 每题的当前输入。
+  final List<String> inputs;
+
+  /// 已提交题目的逐字符正确数（当前题实时计算）。
+  final List<int> frozenCorrect;
+
+  /// 已提交题目累计用时（毫秒）。
+  final int elapsedMs;
+
+  /// 当前题开始时间（毫秒时间戳）。
+  final int currentStartMs;
+  final bool finished;
+
+  bool get hasItems => items.isNotEmpty;
+
+  PracticeItem? get current => index < items.length ? items[index] : null;
+
+  String get currentInput => index < inputs.length ? inputs[index] : '';
+
+  /// 逐字符正确数（与目标文本按位对齐比较）。
+  static int correctCharsOf(String input, String target) {
     var n = 0;
-    final len = input.length < text.length ? input.length : text.length;
+    final len = input.length < target.length ? input.length : target.length;
     for (var i = 0; i < len; i++) {
-      if (input[i] == text[i]) n++;
+      if (input[i] == target[i]) n++;
     }
     return n;
   }
 
-  double get accuracy => text.isEmpty ? 0 : correctChars / text.length;
+  int get liveCorrect {
+    final item = current;
+    if (item == null) return 0;
+    return correctCharsOf(currentInput, item.target);
+  }
 
-  PracticeState copyWith({String? input, DateTime? finishedAt}) => PracticeState(
-        text: text,
+  int get totalCorrect => frozenCorrect.fold(0, (a, b) => a + b) + liveCorrect;
+
+  /// 已尝试题目的目标文本总长度（已提交 + 当前题）。
+  int get totalChars {
+    var n = 0;
+    for (var i = 0; i <= index && i < items.length; i++) {
+      n += items[i].target.length;
+    }
+    return n;
+  }
+
+  /// 当前题实时用时（毫秒），结束后为 0。
+  int get liveElapsedMs =>
+      finished ? 0 : DateTime.now().millisecondsSinceEpoch - currentStartMs;
+
+  int get totalElapsedMs => elapsedMs + liveElapsedMs;
+
+  double get accuracy {
+    final chars = totalChars;
+    return chars == 0 ? 0 : totalCorrect / chars;
+  }
+
+  /// 整体 WPM：正确字符数 / 5 / 分钟。
+  double get wpm {
+    final minutes = totalElapsedMs / 60000.0;
+    if (minutes <= 0) return 0;
+    return (totalCorrect / 5) / minutes;
+  }
+
+  PracticeState copyWith({
+    int? index,
+    List<String>? inputs,
+    List<int>? frozenCorrect,
+    int? elapsedMs,
+    int? currentStartMs,
+    bool? finished,
+  }) =>
+      PracticeState(
         mode: mode,
-        input: input ?? this.input,
-        finishedAt: finishedAt,
+        items: items,
+        index: index ?? this.index,
+        inputs: inputs ?? this.inputs,
+        frozenCorrect: frozenCorrect ?? this.frozenCorrect,
+        elapsedMs: elapsedMs ?? this.elapsedMs,
+        currentStartMs: currentStartMs ?? this.currentStartMs,
+        finished: finished ?? this.finished,
       );
 }
 
@@ -50,45 +142,114 @@ class PracticeController extends _$PracticeController {
     );
     final source = ref.read(atlasSourceProvider);
     final refs = await source.loadWordRefs();
-    final pick = refs[Random(DateTime.now().millisecondsSinceEpoch).nextInt(refs.length)];
-    String text;
-    if (mode == PracticeMode.word) {
-      text = pick.word;
+    final pool = [...refs]..removeWhere((r) => r.word.isEmpty);
+    shuffle(pool, DateTime.now().millisecondsSinceEpoch);
+    final picks = pool.take(kPracticeQuestions).toList();
+
+    final items = <PracticeItem>[];
+    if (mode == PracticeMode.sentence) {
+      final info = await source.loadIndex();
+      final chunkSize = info.chunk <= 0 ? 100 : info.chunk;
+      final cache = <int, List<WordEntry>>{};
+      for (final r in picks) {
+        final list = cache[r.order ~/ chunkSize] ??= await source.loadChunk(r.order ~/ chunkSize);
+        WordEntry? entry;
+        for (final e in list) {
+          if (e.id == r.id) {
+            entry = e;
+            break;
+          }
+        }
+        final target =
+            entry != null && entry.ex.isNotEmpty ? entry.ex.first.en : r.word;
+        items.add(PracticeItem(
+          id: r.id,
+          word: r.word,
+          zh: r.zh,
+          ipa: r.ipa,
+          media: r.media,
+          target: target,
+        ));
+      }
     } else {
-      final entries = await source.loadChunk(pick.order ~/ 100);
-      final entry = entries.firstWhere((e) => e.id == pick.id, orElse: () => entries.first);
-      text = entry.ex.isNotEmpty ? entry.ex.first.en : entry.w;
+      // word / dictation：目标为单词本身，听写模式给发音与中文提示。
+      for (final r in picks) {
+        items.add(PracticeItem(
+          id: r.id,
+          word: r.word,
+          zh: r.zh,
+          ipa: r.ipa,
+          media: r.media,
+          target: r.word,
+        ));
+      }
     }
-    return PracticeState(text: text, mode: mode);
+
+    return PracticeState(
+      mode: mode,
+      items: items,
+      inputs: List.filled(items.length, ''),
+      currentStartMs: DateTime.now().millisecondsSinceEpoch,
+      finished: items.isEmpty,
+    );
   }
 
-  void input(String value) =>
-      state = AsyncData(state.requireValue.copyWith(input: value));
+  /// 实时记录当前题输入。
+  void input(String value) {
+    final s = state.value;
+    if (s == null || s.finished || s.current == null) return;
+    final inputs = [...s.inputs]..[s.index] = value;
+    state = AsyncData(s.copyWith(inputs: inputs));
+  }
 
-  Future<void> finish(DateTime started) async {
-    final s = state.requireValue;
-    final minutes = DateTime.now().difference(started).inSeconds / 60.0;
-    final wpm = minutes <= 0 ? 0.0 : (correctCharsOf(s) / 5) / minutes;
-    final store = ref.read(progressStoreProvider);
+  /// 提交当前题：定格正确数与用时，进入下一题；最后一题结算并持久化。
+  Future<void> submit() async {
+    final s = state.value;
+    if (s == null || s.finished || s.current == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final frozen = [...s.frozenCorrect, PracticeState.correctCharsOf(s.inputs[s.index], s.current!.target)];
+    final elapsedMs = s.elapsedMs + (now - s.currentStartMs);
+    final nextIndex = s.index + 1;
+    final done = nextIndex >= s.items.length;
+
+    if (!done) {
+      state = AsyncData(s.copyWith(
+        index: nextIndex,
+        frozenCorrect: frozen,
+        elapsedMs: elapsedMs,
+        currentStartMs: now,
+      ));
+      return;
+    }
+
+    final finalState = s.copyWith(
+      index: nextIndex,
+      frozenCorrect: frozen,
+      elapsedMs: elapsedMs,
+      finished: true,
+    );
+    state = AsyncData(finalState);
+    await _persist(finalState);
+  }
+
+  /// 结算整体 WPM 与正确率，写入 progress.typing（保留最近 50 条）。
+  Future<void> _persist(PracticeState s) async {
+    final minutes = s.elapsedMs / 60000.0;
     final round = TypingRound(
       at: DateTime.now().millisecondsSinceEpoch,
       mode: s.mode.name,
-      items: s.text.length,
-      wpm: wpm,
-      accuracy: s.accuracy,
+      items: s.items.length,
+      wpm: minutes > 0 ? (s.totalCorrect / 5) / minutes : 0,
+      accuracy: s.totalChars == 0 ? 0 : s.totalCorrect / s.totalChars,
     );
-    await store.saveProgress(
-      store.progress.copyWith(typing: [round, ...store.progress.typing].take(50).toList()),
-    );
-    state = AsyncData(s.copyWith(finishedAt: DateTime.now()));
-  }
-
-  int correctCharsOf(PracticeState s) {
-    var n = 0;
-    final len = s.input.length < s.text.length ? s.input.length : s.text.length;
-    for (var i = 0; i < len; i++) {
-      if (s.input[i] == s.text[i]) n++;
+    try {
+      final store = ref.read(progressStoreProvider);
+      await store.saveProgress(
+        store.progress
+            .copyWith(typing: [round, ...store.progress.typing].take(50).toList()),
+      );
+    } catch (_) {
+      // 持久化失败不影响练习流程。
     }
-    return n;
   }
 }

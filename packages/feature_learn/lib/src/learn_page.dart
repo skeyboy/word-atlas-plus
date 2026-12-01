@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_network/network.dart';
@@ -14,7 +17,7 @@ import 'pending_learn_ids.dart';
 class LearnPage extends ConsumerWidget {
   const LearnPage({super.key, this.ids = ''});
 
-  /// 逗号连接的词 id（auto_route 便于传参）。
+  /// 逗号连接的词 id（auto_route 便于传参）；为空时恢复/新建今日会话。
   final String ids;
 
   @override
@@ -24,7 +27,7 @@ class LearnPage extends ConsumerWidget {
     final async = ref.watch(learnControllerProvider(key));
     return Scaffold(
       appBar: AppBar(
-        title: Text(t.today.start),
+        title: Text(key.isEmpty ? t.today.kContinue : t.today.start),
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => context.router.pop(),
@@ -34,109 +37,513 @@ class LearnPage extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (s) => s.finished
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.auto_awesome, size: 64, color: AppColors.gold),
-                    const SizedBox(height: 16),
-                    Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
-                    const SizedBox(height: 20),
-                    FilledButton(onPressed: () => context.router.pop(), child: Text(t.common.confirm)),
-                  ],
-                ),
-              )
-            : _quiz(context, ref, key, s, t),
+            ? _done(context, s, t)
+            : _body(context, ref, key, s, t),
       ),
     );
   }
 
-  Widget _quiz(BuildContext context, WidgetRef ref, String key, LearnState s, Translations t) {
-    final options = List<String>.from(s.options)..shuffle();
-    final label = switch (s.kind) {
+  Widget _body(BuildContext context, WidgetRef ref, String key, LearnState s, Translations t) {
+    final step = s.step;
+    if (step == null) return const SizedBox.shrink();
+    final total = max(1, s.session.steps.length);
+    return SafeArea(
+      child: ContentWidth(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(
+                value: (s.session.index + (s.revealed ? 1 : 0)) / total,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${s.session.index + 1} / $total',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 20),
+              switch (step) {
+                StudyIntro() => _intro(context, ref, key, s, step.id, t),
+                StudyQuiz() => _quiz(context, ref, key, s, step, t),
+                _ => const SizedBox.shrink(),
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 初见词卡（intro）
+  // -------------------------------------------------------------------------
+
+  Widget _intro(BuildContext context, WidgetRef ref, String key, LearnState s, String id, Translations t) {
+    final word = s.byId[id];
+    if (word == null) return Text(id, textAlign: TextAlign.center);
+    final entry = s.entries[id];
+    final source = ref.read(atlasSourceProvider);
+    final notifier = ref.read(learnControllerProvider(key).notifier);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (MediaFlag.has(word.media, MediaFlag.img))
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: CachedNetworkImage(
+              imageUrl: RemoteAtlasSource.imageUrlStatic(id),
+              height: 200,
+              fit: BoxFit.cover,
+              errorWidget: (_, __, ___) => const SizedBox(height: 200),
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text(
+          word.word,
+          style: Theme.of(context).textTheme.headlineMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '/${word.ipa}/',
+          style: Theme.of(context).textTheme.bodySmall,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: _AudioButtons(
+            key: ValueKey('audio-$id-intro'),
+            urls: {
+              if (MediaFlag.has(word.media, MediaFlag.uk))
+                'uk': source.audioUrl(id, 'uk', word.media),
+              if (MediaFlag.has(word.media, MediaFlag.us))
+                'us': source.audioUrl(id, 'us', word.media),
+              if (MediaFlag.has(word.media, MediaFlag.ex))
+                'ex': source.audioUrl(id, 'ex', word.media),
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          word.zh,
+          style: Theme.of(context).textTheme.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        if (entry != null) ...[
+          const SizedBox(height: 16),
+          for (final sense in entry.senses)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                [sense.pos, sense.zh, sense.en].where((e) => e.isNotEmpty).join('  '),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          const SizedBox(height: 8),
+          for (final ex in entry.ex)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(ex.en, style: Theme.of(context).textTheme.bodyMedium),
+                  const SizedBox(height: 2),
+                  Text(ex.zh, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+        ],
+        const SizedBox(height: 24),
+        FilledButton(
+          onPressed: notifier.next,
+          child: const Text('我认识了'),
+        ),
+      ],
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 练习题（quiz：meaning / listen / picture / spell）
+  // -------------------------------------------------------------------------
+
+  Widget _quiz(BuildContext context, WidgetRef ref, String key, LearnState s, StudyQuiz step, Translations t) {
+    final id = step.id;
+    final word = s.byId[id];
+    final kind = step.kind;
+    final label = switch (kind) {
       QuizKind.meaning => t.quiz.meaning,
       QuizKind.picture => t.quiz.picture,
       QuizKind.listen => t.quiz.listen,
       QuizKind.spell => t.quiz.spell,
     };
-    final prompt = switch (s.kind) {
-      QuizKind.picture || QuizKind.spell => _zhOf(s.currentId!),
-      _ => s.currentId!.replaceAll('-', ' '),
-    };
+    final source = ref.read(atlasSourceProvider);
+    final scheduler = ref.watch(fsrsSchedulerProvider);
+    final card = ref.watch(progressStoreProvider).progress.cards[id];
+    final preview = scheduler.preview(card, DateTime.now());
+    final notifier = ref.read(learnControllerProvider(key).notifier);
+    final media = word?.media ?? 0;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            LinearProgressIndicator(value: (s.index + (s.revealed ? 1 : 0)) / s.ids.length),
-            const SizedBox(height: 8),
-            Text('${s.index + 1} / ${s.ids.length}  ·  $label'),
-            const SizedBox(height: 24),
-            if (s.kind == QuizKind.picture)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: CachedNetworkImage(
-                  imageUrl: RemoteAtlasSource.imageUrlStatic(s.currentId!),
-                  height: 160,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox(height: 160),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 16),
+        _prompt(context, s, step, source, t),
+        const SizedBox(height: 24),
+        if (kind != QuizKind.spell)
+          for (final optionId in s.options)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton(
+                onPressed: s.revealed ? null : () => notifier.select(optionId),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: s.revealed && optionId == id
+                      ? AppColors.success.withValues(alpha: 0.2)
+                      : s.revealed && optionId == s.selected
+                          ? AppColors.danger.withValues(alpha: 0.2)
+                          : null,
+                ),
+                child: Text(
+                  kind == QuizKind.picture
+                      ? (s.byId[optionId]?.word ?? optionId)
+                      : (s.byId[optionId]?.zh ?? optionId),
                 ),
               ),
-            const SizedBox(height: 16),
-            Text(prompt, style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            ...options.map((o) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: SizedBox(
-                    width: double.infinity,
+            )
+        else
+          _SpellInput(
+            key: ValueKey('spell-$id'),
+            enabled: !s.revealed,
+            onSubmit: notifier.submitSpell,
+          ),
+        if (s.hintText != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${t.quiz.hint}：${s.hintText}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        if (s.revealed) ...[
+          const SizedBox(height: 12),
+          Text(
+            s.correct ? t.quiz.correct : t.quiz.wrong,
+            style: TextStyle(
+              color: s.correct ? AppColors.success : AppColors.danger,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (word != null && (!s.correct || kind == QuizKind.spell || kind == QuizKind.listen)) ...[
+            const SizedBox(height: 4),
+            Text('${word.word} · /${word.ipa}/ · ${word.zh}'),
+            Center(
+              child: _AudioButtons(
+                key: ValueKey('audio-$id-answer'),
+                urls: {
+                  if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
+                  if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text('选择下次复习间隔', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final g in const [Rating.again, Rating.hard, Rating.good, Rating.easy])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: OutlinedButton(
-                      onPressed: s.revealed ? null : () => ref.read(learnControllerProvider(key).notifier).select(o),
+                      onPressed: () => notifier.rate(g),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: s.revealed && o == s.options.first
-                            ? Colors.green.withValues(alpha: 0.2)
-                            : s.revealed && o == s.selected
-                                ? Colors.red.withValues(alpha: 0.2)
-                                : null,
+                        backgroundColor: s.recommendedGrade == g
+                            ? AppColors.goldSoft.withValues(alpha: 0.45)
+                            : null,
                       ),
-                      child: Text(o),
-                    ),
-                  ),
-                )),
-            if (s.revealed) ...[
-              const SizedBox(height: 12),
-              Text(s.isCorrect ? t.quiz.correct : t.quiz.wrong),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (final g in [Rating.again, Rating.hard, Rating.good, Rating.easy])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: FilledButton(
-                          onPressed: () => ref.read(learnControllerProvider(key).notifier).rate(g),
-                          child: Text(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
                             switch (g) {
                               Rating.again => t.quiz.again,
                               Rating.hard => t.quiz.hard,
                               Rating.good => t.quiz.good,
                               _ => t.quiz.easy,
                             },
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
-                        ),
+                          Text(
+                            scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                  ),
+                ),
+            ],
+          ),
+        ] else ...[
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: notifier.hint,
+                icon: const Icon(Icons.lightbulb_outline, size: 18),
+                label: Text(t.quiz.hint),
+              ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: notifier.reveal,
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('不会，看答案'),
               ),
             ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _prompt(BuildContext context, LearnState s, StudyQuiz step, AtlasSource source, Translations t) {
+    final id = step.id;
+    final word = s.byId[id];
+    final media = word?.media ?? 0;
+    final accent = s.settings.accent;
+    return switch (step.kind) {
+      QuizKind.meaning => Column(
+          children: [
+            Text(
+              word?.word ?? id,
+              style: Theme.of(context).textTheme.headlineMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text('/${word?.ipa ?? ''}/', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      QuizKind.listen => Center(
+          child: _AudioButtons(
+            key: ValueKey('audio-$id-listen'),
+            urls: {
+              if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
+              if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
+            },
+            autoplayKind: s.settings.autoplay
+                ? (MediaFlag.has(media, accent == Accent.us ? MediaFlag.us : MediaFlag.uk)
+                    ? accent
+                    : (MediaFlag.has(media, MediaFlag.uk)
+                        ? 'uk'
+                        : (MediaFlag.has(media, MediaFlag.us) ? 'us' : null)))
+                : null,
+          ),
+        ),
+      QuizKind.picture => ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: CachedNetworkImage(
+            imageUrl: RemoteAtlasSource.imageUrlStatic(id),
+            height: 180,
+            fit: BoxFit.cover,
+            errorWidget: (_, __, ___) => const SizedBox(height: 180),
+          ),
+        ),
+      QuizKind.spell => Column(
+          children: [
+            Text(
+              word?.zh ?? id,
+              style: Theme.of(context).textTheme.headlineMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: _AudioButtons(
+                key: ValueKey('audio-$id-spell'),
+                urls: {
+                  if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
+                  if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
+                },
+                autoplayKind: s.settings.autoplay
+                    ? (MediaFlag.has(media, accent == Accent.us ? MediaFlag.us : MediaFlag.uk)
+                        ? accent
+                        : (MediaFlag.has(media, MediaFlag.uk)
+                            ? 'uk'
+                            : (MediaFlag.has(media, MediaFlag.us) ? 'us' : null)))
+                    : null,
+              ),
+            ),
+          ],
+        ),
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // 完成页
+  // -------------------------------------------------------------------------
+
+  Widget _done(BuildContext context, LearnState s, Translations t) {
+    final stats = s.stats;
+    return Center(
+      child: ContentWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome, size: 64, color: AppColors.gold),
+            const SizedBox(height: 16),
+            Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 8),
+            Text('${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}'),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () => context.router.pop(),
+              child: Text(t.common.confirm),
+            ),
           ],
         ),
       ),
     );
   }
+}
 
-  /// 题目为中文提示时，从索引里读取释义（简化：从选项外获取）。
-  String _zhOf(String id) => id.replaceAll('-', ' ');
+// -----------------------------------------------------------------------------
+// 发音按钮（复用 audioUrl 端口构造 URL，支持自动播放）
+// -----------------------------------------------------------------------------
+
+class _AudioButtons extends StatefulWidget {
+  const _AudioButtons({super.key, required this.urls, this.autoplayKind});
+
+  /// kind → url，null 表示该口音不可用。
+  final Map<String, String?> urls;
+  final String? autoplayKind;
+
+  @override
+  State<_AudioButtons> createState() => _AudioButtonsState();
+}
+
+class _AudioButtonsState extends State<_AudioButtons> {
+  final AudioPlayer _player = AudioPlayer();
+  String? _playing;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && mounted) {
+        setState(() => _playing = null);
+      }
+    });
+    final auto = widget.autoplayKind;
+    if (auto != null && widget.urls[auto] != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _play(auto));
+    }
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _play(String kind) async {
+    final url = widget.urls[kind];
+    if (url == null) return;
+    setState(() => _playing = kind);
+    try {
+      await _player.setUrl(url);
+      await _player.play();
+    } catch (_) {
+      if (mounted) setState(() => _playing = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = widget.urls.entries.where((e) => e.value != null).toList();
+    if (available.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 8,
+      children: [
+        for (final e in available)
+          OutlinedButton.icon(
+            onPressed: () => _play(e.key),
+            icon: Icon(
+              _playing == e.key ? Icons.stop : Icons.volume_up,
+              size: 16,
+            ),
+            label: Text(switch (e.key) {
+              'uk' => 'UK',
+              'us' => 'US',
+              'ex' => 'EX',
+              _ => 'EX2',
+            }),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              side: BorderSide(
+                color: _playing == e.key ? AppColors.gold : AppColors.border,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 拼写输入
+// -----------------------------------------------------------------------------
+
+class _SpellInput extends StatefulWidget {
+  const _SpellInput({super.key, required this.enabled, required this.onSubmit});
+
+  final bool enabled;
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<_SpellInput> createState() => _SpellInputState();
+}
+
+class _SpellInputState extends State<_SpellInput> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    widget.onSubmit(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            focusNode: _focus,
+            enabled: widget.enabled,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(hintText: '输入英文单词'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: widget.enabled ? _submit : null,
+          child: Text(Translations.of(context).quiz.check),
+        ),
+      ],
+    );
+  }
 }

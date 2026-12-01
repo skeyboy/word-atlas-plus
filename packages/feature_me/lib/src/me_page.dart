@@ -14,19 +14,11 @@ class MePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
-    final progressAsync = ref.watch(progressStreamProvider);
     final settings = ref.watch(appSettingsProvider);
-    final scheduler = ref.watch(fsrsSchedulerProvider);
-    final progress = progressAsync.value ?? const Progress();
-    final cards = progress.cards.values.toList();
-    final actions = ref.read(meActionsProvider.notifier);
+    final stats = ref.watch(meStatsProvider);
     final now = DateTime.now();
-    final forecast = List.generate(7, (i) {
-      final end = DateTime(now.year, now.month, now.day + i + 1);
-      final start = DateTime(now.year, now.month, now.day + i);
-      return cards.where((c) => c.due >= start.millisecondsSinceEpoch && c.due < end.millisecondsSinceEpoch).length;
-    });
-    final maxF = forecast.isEmpty ? 1 : forecast.reduce((a, b) => a > b ? a : b);
+    final today = DateTime(now.year, now.month, now.day);
+    final maxF = stats.forecast.isEmpty ? 0 : stats.forecast.reduce((a, b) => a > b ? a : b);
 
     return Scaffold(
       appBar: AppBar(title: Text(t.me.title)),
@@ -36,51 +28,82 @@ class MePage extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Expanded(child: StatCard(value: '${cards.length}', label: t.me.learned)),
+                Expanded(child: StatCard(value: '${stats.learned}', label: t.me.learned)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: StatCard(
-                    value: '${cards.where(scheduler.isMastered).length}',
+                    value: '${stats.mastered}',
                     label: t.me.mastered,
                     color: AppColors.gold,
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: StatCard(value: '${progress.days.length}', label: t.me.days)),
+                Expanded(
+                  child: StatCard(
+                    value: '${stats.streak} ${t.me.days}',
+                    label: t.me.streak,
+                    color: AppColors.success,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: StatCard(value: '${stats.reviews}', label: t.me.reviews)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatCard(
+                    value: '${(stats.accuracy * 100).toStringAsFixed(0)}%',
+                    label: t.me.accuracy,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: StatCard(value: '${stats.minutes}', label: t.me.minutes)),
               ],
             ),
             const SizedBox(height: 20),
             SectionHeader(title: t.me.settings),
             _settingTile(context, Icons.palette, t.me.theme, settings.theme, [
               'system', 'light', 'dark',
-            ], (v) => actions.setTheme(v), label: (v) => switch (v) {
-                  'system' => t.theme.system,
-                  'light' => t.theme.light,
-                  _ => t.theme.dark,
-                }),
+            ], (v) => ref.read(meActionsProvider.notifier).setTheme(v),
+                label: (v) => switch (v) {
+                      'system' => t.theme.system,
+                      'light' => t.theme.light,
+                      _ => t.theme.dark,
+                    }),
             _settingTile(context, Icons.record_voice_over, t.me.accent, settings.accent, [
-              'uk', 'us',
-            ], (v) => actions.setAccent(v), label: (v) => v.toUpperCase()),
-            _sliderTile(context, Icons.auto_stories, t.me.dailyNew, settings.dailyNew.toDouble(), 5, 50,
-                (v) => actions.setDailyNew(v.round())),
+              Accent.uk, Accent.us,
+            ], (v) => ref.read(meActionsProvider.notifier).setAccent(v),
+                label: (v) => v.toUpperCase()),
+            _sliderTile(context, Icons.auto_stories, t.me.dailyNew, settings.dailyNew.toDouble(),
+                5, 50, '${settings.dailyNew}',
+                (v) => ref.read(meActionsProvider.notifier).setDailyNew(v.round())),
             _sliderTile(context, Icons.psychology, t.me.retention, settings.retention, 0.7, 0.98,
-                (v) => actions.setRetention(v)),
+                '${(settings.retention * 100).toStringAsFixed(0)}%',
+                (v) => ref.read(meActionsProvider.notifier).setRetention(v)),
             _settingTile(context, Icons.music_note, t.me.ambience, settings.ambience, [
               'off', 'stars', 'rain', 'sea', 'forest', 'fire', 'voyage', 'cafe',
-            ], (v) => actions.setAmbience(v), label: (v) => switch (v) {
-                  'off' => t.ambience.off,
-                  'stars' => t.ambience.stars,
-                  'rain' => t.ambience.rain,
-                  'sea' => t.ambience.sea,
-                  'forest' => t.ambience.forest,
-                  'fire' => t.ambience.fire,
-                  'voyage' => t.ambience.voyage,
-                  _ => t.ambience.cafe,
-                }),
+            ], (v) => ref.read(meActionsProvider.notifier).setAmbience(v),
+                label: (v) => switch (v) {
+                      'off' => t.ambience.off,
+                      'stars' => t.ambience.stars,
+                      'rain' => t.ambience.rain,
+                      'sea' => t.ambience.sea,
+                      'forest' => t.ambience.forest,
+                      'fire' => t.ambience.fire,
+                      'voyage' => t.ambience.voyage,
+                      _ => t.ambience.cafe,
+                    }),
             SwitchListTile(
-              title: Text(t.word.sentence),
+              title: const Text('音效'),
               value: settings.sfx,
-              onChanged: actions.setSfx,
+              onChanged: (v) => ref.read(meActionsProvider.notifier).setSfx(v),
+            ),
+            SwitchListTile(
+              title: Text(t.quiz.spell),
+              value: settings.spell,
+              onChanged: (v) => ref.read(meActionsProvider.notifier).setSpell(v),
             ),
             const SizedBox(height: 16),
             SectionHeader(title: t.me.forecast),
@@ -90,16 +113,10 @@ class MePage extends ConsumerWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: forecast.map((n) => SizedBox(
-                        width: 28,
-                        height: 12 + (maxF == 0 ? 0 : n / maxF) * 70,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.gold.withValues(alpha: 0.8),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                      )).toList(),
+                  children: [
+                    for (var i = 0; i < stats.forecast.length; i++)
+                      _forecastColumn(today.add(Duration(days: i)), stats.forecast[i], maxF),
+                  ],
                 ),
               ),
             ),
@@ -120,10 +137,34 @@ class MePage extends ConsumerWidget {
               onTap: () => _confirmReset(context, ref),
             ),
             const SizedBox(height: 20),
-            Center(child: Text('${t.me.about} · Word Atlas Plus', style: Theme.of(context).textTheme.bodySmall)),
+            Center(
+              child: Text(
+                '${t.me.about} · Word Atlas Plus · ${t.me.version} 1.0.0',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _forecastColumn(DateTime day, int n, int maxF) {
+    return Column(
+      children: [
+        SizedBox(
+          width: 28,
+          height: 12 + (maxF == 0 ? 0.0 : n / maxF) * 70,
+          child: Container(
+            decoration: BoxDecoration(
+              color: n == 0 ? AppColors.muted.withValues(alpha: 0.3) : AppColors.gold,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('${day.month}/${day.day}', style: const TextStyle(fontSize: 10)),
+      ],
     );
   }
 
@@ -147,8 +188,8 @@ class MePage extends ConsumerWidget {
             children: values
                 .map((v) => SimpleDialogOption(
                       onPressed: () {
-                        onChanged(v);
                         Navigator.pop(context);
+                        onChanged(v);
                       },
                       child: Text(label?.call(v) ?? v),
                     ))
@@ -157,48 +198,77 @@ class MePage extends ConsumerWidget {
         ),
       );
 
-  Widget _sliderTile(BuildContext context, IconData icon, String title, double value, double min, double max,
-          Future<void> Function(double) onChanged) =>
+  Widget _sliderTile(BuildContext context, IconData icon, String title, double value, double min,
+          double max, String label, Future<void> Function(double) onChanged) =>
       ListTile(
         leading: Icon(icon),
         title: Text(title),
         subtitle: Slider(
-          value: value,
+          value: value.clamp(min, max),
           min: min,
           max: max,
           onChanged: onChanged,
         ),
+        trailing: Text(label),
       );
 
+  void _showTip(BuildContext context, String message, {bool error = false}) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: error ? AppColors.danger : null,
+    ));
+  }
+
   Future<void> _export(BuildContext context, WidgetRef ref) async {
-    final store = ref.read(progressStoreProvider);
-    final picker = appLocator<BackupFilePicker>();
-    await picker.saveJson(store.exportBackup(), 'word-atlas-backup.json');
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('备份已保存')));
+    try {
+      final store = ref.read(progressStoreProvider);
+      final picker = appLocator<BackupFilePicker>();
+      await picker.saveJson(store.exportBackup(), 'word-atlas-backup.json');
+      _showTip(context, '备份已导出');
+    } catch (e) {
+      _showTip(context, '导出失败：$e', error: true);
+    }
   }
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
-    final picker = appLocator<BackupFilePicker>();
-    final content = await picker.pickJson();
-    if (content == null) return;
-    final ok = await ref.read(meActionsProvider.notifier).importBackup(content);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? '已恢复进度' : '备份文件无效')));
+    try {
+      final picker = appLocator<BackupFilePicker>();
+      final content = await picker.pickJson();
+      if (content == null) return;
+      final ok = await ref.read(meActionsProvider.notifier).importBackup(content);
+      _showTip(context, ok ? '已恢复进度与设置' : '备份文件无效');
+    } catch (e) {
+      _showTip(context, '导入失败：$e', error: true);
     }
   }
 
   Future<void> _confirmReset(BuildContext context, WidgetRef ref) async {
+    final t = Translations.of(context);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('清除进度'),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t.me.reset),
         content: const Text('此操作不可恢复，建议先导出备份。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('确定')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(t.common.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(t.common.confirm),
+          ),
         ],
       ),
     );
-    if (ok == true) await ref.read(meActionsProvider.notifier).reset();
+    if (ok == true) {
+      try {
+        await ref.read(meActionsProvider.notifier).reset();
+        _showTip(context, '进度已清除');
+      } catch (e) {
+        _showTip(context, '清除失败：$e', error: true);
+      }
+    }
   }
 }

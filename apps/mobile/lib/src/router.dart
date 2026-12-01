@@ -17,6 +17,6 @@ class AppRouter extends RootStackRouter {
             AutoRoute(page: MeRoute.page),
           ],
         ),
-        AutoRoute(page: LearnRoute.page),
+        AutoRoute(page: LearnRoute.page, path: '/learn'),
       ];
 }

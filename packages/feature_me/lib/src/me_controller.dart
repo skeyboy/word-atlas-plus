@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:injectable/injectable.dart';
@@ -7,7 +8,98 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 part 'me_controller.g.dart';
 
-/// 设置页写入操作：直接通过 getIt 容器更新本地存储。
+/// 「我的」页统计快照：由进度一次性推导，UI 直接展示。
+class MeStats {
+  const MeStats({
+    required this.learned,
+    required this.mastered,
+    required this.streak,
+    required this.activeDays,
+    required this.reviews,
+    required this.accuracy,
+    required this.minutes,
+    required this.forecast,
+  });
+
+  /// 已学过的词总数。
+  final int learned;
+
+  /// 已掌握（FSRS 判定）的词数。
+  final int mastered;
+
+  /// 连续学习天数（今天未学则从昨天起算，避免当天清零）。
+  final int streak;
+
+  /// 有学习记录的天数。
+  final int activeDays;
+
+  /// 总复习次数（days.r 之和）。
+  final int reviews;
+
+  /// 总正确率（days.c / days.r，无记录时为 0）。
+  final double accuracy;
+
+  /// 总学习分钟（days.t 之和）。
+  final int minutes;
+
+  /// 未来 7 天到期复习数量。
+  final List<int> forecast;
+
+  static String _dayKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  factory MeStats.of(Progress progress, FsrsScheduler scheduler) {
+    final cards = progress.cards.values.toList();
+    final days = progress.days;
+    bool active(String key) {
+      final s = days[key];
+      return s != null && s.n + s.r > 0;
+    }
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    var cursor = active(_dayKey(today))
+        ? today
+        : today.subtract(const Duration(days: 1));
+    var streak = 0;
+    while (active(_dayKey(cursor))) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+
+    // 用 Duration 逐日递增，避免手动拼年月日的跨月错误。
+    final forecast = List.generate(7, (i) {
+      final start = today.add(Duration(days: i)).millisecondsSinceEpoch;
+      final end = today.add(Duration(days: i + 1)).millisecondsSinceEpoch;
+      return cards.where((c) => c.due >= start && c.due < end).length;
+    });
+
+    final reviews = days.values.fold<int>(0, (a, s) => a + s.r);
+    final correct = days.values.fold<int>(0, (a, s) => a + s.c);
+    final minutes = days.values.fold<int>(0, (a, s) => a + s.t);
+
+    return MeStats(
+      learned: cards.length,
+      mastered: cards.where(scheduler.isMastered).length,
+      streak: streak,
+      activeDays: days.length,
+      reviews: reviews,
+      accuracy: reviews == 0 ? 0 : correct / reviews,
+      minutes: minutes,
+      forecast: forecast,
+    );
+  }
+}
+
+/// 统计数据源：跟随进度流刷新。
+@riverpod
+MeStats meStats(Ref ref) {
+  final progress = ref.watch(progressStreamProvider).value ?? const Progress();
+  final scheduler = ref.watch(fsrsSchedulerProvider);
+  return MeStats.of(progress, scheduler);
+}
+
+/// 设置页写入操作：通过 ProgressStore 端口持久化，并刷新相关 provider。
 @riverpod
 class MeActions extends _$MeActions {
   @override
@@ -18,23 +110,59 @@ class MeActions extends _$MeActions {
   Future<void> setDailyNew(int v) => _update((s) => s.copyWith(dailyNew: v));
   Future<void> setRetention(double v) => _update((s) => s.copyWith(retention: v));
   Future<void> setAmbience(String v) => _update((s) => s.copyWith(ambience: v));
+  Future<void> setAmbienceVolume(double v) =>
+      _update((s) => s.copyWith(ambienceVolume: v));
   Future<void> setSfx(bool v) => _update((s) => s.copyWith(sfx: v));
+  Future<void> setSpell(bool v) => _update((s) => s.copyWith(spell: v));
+  Future<void> setAutoplay(bool v) => _update((s) => s.copyWith(autoplay: v));
 
   Future<void> _update(AppSettings Function(AppSettings) patch) async {
     final store = ref.read(progressStoreProvider);
     await store.saveSettings(patch(store.settings));
-    ref.invalidate(appSettingsProvider);
+    _refresh();
   }
 
+  /// progressStream 是一次性 Stream，写入后必须手动 invalidate 才能反映最新数据。
+  void _refresh() {
+    ref.invalidate(progressStreamProvider);
+    ref.invalidate(appSettingsProvider);
+    ref.invalidate(fsrsSchedulerProvider);
+  }
+
+  /// 清除全部学习进度（设置保留）。
   Future<void> reset() async {
     final store = ref.read(progressStoreProvider);
     await store.clear();
-    ref.invalidate(progressStreamProvider);
+    _refresh();
   }
 
+  /// 导入备份并持久化（进度与设置都落盘）。
   Future<bool> importBackup(String json) async {
-    final store = ref.read(progressStoreProvider) as dynamic;
-    return await store.importAndSave(json) as bool;
+    if (!_isValidBackup(json)) return false;
+    final store = ref.read(progressStoreProvider);
+    if (!store.importBackup(json)) return false;
+    await store.saveProgress(store.progress);
+    await store.saveSettings(store.settings);
+    _refresh();
+    return true;
+  }
+
+  /// 先校验备份结构，避免存储实现解析设置失败时留下半套内存状态。
+  bool _isValidBackup(String json) {
+    try {
+      final root = jsonDecode(json) as Map<String, dynamic>;
+      final p = root['progress'];
+      if (p is! Map<String, dynamic>) return false;
+      Progress.fromJson(p);
+      final s = root['settings'];
+      if (s != null) {
+        if (s is! Map<String, dynamic>) return false;
+        AppSettings.fromJson(s);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }
 

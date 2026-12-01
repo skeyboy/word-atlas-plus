@@ -3,40 +3,43 @@ packages:
   - packages/*
   - apps/*
 
+# 项目固定使用 Flutter 3.47.8 / Dart 3.13.7（见 .fvmrc）；系统默认版本无法满足依赖约束。
+# 脚本直接调用 fvm 缓存的 bin（本环境 `fvm` 包装命令不可用）。
+# 换机器时把下面两处绝对路径改为对应 fvm 缓存目录即可。
 scripts:
   bootstrap:
     description: Install dependencies and generate all code.
     run: |
-      flutter pub get
+      /Users/lee/fvm/versions/3.47.8/bin/flutter pub get
       melos run generate
 
   generate:
     description: Run build_runner for all packages plus the slang CLI.
     run: |
-      melos exec --fail-fast -- "dart run build_runner build"
-      melos exec --fail-fast --scope="word_atlas_localization" -- "dart run slang"
+      melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart run build_runner build"
+      melos exec --fail-fast --scope="word_atlas_localization" -- "/Users/lee/fvm/versions/3.47.8/bin/dart run slang"
 
   analyze:
     description: Analyze every package.
-    run: melos exec --fail-fast -- "dart analyze"
+    run: melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart analyze"
 
   test:
-    run: melos exec --fail-fast -- "dart test"
+    run: melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart test"
 
   run:me:
     description: Run the Me module as a standalone app.
-    run: flutter run -t lib/main_standalone.dart
+    run: /Users/lee/fvm/versions/3.47.8/bin/flutter run -t lib/main_standalone.dart
     packageFilters:
       dirExists: packages/feature_me
 
   build:mobile:
     description: Build the mobile host app (APK).
-    run: flutter build apk --release
+    run: /Users/lee/fvm/versions/3.47.8/bin/flutter build apk --release
     packageFilters:
       dirExists: apps/mobile
 
   build:desktop:
     description: Build the desktop host app (macOS).
-    run: flutter build macos --release
+    run: /Users/lee/fvm/versions/3.47.8/bin/flutter build macos --debug
     packageFilters:
       dirExists: apps/desktop

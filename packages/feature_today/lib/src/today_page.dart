@@ -28,25 +28,53 @@ class TodayPage extends ConsumerWidget {
               children: [
                 Text(t.today.greeting, style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 18),
+                SectionHeader(title: t.today.title),
                 Row(
                   children: [
                     Expanded(child: StatCard(value: '${s.dueIds.length}', label: t.today.review, color: AppColors.danger)),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
                     Expanded(child: StatCard(value: '${s.newIds.length}', label: t.today.newWords, color: AppColors.gold)),
-                    const SizedBox(width: 12),
-                    Expanded(child: StatCard(value: '${s.streak}', label: t.me.days)),
+                    const SizedBox(width: 8),
+                    Expanded(child: StatCard(value: '${s.minutes}', label: t.me.minutes, color: AppColors.success)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: StatCard(value: '${s.streak}', label: t.me.streak, color: AppColors.gold)),
+                    const SizedBox(width: 8),
+                    Expanded(child: StatCard(value: '${s.mastered}', label: t.me.mastered, color: AppColors.success)),
+                    const SizedBox(width: 8),
+                    Expanded(child: StatCard(value: '${s.totalLearned}', label: t.me.learned)),
                   ],
                 ),
                 const SizedBox(height: 24),
+                if (s.resume)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      '${t.today.kContinue} · ${s.remaining}/${s.sessionSteps}',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.gold),
+                    ),
+                  ),
                 FilledButton.icon(
-                  onPressed: s.plan.isEmpty
-                      ? null
-                      : () {
-                          ref.read(pendingLearnIdsProvider.notifier).set(s.plan.join(','));
-                          context.router.pushPath('/learn');
-                        },
+                  onPressed: s.canStart
+                      ? () {
+                          // 续学时不覆盖 ids，由 LearnPage 从 progress.session 恢复。
+                          if (!s.resume) {
+                            ref.read(pendingLearnIdsProvider.notifier).set(s.plan.join(','));
+                          }
+                          context.router.pushPath('/Learn');
+                        }
+                      : null,
                   icon: const Icon(Icons.play_arrow),
-                  label: Text(s.plan.isEmpty ? t.today.empty : t.today.start),
+                  label: Text(
+                    s.resume
+                        ? '${t.today.kContinue} ${s.remaining}/${s.sessionSteps}'
+                        : s.canStart
+                            ? t.today.start
+                            : t.today.empty,
+                  ),
                 ),
                 const SizedBox(height: 28),
                 SectionHeader(title: t.today.due),
