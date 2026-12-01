@@ -601,7 +601,9 @@ adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
 
 - 根目录直调 `flutter build apk` 报 `Target file "lib/main.dart" not found`——需在 apps/mobile 子目录执行。
 - apps/mobile 在 Parallels 共享盘（UNC `\Mac\PSSD\...`）构建报 `Execution failed for task ':app:compileFlutterBuildRelease' > UNC path is missing hostname: \`：**Flutter Gradle 不支持 UNC 路径**，属环境限制非代码缺陷。
-- 复制到本地 NTFS（`C:\Users\lee\wa-build-test`）后构建首次遇 X2 中间态 `PracticeScope` 编译失败；代码稳定后复验进行中，结论见交付消息。
+- 复制到本地 NTFS（`C:\Users\lee\wa-build-test`）后构建首次遇 X2 中间态 `PracticeScope` 编译失败；robocopy 增量同步在 Parallels 共享盘上不可靠（时间戳/缓存导致旧文件残留）。
+- **最终验证成功**：`git archive HEAD` 导出干净快照 + 从原仓库复制 32 个 gitignored 生成文件（`*.g.dart`/`*.freezed.dart`/`di.config.dart`）到本地 NTFS `C:\Users\lee\wa-build2`，`flutter build apk --release --no-pub` **成功**（59.0MB，470.8s）。
+- 结论：代码本身可编译；UNC 路径限制仅影响直接在共享盘构建。Windows 本机构建 APK 的标准流程：本地 NTFS 导出 + 生成文件随副本携带。
 
 #### 12.5 测试矩阵（批次 3 终验）
 

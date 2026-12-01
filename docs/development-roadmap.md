@@ -270,7 +270,7 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | feature_learn | X1 测试基建 | ✅ | dev_deps 补 flutter_test/test；4 条 exempt 记账集成测试；零可测性重构 |
 | feature_practice | X2 线上对齐 | ✅ | typing 500 条 + 四档选词范围 + judge 词级判定纯函数（未接 UI）；24 条测试 |
 | storage/network/books | X3 离线专用容量 | ✅ | 64 章/24MiB 只增不减扩容 + configureCapacity 回调 + 容量不足快速失败；两宿主 DI 接线 |
-| 构建 | X4 APK 诊断 | ⚠ | 根因：UNC 路径不被 Flutter Gradle 支持（非代码缺陷）；本地 NTFS 副本复验中 |
+| 构建 | X4 APK 诊断 | ✅ | 根因：UNC 路径不被 Flutter Gradle 支持（非代码缺陷）；本地 NTFS 干净快照 + 32 个生成文件后 release APK 构建成功（59.0MB） |
 
 > 批次 3 验收：analyze 0 issue；413 条测试全绿（376 → 413）。明细见 verification.md §12。
 
