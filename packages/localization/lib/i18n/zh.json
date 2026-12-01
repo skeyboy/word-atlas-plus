@@ -75,7 +75,9 @@
     "examDisclaimer": "这是本产品的选词建议，不是官方分数要求，也不代表达到目标分数。",
     "teaserHint": "今天的新词先看一眼",
     "splashHint": "轻点星星，看看今天要学的词",
-    "splashSkip": "轻触任意处继续"
+    "splashSkip": "轻触任意处继续",
+    "topicTiles": "话题",
+    "topicTilesHint": "点亮每个话题的词，星座会随之亮起"
   },
   "atlas": {
     "title": "单词图鉴",

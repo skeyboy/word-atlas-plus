@@ -75,7 +75,9 @@
     "examDisclaimer": "This is a study suggestion, not an official score requirement.",
     "teaserHint": "A first look at today's new words",
     "splashHint": "Tap a star to peek at today's words",
-    "splashSkip": "Tap anywhere to continue"
+    "splashSkip": "Tap anywhere to continue",
+    "topicTiles": "Topics",
+    "topicTilesHint": "Words you light up fill each topic's constellation"
   },
   "atlas": {
     "title": "Word Atlas",

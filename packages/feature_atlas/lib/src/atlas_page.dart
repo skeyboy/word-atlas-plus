@@ -9,6 +9,7 @@ import 'package:word_atlas_network/network.dart' show RemoteAtlasSource;
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
+import 'atlas_deeplink.dart';
 import 'atlas_word_tile.dart';
 import 'word_detail_sheet.dart';
 import 'word_morph.dart';
@@ -37,6 +38,9 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
 
   /// 深链 ?level= 只应用一次，避免覆盖用户后续的手动筛选。
   bool _levelApplied = false;
+
+  /// 深链 ?topic= 同样只应用一次。
+  bool _topicApplied = false;
 
   @override
   void initState() {
@@ -82,6 +86,23 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
     });
   }
 
+  /// 深链 `?topic=`：值必须存在于 `AtlasInfo.topics` 且与当前话题不同才应用，
+  /// 只在本次会话生效，不写回 AppSettings；缺少 `?view=` 时不改视图。
+  void _applyDeepLinkTopic(AtlasState s) {
+    if (_topicApplied) return;
+    _topicApplied = true;
+    final key = deepLinkTopic(
+      topics: s.info.topics,
+      key: context.routeData.queryParams.optString('topic'),
+      current: s.topic,
+    );
+    if (key == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(atlasControllerProvider.notifier).setTopic(key);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
@@ -94,11 +115,20 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
     final errorText = phase == _LoadPhase.error
         ? ref.watch(atlasControllerProvider.select((a) => a.hasError ? '${a.error}' : ''))
         : '';
-    // 深链 ?level= 在数据就绪后应用一次。
+    // 深链 ?level= / ?topic= 在数据就绪后各应用一次（两者可同时生效，取交集）。
     ref.listen(atlasControllerProvider, (_, next) {
       final v = next.value;
-      if (v != null) _applyDeepLinkLevel(v);
+      if (v != null) {
+        _applyDeepLinkLevel(v);
+        _applyDeepLinkTopic(v);
+      }
     });
+    // 命中缓存时状态已是 AsyncData，listen 不会再通知；此时补一次应用。
+    if (phase == _LoadPhase.data) {
+      final ready = ref.read(atlasControllerProvider).requireValue;
+      _applyDeepLinkLevel(ready);
+      _applyDeepLinkTopic(ready);
+    }
 
     return Scaffold(
       appBar: AppBar(

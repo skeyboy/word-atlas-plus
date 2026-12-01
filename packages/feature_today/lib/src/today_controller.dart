@@ -21,7 +21,6 @@ class TodayState {
     required this.todayAnswered,
     required this.answeredTarget,
     required this.weekBars,
-    required this.recentMistakes,
     required this.info,
     required this.resume,
     required this.remaining,
@@ -51,7 +50,6 @@ class TodayState {
   /// 近 7 天作答柱状数据（最旧 → 今天）。
   final List<DayBar> weekBars;
 
-  final List<String> recentMistakes;
   final AtlasInfo info;
 
   /// 存在未完成的会话，可直接续学，无需重新写入待学 ids。
@@ -128,7 +126,6 @@ class TodayController extends _$TodayController {
         freshCount: plan.fresh.length,
       ),
       weekBars: weekBarsFor(progress.days, now),
-      recentMistakes: progress.mistakes.take(5).toList(),
       info: info,
       resume: sessionSteps > 0,
       remaining: remaining,

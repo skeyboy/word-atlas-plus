@@ -10,11 +10,14 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'today_controller.dart';
 import 'today_prefetch.dart';
+import 'topic_tiles.dart';
 import 'widgets/exam_banner.dart';
 import 'widgets/greeting_header.dart';
 import 'widgets/journey_card.dart';
 import 'widgets/route_plan_card.dart';
 import 'widgets/streak_panel.dart';
+import 'widgets/teaser_strip.dart';
+import 'widgets/topic_tiles_card.dart';
 import 'widgets/wotd_card.dart';
 
 @RoutePage()
@@ -46,6 +49,12 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         data: (s) {
           // 数据就绪后 post-frame 预热今日词缩略图（仅一次，错误静默）。
           _warmThumbnails(s);
+          // 话题磁贴数据在 build 里算一次：词表与话题数都很小，无需精细订阅。
+          final tiles = topicTiles(
+            info: s.info,
+            refs: s.wordRefs,
+            cards: ref.read(progressStoreProvider).progress.cards,
+          );
           return ContentWidth(
             child: RefreshIndicator(
               onRefresh: () async {
@@ -68,10 +77,28 @@ class _TodayPageState extends ConsumerState<TodayPage> {
                     state: s,
                     onAction: (action) => _onAction(context, ref, s, action),
                   ),
+                  if (s.newIds.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    SectionHeader(title: t.today.newWords),
+                    Text(
+                      t.today.teaserHint,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    TeaserStrip(ids: s.newIds),
+                  ],
                   const SizedBox(height: 16),
                   const ExamBanner(),
                   const SizedBox(height: 16),
                   RoutePlanCard(cefrLabels: s.info.cefr),
+                  if (tiles.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    TopicTilesCard(
+                      tiles: tiles,
+                      onTopicTap: (key) => _openTopic(context, key),
+                      onGalaxyTap: () => _openGalaxy(context),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   StreakPanel(state: s),
                   if (s.wordOfDay != null) ...[
@@ -167,6 +194,18 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   /// 「查看已学词卡」：Today 始终挂在 MainShell 的 TabsRouter 下，切到图鉴 tab。
   void _openAtlas(BuildContext context) {
     TabsRouterScope.of(context)?.controller.setActiveIndex(1);
+  }
+
+  /// 话题磁贴：带 ?topic= 与 ?view= 深链进图鉴，筛到该话题的网格。
+  void _openTopic(BuildContext context, String key) {
+    context.router.pushPath(
+      '/atlas?topic=${Uri.encodeComponent(key)}&view=grid',
+    );
+  }
+
+  /// 星图入口：图鉴切到星图视图，不带其它筛选。
+  void _openGalaxy(BuildContext context) {
+    context.router.pushPath('/atlas?view=galaxy');
   }
 }
 
