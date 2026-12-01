@@ -1,6 +1,10 @@
 export 'src/domain/atlas.dart';
+export 'src/domain/books.dart';
 export 'src/domain/progress.dart';
+export 'src/domain/reading.dart';
 export 'src/fsrs/fsrs.dart';
+export 'src/licensing.dart';
 export 'src/ports.dart';
+export 'src/study/exam_plan.dart';
 export 'src/study/text_util.dart';
 export 'src/study/session.dart';

@@ -1,5 +1,7 @@
 import 'domain/atlas.dart';
+import 'domain/books.dart';
 import 'domain/progress.dart';
+import 'domain/reading.dart';
 
 /// 词库数据源端口（网络实现位于 word_atlas_network）。
 abstract interface class AtlasSource {
@@ -19,4 +21,37 @@ abstract interface class ProgressStore {
   Future<void> clear();
   String exportBackup();
   bool importBackup(String json);
+}
+
+/// Books 缓存概览（章数与占用字节）。
+class BooksCacheInfo {
+  const BooksCacheInfo({required this.chapters, required this.bytes});
+
+  final int chapters;
+  final int bytes;
+
+  static const BooksCacheInfo empty = BooksCacheInfo(chapters: 0, bytes: 0);
+}
+
+/// Books 数据源端口（领域模型由网络包转换）。
+abstract interface class BooksSource {
+  Future<BooksIndex> loadIndex();
+  Future<Chapter> loadChapter(String bookId, int chapter);
+  String coverUrl(String bookId, {bool thumb = false});
+  String? audioUrl(String bookId, int chapter, String pid, {bool zh = false});
+
+  /// 后台预取某一章；实现必须吞掉异常，不得影响阅读。
+  Future<void> prefetch(String bookId, int chapter);
+
+  /// 当前缓存概览。
+  Future<BooksCacheInfo> cacheInfo();
+
+  /// 清空缓存（内存 + 磁盘）。
+  Future<void> clearCache();
+}
+
+/// Reading 数据源端口（领域模型由网络包转换）。
+abstract interface class ReadingSource {
+  Future<List<ReadingMeta>> loadReadingIndex();
+  Future<ReadingDetail> loadReading(String id);
 }

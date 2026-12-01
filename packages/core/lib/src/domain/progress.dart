@@ -1,5 +1,8 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'books.dart';
+import 'reading.dart';
+
 part 'progress.freezed.dart';
 part 'progress.g.dart';
 
@@ -121,6 +124,8 @@ abstract class Progress with _$Progress {
     @Default(<TypingRound>[]) List<TypingRound> typing,
     ActiveSession? session,
     @Default(<String>[]) List<String> mistakes,
+    @Default(<String, DrillRecord>{}) Map<String, DrillRecord> drills,
+    @Default(BooksProgress()) BooksProgress books,
   }) = _Progress;
 
   factory Progress.fromJson(Map<String, dynamic> json) => _$ProgressFromJson(json);
@@ -143,6 +148,24 @@ abstract class AppSettings with _$AppSettings {
     @Default('stars') String ambience,
     @Default(0.45) double ambienceVolume,
     @Default(true) bool splash,
+    @Default('grid') String view,
+    @Default(false) bool expertRating,
+    /// 考试日期（ISO yyyy-MM-dd，空串表示未设置）。
+    @Default('') String examDate,
+    /// 目标分数（雅思 band）。
+    @Default(6.5) double targetBand,
+    /// 自动计划开关：开启后每日新词由考试计划反推。
+    @Default(false) bool planAuto,
+    /// 学习路线：sequential 按难度顺序 / topic 按话题成组。
+    @Default('sequential') String route,
+    /// 学习路线选中的话题（route=topic 时生效，空串表示不限）。
+    @Default('') String routeTopic,
+    /// 复习时先回想：先隐藏图片/释义/例句，作答后展开。
+    @Default(true) bool recall,
+    /// 词卡英文字体：sans / serif / classic。
+    @Default('sans') String wordFont,
+    /// 插画风格：atlas 新版 / classic 经典。
+    @Default('atlas') String illus,
   }) = _AppSettings;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);

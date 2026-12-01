@@ -3,6 +3,7 @@ import 'dart:math';
 import '../domain/atlas.dart';
 import '../domain/progress.dart';
 import '../fsrs/fsrs.dart';
+import 'exam_plan.dart';
 import 'text_util.dart';
 
 /// 学习会话生成器（纯 Dart，参照参考项目 store/session.ts）。
@@ -32,31 +33,95 @@ class StudySessionService {
   /// 今日已学新词数。
   int newToday(Progress p, {DateTime? now}) => p.days[dayKey(now ?? DateTime.now())]?.n ?? 0;
 
+  /// 话题筛选索引：`route == 'topic'` 且 `routeTopic` 是合法下标时生效。
+  ///
+  /// `AppSettings.routeTopic` 存的是 `AtlasInfo.topics` 的下标字符串
+  /// （与 `WordRef.topic` 同一套索引），非法值按「不限话题」处理。
+  int? topicFilter(AppSettings s) {
+    if (s.route != 'topic') return null;
+    final idx = int.tryParse(s.routeTopic);
+    if (idx == null || idx < 0) return null;
+    return idx;
+  }
+
   /// 沿学习路径取接下来的未学新词，不到数量则从 0 级补齐。
+  ///
+  /// 「按话题成组」路线下，先把所选话题的词取完；话题内不足时再回落到
+  /// 全局路径，避免一批新词凑不够让学生空转。
   List<String> nextNew(Progress p, AppSettings s, int count) {
     final out = <String>[];
-    void pass(int from) {
+    final topic = topicFilter(s);
+    void pass(int from, int? onlyTopic) {
       for (final w in refs) {
         if (out.length >= count) return;
         if (w.cefr < from || p.cards.containsKey(w.id) || out.contains(w.id)) continue;
+        if (onlyTopic != null && w.topic != onlyTopic) continue;
         out.add(w.id);
       }
     }
 
-    pass(s.startLevel);
-    if (out.length < count) pass(0);
+    if (topic != null) {
+      pass(s.startLevel, topic);
+      if (out.length < count) pass(0, topic);
+    }
+    pass(s.startLevel, null);
+    if (out.length < count) pass(0, null);
+    return out;
+  }
+
+  /// 考试计划（自动计划未开启时仍返回结果，由调用方决定是否采用）。
+  ExamPlan examPlan(Progress p, AppSettings s, {DateTime? now}) => computeExamPlan(
+        refs: refs,
+        progress: p,
+        settings: s,
+        today: now ?? DateTime.now(),
+      );
+
+  /// 自动计划生效时的今日新词额度；未开启时返回 `settings.dailyNew`。
+  int effectiveDailyNew(Progress p, AppSettings s, {DateTime? now}) {
+    final plan = examPlan(p, s, now: now);
+    return plan.autoActive ? plan.daily : s.dailyNew;
+  }
+
+  /// 自动计划生效时，从「起点 ~ 目标分对应 CEFR」范围内取未学新词。
+  List<String> _scopeNew(Progress p, AppSettings s, int count, int top) {
+    final out = <String>[];
+    final from = s.startLevel.clamp(0, 5).toInt();
+    final topic = topicFilter(s);
+    for (final w in refs) {
+      if (out.length >= count) break;
+      if (w.cefr < from || w.cefr > top) continue;
+      if (p.cards.containsKey(w.id)) continue;
+      if (topic != null && w.topic != topic) continue;
+      out.add(w.id);
+    }
+    if (out.length < count) {
+      // 范围内词不够（例如已接近学完）时回落到普通路径，避免今日计划空转。
+      for (final id in nextNew(p, s, count)) {
+        if (out.length >= count) break;
+        if (!out.contains(id)) out.add(id);
+      }
+    }
     return out;
   }
 
   /// 今日计划：复习词 + 新词 + 预估分钟数。
+  ///
+  /// 新词额度：自动计划接管时用反推出的 `daily`，否则用 `settings.dailyNew`；
+  /// 取词范围也随计划切换（自动计划按 CEFR 目标区间，普通模式按学习路径）。
   ({List<String> due, List<String> fresh, int minutes}) todayPlan(
     Progress p,
     AppSettings s, {
     DateTime? now,
   }) {
-    final due = dueIds(p, now: now).where((id) => byId.containsKey(id)).toList();
-    final newLeft = max(0, s.dailyNew - newToday(p, now: now));
-    final fresh = nextNew(p, s, newLeft);
+    final at = now ?? DateTime.now();
+    final due = dueIds(p, now: at).where((id) => byId.containsKey(id)).toList();
+    final plan = examPlan(p, s, now: at);
+    final cap = plan.autoActive ? plan.daily : s.dailyNew;
+    final newLeft = max(0, cap - newToday(p, now: at));
+    final fresh = plan.autoActive
+        ? _scopeNew(p, s, newLeft, examTargetLevel(s.targetBand))
+        : nextNew(p, s, newLeft);
     final minutes = max(1, (due.length * 0.25 + fresh.length * 0.9).round());
     return (due: due, fresh: fresh, minutes: minutes);
   }
