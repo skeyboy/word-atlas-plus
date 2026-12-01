@@ -44,3 +44,9 @@
 - ui_kit：`StarlightSplashGate` 星光开场（`AppSettings.splashDate` 每日一次；`splashStarPositions` 确定性布局），Today 点星按计划词序开词卡。
 - 词库：`validateWordbook`/`wordbookTemplate` 校验报告与模板；`exportAllBackups` 分组备份（单库/分组双格式导入兼容）。
 - 验收基线：298 条测试；文档 `docs/verification.md` §7。
+
+## 已落地能力（2026-12-01 P6 追加）
+- Today：星光开场 hover/点击气泡显示词形（`starLabel`，Today 循环补齐 starLabels）；学习偏好弹层（`learning_prefs.dart` 起点/路线/话题，`applyLearningPrefs` 归一化，入口路线卡 tune）。
+- Galaxy：星座海报按 `settings.wordFont` 渲染词形（`posterWordStyle`）。
+- Books：修复 Android 前台服务历史缺陷（audio_service 0.18.19 manifest 为空，宿主需自备权限/服务声明 + `AudioServiceActivity`）；`shouldReleaseForeground` + idle/onTaskRemoved 加固；压测方案 verification §8。
+- 验收基线：333 条测试；文档 verification §8/§9。
