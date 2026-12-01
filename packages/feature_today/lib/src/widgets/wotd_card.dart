@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_ui_kit/ui_kit.dart';
+
+/// 今日一词卡：日期哈希选词，词条从 chunk 懒加载，失败时用 refs 数据降级。
+class WordOfDayCard extends ConsumerStatefulWidget {
+  const WordOfDayCard({
+    super.key,
+    required this.word,
+    required this.chunkSize,
+    required this.onTap,
+  });
+
+  final WordRef word;
+  final int chunkSize;
+  final VoidCallback onTap;
+
+  @override
+  ConsumerState<WordOfDayCard> createState() => _WordOfDayCardState();
+}
+
+class _WordOfDayCardState extends ConsumerState<WordOfDayCard> {
+  WordEntry? _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant WordOfDayCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.word.id != widget.word.id) {
+      _entry = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final id = widget.word.id;
+    try {
+      final chunk = await ref
+          .read(atlasSourceProvider)
+          .loadChunk(widget.word.order ~/ widget.chunkSize);
+      WordEntry? found;
+      for (final entry in chunk) {
+        if (entry.id == id) {
+          found = entry;
+          break;
+        }
+      }
+      if (mounted && found != null) setState(() => _entry = found);
+    } catch (_) {
+      // 词条加载失败时保留 refs 数据与读音按钮，不阻断页面。
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final word = widget.word;
+    final entry = _entry ?? _fallbackEntry(word);
+    final source = ref.read(atlasSourceProvider);
+    final image = source.imageUrl(word.id, thumb: true);
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 2.6,
+              child: Image.network(
+                image,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _imageFallback(dark),
+                loadingBuilder: (context, child, progress) =>
+                    progress == null ? child : _imageFallback(dark),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.auto_awesome_rounded, size: 14, color: AppColors.gold),
+                      const SizedBox(width: 6),
+                      Text(t.today.wordOfDay, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    word.word,
+                    style: theme.textTheme.headlineMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '/${word.ipa}/',
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    word.zh,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
+                  AudioBar(
+                    entry: entry,
+                    audioUrl: (kind) => source.audioUrl(word.id, kind, word.media),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _imageFallback(bool dark) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? [AppColors.nightCard, AppColors.gold.withValues(alpha: 0.18)]
+              : [AppColors.goldSoft.withValues(alpha: 0.7), Colors.white],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: const Icon(Icons.auto_stories_rounded, size: 38, color: AppColors.gold),
+    );
+  }
+
+  /// 词条不可用时以 refs 数据构造最小词条，保证发音按钮仍可工作。
+  WordEntry _fallbackEntry(WordRef word) => WordEntry(
+        id: word.id,
+        w: word.word,
+        uk: word.ipa,
+        us: word.ipa,
+        senses: const <Sense>[],
+        ex: const <Example>[],
+      );
+}

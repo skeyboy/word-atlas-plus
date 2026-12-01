@@ -19,17 +19,13 @@ class MeStandaloneApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
-    final platformDark =
-        View.of(context).platformDispatcher.platformBrightness == Brightness.dark;
     return TranslationProvider(
       child: MaterialApp(
         title: '词光 · 我的',
         debugShowCheckedModeBanner: false,
-        theme: switch (settings.theme) {
-          'light' => AppTheme.light(),
-          'dark' => AppTheme.dark(),
-          _ => platformDark ? AppTheme.dark() : AppTheme.light(),
-        },
+        theme: AppTheme.lightOf(settings.theme),
+        darkTheme: AppTheme.darkOf(settings.theme),
+        themeMode: AppTheme.modeOf(settings.theme),
         home: const MePage(),
       ),
     );

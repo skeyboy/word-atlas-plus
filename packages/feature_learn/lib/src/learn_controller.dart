@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
+
+import 'session_intent.dart';
 
 part 'learn_controller.g.dart';
 
@@ -138,18 +141,31 @@ class LearnController extends _$LearnController {
   Future<LearnState> build(String key) async {
     final store = ref.read(progressStoreProvider);
     final source = ref.read(atlasSourceProvider);
-    final settings = ref.read(appSettingsProvider);
+    final baseSettings = ref.read(appSettingsProvider);
     final fsrs = ref.read(fsrsSchedulerProvider);
     final refs = await source.loadWordRefs();
     final info = await source.loadIndex();
 
-    final ids = key.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final requested = key.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     final progress = store.progress;
     final now = DateTime.now();
     final service = StudySessionService(refs, fsrs: fsrs);
 
+    // 会话意图由 Today 写入，只影响本次会话且不写回设置。
+    // 先 peek 后 clear：build 失败被 Riverpod 重试时仍能读到同一意图。
+    final pending = PendingSessionIntent.peek();
+    final intent = (pending == null || pending.isNone) ? null : pending;
+    final dailyNew = sessionDailyNew(intent, todayNew: service.newToday(progress, now: now));
+    final settings = dailyNew == null ? baseSettings : baseSettings.copyWith(dailyNew: dailyNew);
+    final reviewOnly = intent?.reviewOnly ?? false;
+    // 只复习：即使调用方多传了未学 id，也不在本轮安排新词。
+    final ids = reviewOnly
+        ? requested.where((id) => progress.cards.containsKey(id)).toList()
+        : requested;
+
     final existing = progress.session;
     final resumable = ids.isEmpty &&
+        intent == null &&
         existing != null &&
         existing.finished == null &&
         existing.index < existing.steps.length;
@@ -157,10 +173,13 @@ class LearnController extends _$LearnController {
     if (resumable) {
       session = existing;
     } else {
+      // 空 ids 且非只复习时由今日计划生成（额外新词走会话级 dailyNew 覆盖）。
+      final usePlan = ids.isEmpty && !reviewOnly;
       session = service.buildSession(
         progress,
         settings,
-        ids: ids.isEmpty ? null : ids,
+        ids: usePlan ? null : ids,
+        reviewOnly: reviewOnly,
         now: now,
       );
       await store.saveProgress(progress.copyWith(session: session));
@@ -198,8 +217,12 @@ class LearnController extends _$LearnController {
         result = result.copyWith(entries: {firstId: entry});
       }
     }
+    if (intent != null) PendingSessionIntent.clear();
     return result;
   }
+
+  /// 自增 token：用户手动评分/前进或有新的自动评分排期时，作废尚未执行的旧排期。
+  int _autoRateToken = 0;
 
   StudySessionService _service(LearnState s) => StudySessionService(s.refs, fsrs: ref.read(fsrsSchedulerProvider));
 
@@ -338,6 +361,7 @@ class LearnController extends _$LearnController {
         recommendedGrade: _recommended(s, step.kind, correct, ms, s.hinted),
       ),
     );
+    if (!s.settings.expertRating) unawaited(autoRate());
   }
 
   /// 拼写题作答：归一化比较英文单词。
@@ -360,6 +384,7 @@ class LearnController extends _$LearnController {
         recommendedGrade: _recommended(s, step.kind, correct, ms, s.hinted),
       ),
     );
+    if (!s.settings.expertRating) unawaited(autoRate());
   }
 
   /// 提示：拼写题给首字母与长度，其他题给音标与等级。
@@ -390,11 +415,40 @@ class LearnController extends _$LearnController {
         recommendedGrade: _recommended(s, step.kind, false, ms, true),
       ),
     );
+    if (!s.settings.expertRating) unawaited(autoRate());
+  }
+
+  /// 默认路径的自动评分：展示对错反馈后按推荐等级提交，复用 [rate]。
+  ///
+  /// [delay] 便于 UI 的“继续”按钮/键盘即时推进；[force] 供键盘在专家模式下
+  /// 也按推荐等级推进（专家 UI 四按钮仍可手动覆盖）。
+  Future<void> autoRate({
+    Duration delay = const Duration(milliseconds: 1000),
+    bool force = false,
+  }) async {
+    final scheduled = state.requireValue;
+    if (scheduled.settings.expertRating && !force) return;
+    if (!scheduled.revealed) return;
+    final scheduledId = scheduled.currentId;
+    if (scheduledId == null) return;
+    final token = ++_autoRateToken;
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (!ref.mounted || token != _autoRateToken) return;
+
+    // 用户可能已手动评分/切题；只在同一题仍处于“已揭示”时提交。
+    final current = state.value;
+    if (current == null || !current.revealed || current.currentId != scheduledId) return;
+    final step = current.step;
+    if (step is! StudyQuiz) return;
+    final grade = current.recommendedGrade ??
+        _recommended(current, step.kind, current.correct, current.lastElapsedMs, current.hinted);
+    await rate(grade);
   }
 
   /// 评分（UI 可覆盖 gradeFor 的推荐值），首次作答才更新 FSRS/统计，
   /// 答错时按参考逻辑在 index+4 插入换题型重试（最多 2 次），随后前进。
   Future<void> rate(int grade) async {
+    _autoRateToken++; // 手动评分优先：作废尚未执行的自动评分。
     final s = state.requireValue;
     final step = s.step;
     if (step is! StudyQuiz) {
@@ -484,6 +538,7 @@ class LearnController extends _$LearnController {
 
   /// 前进到下一步；intro 步骤的“我认识了”也走这里。
   Future<void> next() async {
+    _autoRateToken++;
     final s = state.requireValue;
     if (s.finished) return;
     final now = DateTime.now();
@@ -501,6 +556,7 @@ class LearnController extends _$LearnController {
 
   /// 立即结束会话（写 finished 与最终统计）。
   Future<void> finish() async {
+    _autoRateToken++;
     final s = state.requireValue;
     if (s.session.finished != null) return;
     final now = DateTime.now();

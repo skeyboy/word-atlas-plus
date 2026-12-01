@@ -1,0 +1,396 @@
+import 'dart:async';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_ui_kit/ui_kit.dart';
+
+import 'books_controller.dart';
+import 'chapter_page.dart';
+
+/// 线上书架中的 8 本占位书：仅元数据，无正文，点击提示敬请期待。
+const List<_Upcoming> _upcoming = <_Upcoming>[
+  _Upcoming('the-old-man-and-the-sea', '老人与海', 'The Old Man and the Sea', '欧内斯特·海明威', 'B1'),
+  _Upcoming('pride-and-prejudice', '傲慢与偏见', 'Pride and Prejudice', '简·奥斯汀', 'C1'),
+  _Upcoming('sherlock-holmes', '福尔摩斯探案集', 'Sherlock Holmes', '阿瑟·柯南·道尔', 'B2'),
+  _Upcoming('alice-in-wonderland', '爱丽丝漫游奇境', 'Alice in Wonderland', '刘易斯·卡罗尔', 'B2'),
+  _Upcoming('the-time-machine', '时间机器', 'The Time Machine', '赫伯特·乔治·威尔斯', 'B2'),
+  _Upcoming('the-call-of-the-wild', '野性的呼唤', 'The Call of the Wild', '杰克·伦敦', 'B2'),
+  _Upcoming('a-christmas-carol', '圣诞颂歌', 'A Christmas Carol', '查尔斯·狄更斯', 'B2'),
+  _Upcoming('the-great-gatsby', '了不起的盖茨比', 'The Great Gatsby', 'F. 司各特·菲茨杰拉德', 'C1'),
+];
+
+class _Upcoming {
+  const _Upcoming(this.id, this.titleZh, this.title, this.authorZh, this.level);
+
+  final String id;
+  final String titleZh;
+  final String title;
+  final String authorZh;
+  final String level;
+}
+
+@RoutePage()
+class BooksPage extends ConsumerWidget {
+  const BooksPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 授权闸门：未取得译本授权的分发构建不加载远程正文。
+    if (!ContentPolicy.remoteCopyrightedEnabled) {
+      return Scaffold(
+        appBar: AppBar(title: Text(t.books.title), centerTitle: false),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_outline, size: 40, color: AppColors.muted),
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(
+                          t.books.licenseBlocked,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  t.books.licenseNotice,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final async = ref.watch(booksControllerProvider);
+    final source = ref.watch(booksSourceProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: Text(t.books.title), centerTitle: false),
+      body: async.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('暂时无法打开书架，请稍后重试。'),
+              const SizedBox(height: 8),
+              Text('$e', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => ref.invalidate(booksControllerProvider),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+        ),
+        data: (state) => RefreshIndicator(
+          onRefresh: () async => ref.invalidate(booksControllerProvider),
+          child: ContentWidth(
+            maxWidth: 1200,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+              children: [
+                Text(
+                  '书房 · 在原版书里，慢慢读。',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '中英对照 · 雅思词高亮 · 逐章阅读',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                ),
+                const SizedBox(height: 20),
+                if (state.index.books.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 48),
+                    child: Center(
+                      child: Text(
+                        '书页正在装订\n第一本原版书准备好后，会在这里与你见面。',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 900
+                          ? 3
+                          : constraints.maxWidth >= 560
+                              ? 2
+                              : 1;
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent: 250,
+                          crossAxisSpacing: 14,
+                          mainAxisSpacing: 14,
+                        ),
+                        itemCount: state.index.books.length,
+                  itemBuilder: (context, i) => _bookCard(
+                    context,
+                    ref,
+                    source,
+                    state.index.books[i],
+                    state.progress.pos[state.index.books[i].id],
+                  ),
+                      );
+                    },
+                  ),
+                const SizedBox(height: 28),
+                Row(
+                  children: [
+                    Text(
+                      '即将上架',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '更多原版书正在排版、翻译与录音。',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 900
+                        ? 4
+                        : constraints.maxWidth >= 560
+                            ? 2
+                            : 1;
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisExtent: 132,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                      ),
+                      itemCount: _upcoming.length,
+                      itemBuilder: (context, i) => _upcomingCard(context, _upcoming[i]),
+                    );
+                  },
+                ),
+                const SizedBox(height: 28),
+                Center(
+                  child: Text(
+                    t.books.licenseNotice,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.muted,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bookCard(
+    BuildContext context,
+    WidgetRef ref,
+    BooksSource source,
+    Book book,
+    BookPos? pos,
+  ) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => BookChaptersPage(bookId: book.id, book: book),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (pos != null)
+              _PrefetchContinue(bookId: book.id, chapter: pos.ch),
+            Expanded(
+              child: Hero(
+                tag: 'book-cover-${book.id}',
+                child: Image.network(
+                  source.coverUrl(book.id, thumb: true),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    color: AppColors.goldSoft,
+                    alignment: Alignment.center,
+                    child: Icon(Icons.auto_stories, color: AppColors.gold, size: 40),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    book.titleZh,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${book.authorZh} · ${book.year}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _chip(book.level),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          pos != null
+                              ? '${t.books.continueReading} · ${t.books.chapterN.replaceAll('{n}', '${pos.ch}')}'
+                              : '${book.chapterCount} 章',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color:
+                                pos != null ? AppColors.gold : AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _upcomingCard(BuildContext context, _Upcoming item) {
+    return Card(
+      child: InkWell(
+        onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(t.books.comingSoon.replaceAll('{title}', item.titleZh)),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.titleZh,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                item.authorZh,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const Spacer(),
+              Row(
+                children: [
+                  _chip(item.level),
+                  const SizedBox(width: 8),
+                  const Text('即将上架', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String label) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppColors.goldSoft,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Color(0xFF7A5B18)),
+        ),
+      );
+}
+
+/// 书架「继续阅读」卡片出现时静默预取该章（BK-18）。
+class _PrefetchContinue extends StatefulWidget {
+  const _PrefetchContinue({required this.bookId, required this.chapter});
+
+  final String bookId;
+  final int chapter;
+
+  @override
+  State<_PrefetchContinue> createState() => _PrefetchContinueState();
+}
+
+class _PrefetchContinueState extends State<_PrefetchContinue> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      unawaited(
+        appLocator<BooksSource>().prefetch(widget.bookId, widget.chapter),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}

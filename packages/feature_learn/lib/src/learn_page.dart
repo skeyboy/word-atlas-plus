@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
@@ -25,9 +27,12 @@ class LearnPage extends ConsumerWidget {
     final t = Translations.of(context);
     final key = ids.isNotEmpty ? ids : ref.watch(pendingLearnIdsProvider);
     final async = ref.watch(learnControllerProvider(key));
+    // 只有真正从既有会话的中途恢复才叫「继续学习」；
+    // 「再学 5 个新词」虽然 ids 为空，但会话是新开的。
+    final resuming = key.isEmpty && (async.value?.session.index ?? 0) > 0;
     return Scaffold(
       appBar: AppBar(
-        title: Text(key.isEmpty ? t.today.kContinue : t.today.start),
+        title: Text(resuming ? t.today.kContinue : t.today.start),
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => context.router.pop(),
@@ -47,32 +52,78 @@ class LearnPage extends ConsumerWidget {
     final step = s.step;
     if (step == null) return const SizedBox.shrink();
     final total = max(1, s.session.steps.length);
-    return SafeArea(
-      child: ContentWidth(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LinearProgressIndicator(
-                value: (s.session.index + (s.revealed ? 1 : 0)) / total,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${s.session.index + 1} / $total',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 20),
-              switch (step) {
-                StudyIntro() => _intro(context, ref, key, s, step.id, t),
-                StudyQuiz() => _quiz(context, ref, key, s, step, t),
-                _ => const SizedBox.shrink(),
-              },
-            ],
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) =>
+          _onKey(ref, key, s, event) ? KeyEventResult.handled : KeyEventResult.ignored,
+      child: SafeArea(
+        child: ContentWidth(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LinearProgressIndicator(
+                  value: (s.session.index + (s.revealed ? 1 : 0)) / total,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${s.session.index + 1} / $total',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 20),
+                switch (step) {
+                  StudyIntro() => _intro(context, ref, key, s, step.id, t),
+                  StudyQuiz() => _quiz(context, ref, key, s, step, t),
+                  _ => const SizedBox.shrink(),
+                },
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// 桌面端键盘：1~4 选对应选项；Enter/Space 在揭示后推进（专家模式按推荐等级评分）。
+  bool _onKey(WidgetRef ref, String key, LearnState s, KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final step = s.step;
+    if (step == null) return false;
+    final notifier = ref.read(learnControllerProvider(key).notifier);
+
+    const numberKeys = <LogicalKeyboardKey>[
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.numpad1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.numpad2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.numpad4,
+    ];
+    final keyIndex = numberKeys.indexOf(event.logicalKey);
+    if (keyIndex >= 0) {
+      if (s.revealed || step is! StudyQuiz || step.kind == QuizKind.spell) return false;
+      final optionIndex = keyIndex ~/ 2;
+      if (optionIndex >= s.options.length) return false;
+      notifier.select(s.options[optionIndex]);
+      return true;
+    }
+
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+        event.logicalKey == LogicalKeyboardKey.space) {
+      if (step is StudyIntro) {
+        unawaited(notifier.next());
+        return true;
+      }
+      if (step is StudyQuiz && s.revealed) {
+        unawaited(notifier.autoRate(delay: Duration.zero, force: true));
+        return true;
+      }
+    }
+    return false;
   }
 
   // -------------------------------------------------------------------------
@@ -171,6 +222,7 @@ class LearnPage extends ConsumerWidget {
   Widget _quiz(BuildContext context, WidgetRef ref, String key, LearnState s, StudyQuiz step, Translations t) {
     final id = step.id;
     final word = s.byId[id];
+    final entry = s.currentEntry;
     final kind = step.kind;
     final label = switch (kind) {
       QuizKind.meaning => t.quiz.meaning,
@@ -227,65 +279,128 @@ class LearnPage extends ConsumerWidget {
         ],
         if (s.revealed) ...[
           const SizedBox(height: 12),
-          Text(
-            s.correct ? t.quiz.correct : t.quiz.wrong,
-            style: TextStyle(
-              color: s.correct ? AppColors.success : AppColors.danger,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (word != null && (!s.correct || kind == QuizKind.spell || kind == QuizKind.listen)) ...[
-            const SizedBox(height: 4),
-            Text('${word.word} · /${word.ipa}/ · ${word.zh}'),
-            Center(
-              child: _AudioButtons(
-                key: ValueKey('audio-$id-answer'),
-                urls: {
-                  if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
-                  if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
-                },
+          Card(
+            color: (s.correct ? AppColors.success : AppColors.danger).withValues(alpha: 0.08),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        s.correct ? Icons.check_circle_outline : Icons.cancel_outlined,
+                        size: 20,
+                        color: s.correct ? AppColors.success : AppColors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        s.correct ? t.quiz.correct : t.quiz.wrong,
+                        style: TextStyle(
+                          color: s.correct ? AppColors.success : AppColors.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (word != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '正确答案：${word.word} · /${word.ipa}/ · ${word.zh}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ],
+                  if (entry != null) ...[
+                    const SizedBox(height: 6),
+                    for (final sense in entry.senses.take(2))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          [sense.pos, sense.zh, sense.en].where((e) => e.isNotEmpty).join('  '),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    if (entry.ex.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(entry.ex.first.en, style: Theme.of(context).textTheme.bodySmall),
+                      Text(entry.ex.first.zh, style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ],
+                  if (word != null &&
+                      (!s.correct || kind == QuizKind.spell || kind == QuizKind.listen)) ...[
+                    const SizedBox(height: 8),
+                    Center(
+                      child: _AudioButtons(
+                        key: ValueKey('audio-$id-answer'),
+                        urls: {
+                          if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
+                          if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
+                        },
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ],
-          const SizedBox(height: 16),
-          Text('选择下次复习间隔', style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final g in const [Rating.again, Rating.hard, Rating.good, Rating.easy])
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: OutlinedButton(
-                      onPressed: () => notifier.rate(g),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: s.recommendedGrade == g
-                            ? AppColors.goldSoft.withValues(alpha: 0.45)
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            switch (g) {
-                              Rating.again => t.quiz.again,
-                              Rating.hard => t.quiz.hard,
-                              Rating.good => t.quiz.good,
-                              _ => t.quiz.easy,
-                            },
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
+          ),
+          if (s.settings.expertRating) ...[
+            const SizedBox(height: 16),
+            Text('选择下次复习间隔', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final g in const [Rating.again, Rating.hard, Rating.good, Rating.easy])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: OutlinedButton(
+                        onPressed: () => unawaited(notifier.rate(g)),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: s.recommendedGrade == g
+                              ? AppColors.goldSoft.withValues(alpha: 0.45)
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              switch (g) {
+                                Rating.again => t.quiz.again,
+                                Rating.hard => t.quiz.hard,
+                                Rating.good => t.quiz.good,
+                                _ => t.quiz.easy,
+                              },
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(
+                              scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '即将进入下一题…',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
-            ],
-          ),
+                FilledButton(
+                  onPressed: () => unawaited(notifier.autoRate(delay: Duration.zero)),
+                  child: Text(t.quiz.next),
+                ),
+              ],
+            ),
+          ],
         ] else ...[
           const SizedBox(height: 8),
           Row(

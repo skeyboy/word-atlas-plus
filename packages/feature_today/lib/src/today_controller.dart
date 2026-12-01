@@ -2,6 +2,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'today_logic.dart';
+
 part 'today_controller.g.dart';
 
 /// 今日计划状态：计划由 core 的 [StudySessionService] 统一生成，
@@ -14,11 +16,18 @@ class TodayState {
     required this.streak,
     required this.totalLearned,
     required this.mastered,
+    required this.totalWords,
+    required this.todayNew,
+    required this.todayAnswered,
+    required this.answeredTarget,
+    required this.weekBars,
     required this.recentMistakes,
     required this.info,
     required this.resume,
     required this.remaining,
     required this.sessionSteps,
+    required this.canAddFive,
+    required this.wordOfDay,
   });
 
   final List<String> dueIds;
@@ -27,6 +36,20 @@ class TodayState {
   final int streak;
   final int totalLearned;
   final int mastered;
+  final int totalWords;
+
+  /// 今日已学新词数（写进 Progress.days 的 n）。
+  final int todayNew;
+
+  /// 今日答题数（Progress.days 的 r）。
+  final int todayAnswered;
+
+  /// 今日答题目标：本次计划步数 + min(due, 60)。
+  final int answeredTarget;
+
+  /// 近 7 天作答柱状数据（最旧 → 今天）。
+  final List<DayBar> weekBars;
+
   final List<String> recentMistakes;
   final AtlasInfo info;
 
@@ -39,10 +62,19 @@ class TodayState {
   /// 未完成会话总题数。
   final int sessionSteps;
 
+  /// 今日计划已完成但仍有未学新词，可「再学 5 个新词」。
+  final bool canAddFive;
+
+  /// 今日一词（日期哈希选词，同日稳定）。
+  final WordRef? wordOfDay;
+
   List<String> get plan => [...dueIds, ...newIds];
 
   /// 续学时即使今日计划为空也应允许进入学习页。
   bool get canStart => resume || plan.isNotEmpty;
+
+  /// 今日已完成：无未完成会话且计划为空。
+  bool get done => !resume && plan.isEmpty;
 }
 
 @riverpod
@@ -57,8 +89,9 @@ class TodayController extends _$TodayController {
     final progress = store.progress;
     final settings = store.settings;
     final now = DateTime.now();
+    final service = StudySessionService(refs, fsrs: fsrs);
 
-    final plan = StudySessionService(refs, fsrs: fsrs).todayPlan(
+    final plan = service.todayPlan(
       progress,
       settings,
       now: now,
@@ -73,6 +106,7 @@ class TodayController extends _$TodayController {
       sessionSteps = session.steps.length;
       remaining = sessionSteps - session.index;
     }
+    final day = progress.days[dayKeyOf(now)] ?? const DayStat();
 
     return TodayState(
       dueIds: plan.due,
@@ -81,20 +115,29 @@ class TodayController extends _$TodayController {
       streak: _streak(progress.days, now: now),
       totalLearned: progress.cards.length,
       mastered: progress.cards.values.where(fsrs.isMastered).length,
+      totalWords: info.count,
+      todayNew: day.n,
+      todayAnswered: day.r,
+      answeredTarget: answeredTargetFor(
+        sessionSteps: session?.steps.length,
+        dueCount: plan.due.length,
+        freshCount: plan.fresh.length,
+      ),
+      weekBars: weekBarsFor(progress.days, now),
       recentMistakes: progress.mistakes.take(5).toList(),
       info: info,
       resume: sessionSteps > 0,
       remaining: remaining,
       sessionSteps: sessionSteps,
+      canAddFive: service.nextNew(progress, settings, 1).isNotEmpty,
+      wordOfDay: wordOfTheDay(refs, now),
     );
   }
 
   /// 连续学习天数：今天未学则从昨天起算，遇首个无记录日停止（与 feature_me 口径一致）。
   int _streak(Map<String, DayStat> days, {required DateTime now}) {
-    String dayKey(DateTime d) =>
-        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     bool active(DateTime d) {
-      final stat = days[dayKey(d)];
+      final stat = days[dayKeyOf(d)];
       return stat != null && stat.n + stat.r > 0;
     }
 

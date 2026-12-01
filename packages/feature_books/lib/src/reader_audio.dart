@@ -1,0 +1,364 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:word_atlas_core/core.dart';
+
+import 'audio_session_config.dart';
+
+/// 一句待朗读的句子：来自段落的 sents/zhSents 与对应音频 URL。
+class ReadingSentence {
+  const ReadingSentence({
+    required this.pid,
+    required this.index,
+    required this.a,
+    required this.b,
+    required this.t0,
+    required this.t1,
+    required this.url,
+    required this.isZh,
+    required this.text,
+  });
+
+  final String pid;
+
+  /// 句子在段落内的序号（对应 sents 下标）。
+  final int index;
+
+  /// 段落文本内的字符区间。
+  final int a;
+  final int b;
+
+  /// 音频内的时间区间（秒）。
+  final double t0;
+  final double t1;
+
+  final String url;
+  final bool isZh;
+
+  /// 句子文本，供全屏聆听直接展示。
+  final String text;
+
+  bool containsTime(double seconds) => seconds >= t0 && seconds < t1;
+}
+
+/// 句级朗读队列：遍历段落，对有音频的段落按句子区间展开。
+/// `lang` 为 `zh` 时使用 zhSents + audioZh，否则 sents + audio。
+List<ReadingSentence> buildReadingQueue(
+  Chapter chapter,
+  String lang,
+  String? Function(String pid, {bool zh}) audioUrlOf,
+) {
+  final useZh = lang == 'zh';
+  final queue = <ReadingSentence>[];
+  for (final para in chapter.paras) {
+    final url = audioUrlOf(para.id, zh: useZh);
+    if (url == null || url.isEmpty) continue;
+    final spans = useZh ? (para.zhSents ?? const <SentenceSpan>[]) : para.sents;
+    final text = useZh ? para.zh : para.en;
+    for (var i = 0; i < spans.length; i++) {
+      final s = spans[i];
+      final t0 = s.t0;
+      final t1 = s.t1;
+      if (t0 == null || t1 == null || t1 <= t0) continue;
+      final a = s.a.clamp(0, text.length);
+      final b = s.b.clamp(a, text.length);
+      queue.add(
+        ReadingSentence(
+          pid: para.id,
+          index: i,
+          a: a,
+          b: b,
+          t0: t0,
+          t1: t1,
+          url: url,
+          isZh: useZh,
+          text: text.substring(a, b),
+        ),
+      );
+    }
+  }
+  return queue;
+}
+
+/// 朗读状态。
+enum ReadingStatus { idle, loading, playing, paused, finished, unavailable }
+
+/// 朗读引擎：just_audio 驱动句级队列。
+///
+/// 每句播放流程：setUrl（按 URL 缓存）→ seek(t0) → play →
+/// 监听 positionStream，到达 t1 暂停并在 80ms 缓冲后进入下一句；
+/// 加载/解码失败进入 [ReadingStatus.unavailable]，不抛异常。
+class ReadingEngine extends ChangeNotifier {
+  ReadingEngine({required this.audioUrlOf}) {
+    _player.positionStream.listen(_onPosition);
+    _player.playerStateStream.listen(_onPlayerState);
+    AudioSessionCoordinator.instance.addListener(_onSystemInterrupt);
+  }
+
+  final String? Function(String pid, {bool zh}) audioUrlOf;
+
+  final AudioPlayer _player = AudioPlayer();
+
+  static const List<double> speeds = <double>[0.8, 1.0, 1.2];
+  static const List<String> langs = <String>['en', 'zh'];
+
+  Chapter? _chapter;
+  List<ReadingSentence> _queue = const <ReadingSentence>[];
+  final Map<String, Paragraph> _paras = <String, Paragraph>{};
+  int _index = 0;
+  ReadingStatus _status = ReadingStatus.idle;
+  String _lang = 'en';
+  double _speed = 1.0;
+  WordTiming? _word;
+  String? _loadedUrl;
+  int _generation = 0;
+  bool _advancing = false;
+  bool _disposed = false;
+  bool _interrupted = false;
+
+  bool get hasAudio => _queue.isNotEmpty;
+
+  /// 是否因系统中断 / 拔耳机被暂停；UI 据此提示一次。
+  bool get interrupted => _interrupted;
+  List<ReadingSentence> get queue => _queue;
+  int get index => _index;
+  ReadingStatus get status => _status;
+  String get lang => _lang;
+  double get speed => _speed;
+  WordTiming? get activeWord => _word;
+  double get positionSeconds => _player.position.inMilliseconds / 1000.0;
+  Paragraph? paragraphOf(String pid) => _paras[pid];
+
+  ReadingSentence? get current {
+    if (_queue.isEmpty) return null;
+    return _queue[_index.clamp(0, _queue.length - 1)];
+  }
+
+  /// 装载章节并按当前语言重建队列；不自动播放。
+  void open(Chapter chapter, {String lang = 'en'}) {
+    _chapter = chapter;
+    _lang = lang;
+    _paras
+      ..clear()
+      ..addEntries(chapter.paras.map((p) => MapEntry(p.id, p)));
+    _queue = buildReadingQueue(chapter, lang, audioUrlOf);
+    _index = 0;
+    _word = null;
+    _loadedUrl = null;
+    _status = ReadingStatus.idle;
+    _generation++;
+    notifyListeners();
+  }
+
+  Future<void> play() async {
+    if (_queue.isEmpty || _disposed) return;
+    if (_status == ReadingStatus.finished) _index = 0;
+    _interrupted = false;
+    final gen = ++_generation;
+    _status = ReadingStatus.loading;
+    notifyListeners();
+    final sentence = current!;
+    try {
+      await AudioSessionCoordinator.instance.ensureConfigured();
+      await _ensureLoaded(sentence.url);
+      if (gen != _generation || _disposed) return;
+      final pos = _player.position.inMilliseconds / 1000.0;
+      final from = (pos < sentence.t0 || pos >= sentence.t1)
+          ? sentence.t0
+          : pos;
+      await _player.seek(
+        Duration(milliseconds: (from * 1000).round()),
+      );
+      if (gen != _generation || _disposed) return;
+      await _player.setSpeed(_speed);
+      await _player.play();
+      if (gen != _generation || _disposed) return;
+      _status = ReadingStatus.playing;
+      notifyListeners();
+    } on Object {
+      if (gen != _generation || _disposed) return;
+      _loadedUrl = null;
+      _status = ReadingStatus.unavailable;
+      notifyListeners();
+    }
+  }
+
+  Future<void> pause() async {
+    if (_disposed) return;
+    _generation++;
+    _advancing = false;
+    await _player.pause();
+    if (_disposed) return;
+    _word = null;
+    if (_status == ReadingStatus.playing || _status == ReadingStatus.loading) {
+      _status = ReadingStatus.paused;
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggle() async {
+    if (_status == ReadingStatus.playing || _status == ReadingStatus.loading) {
+      await pause();
+    } else {
+      await play();
+    }
+  }
+
+  Future<void> next() => _step(1);
+
+  Future<void> previous() {
+    if (_index == 0) return play();
+    return _step(-1);
+  }
+
+  Future<void> seekTo(int i) async {
+    if (_queue.isEmpty || _disposed) return;
+    _index = i.clamp(0, _queue.length - 1);
+    _word = null;
+    notifyListeners();
+    await play();
+  }
+
+  Future<void> _step(int delta) async {
+    if (_queue.isEmpty || _disposed) return;
+    final nextIndex = (_index + delta).clamp(0, _queue.length - 1);
+    if (nextIndex == _index && delta > 0) {
+      _status = ReadingStatus.finished;
+      await _player.pause();
+      notifyListeners();
+      return;
+    }
+    _index = nextIndex;
+    _word = null;
+    notifyListeners();
+    await play();
+  }
+
+  /// 循环切换速度 0.8 → 1.0 → 1.2；播放中即时生效。
+  Future<void> cycleSpeed() {
+    final i = speeds.indexOf(_speed);
+    return setSpeed(speeds[(i + 1) % speeds.length]);
+  }
+
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
+    if (_status == ReadingStatus.playing) {
+      try {
+        await _player.setSpeed(speed);
+      } on Object {
+        // 变速失败不中断播放，下一句会重新 setRate。
+      }
+    }
+    notifyListeners();
+  }
+
+  /// 切换朗读语言：重建队列并回到开头（不自动播放）。
+  Future<void> setLang(String lang) async {
+    final chapter = _chapter;
+    if (chapter == null || lang == _lang || _disposed) return;
+    if (!langs.contains(lang)) return;
+    await pause();
+    _lang = lang;
+    _queue = buildReadingQueue(chapter, lang, audioUrlOf);
+    _index = 0;
+    _word = null;
+    _loadedUrl = null;
+    _status = ReadingStatus.idle;
+    notifyListeners();
+  }
+
+  Future<void> _ensureLoaded(String url) async {
+    if (_loadedUrl == url) return;
+    await _player.setUrl(url);
+    _loadedUrl = url;
+  }
+
+  void _onPosition(Duration d) {
+    if (_disposed || _status != ReadingStatus.playing || _queue.isEmpty) return;
+    final sentence = current!;
+    final pos = d.inMilliseconds / 1000.0;
+    _updateWord(sentence, pos);
+    if (pos >= sentence.t1) _advanceAfterGap();
+  }
+
+  void _onPlayerState(PlayerState state) {
+    if (_disposed || _status != ReadingStatus.playing) return;
+    if (state.processingState == ProcessingState.completed) {
+      _advanceAfterGap();
+    }
+  }
+
+  /// 句间 80ms 缓冲，避免下一句开头被吞。
+  Future<void> _advanceAfterGap() async {
+    if (_advancing || _disposed) return;
+    _advancing = true;
+    final gen = ++_generation;
+    await _player.pause();
+    _word = null;
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    _advancing = false;
+    if (_disposed || gen != _generation) return;
+    if (_index + 1 >= _queue.length) {
+      _status = ReadingStatus.finished;
+      notifyListeners();
+    } else {
+      _index++;
+      notifyListeners();
+      await play();
+    }
+  }
+
+  /// 依据 wt/zwt 计算当前逐词时间，供 karaoke 高亮。
+  void _updateWord(ReadingSentence sentence, double pos) {
+    final para = _paras[sentence.pid];
+    if (para == null) return;
+    final timings = sentence.isZh ? para.zwt : para.wt;
+    if (timings == null) {
+      if (_word != null) {
+        _word = null;
+        notifyListeners();
+      }
+      return;
+    }
+    WordTiming? hit;
+    for (final t in timings) {
+      if (pos >= t.t0 && pos < t.t1) {
+        hit = t;
+        break;
+      }
+    }
+    final changed = (hit?.a != _word?.a) || (hit?.b != _word?.b);
+    if (changed) {
+      _word = hit;
+      notifyListeners();
+    }
+  }
+
+  /// 系统中断（来电 / 其他 App 抢占）或拔耳机：暂停并标记，供 UI 提示一次。
+  void _onSystemInterrupt() {
+    if (_disposed) return;
+    if (!AudioSessionCoordinator.instance.interrupted) {
+      // 中断结束：仅刷新状态，不自动续播。
+      notifyListeners();
+      return;
+    }
+    _interrupted = true;
+    final active = _status == ReadingStatus.playing ||
+        _status == ReadingStatus.loading;
+    if (active) {
+      unawaited(pause());
+    } else {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    AudioSessionCoordinator.instance.removeListener(_onSystemInterrupt);
+    _player.dispose();
+    super.dispose();
+  }
+}

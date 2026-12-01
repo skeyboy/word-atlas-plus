@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:injectable/injectable.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
@@ -19,6 +20,7 @@ class MeStats {
     required this.accuracy,
     required this.minutes,
     required this.forecast,
+    required this.days,
   });
 
   /// 已学过的词总数。
@@ -44,6 +46,9 @@ class MeStats {
 
   /// 未来 7 天到期复习数量。
   final List<int> forecast;
+
+  /// 每日统计（热力图数据源），key 为 `yyyy-MM-dd`。
+  final Map<String, DayStat> days;
 
   static String _dayKey(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -87,6 +92,7 @@ class MeStats {
       accuracy: reviews == 0 ? 0 : correct / reviews,
       minutes: minutes,
       forecast: forecast,
+      days: days,
     );
   }
 }
@@ -98,6 +104,21 @@ MeStats meStats(Ref ref) {
   final scheduler = ref.watch(fsrsSchedulerProvider);
   return MeStats.of(progress, scheduler);
 }
+
+/// 考试计划：词库范围 × 当前进度 × 设置反推每日新词。
+/// 手写 provider（避免 codegen）；词库词表来自 AtlasSource，进度/设置变化时自动重算。
+final examPlanProvider = FutureProvider<ExamPlan>((ref) async {
+  final refs = await ref.watch(atlasSourceProvider).loadWordRefs();
+  final progress = ref.watch(progressStreamProvider).value ?? const Progress();
+  final settings = ref.watch(appSettingsProvider);
+  final now = DateTime.now();
+  return computeExamPlan(
+    refs: refs,
+    progress: progress,
+    settings: settings,
+    today: DateTime(now.year, now.month, now.day),
+  );
+});
 
 /// 设置页写入操作：通过 ProgressStore 端口持久化，并刷新相关 provider。
 @riverpod
@@ -115,6 +136,21 @@ class MeActions extends _$MeActions {
   Future<void> setSfx(bool v) => _update((s) => s.copyWith(sfx: v));
   Future<void> setSpell(bool v) => _update((s) => s.copyWith(spell: v));
   Future<void> setAutoplay(bool v) => _update((s) => s.copyWith(autoplay: v));
+  Future<void> setExamDate(String v) => _update((s) => s.copyWith(examDate: v));
+  Future<void> setTargetBand(double v) => _update((s) => s.copyWith(targetBand: v));
+  Future<void> setPlanAuto(bool v) => _update((s) => s.copyWith(planAuto: v));
+
+  // ME-05/06/07 新增设置项 setter（写回 AppSettings 并触发重算）。
+  Future<void> setStartLevel(int v) =>
+      _update((s) => s.copyWith(startLevel: v.clamp(0, 5)));
+  Future<void> setRoute(String v) => _update((s) => s.copyWith(route: v));
+  Future<void> setRouteTopic(String v) => _update((s) => s.copyWith(routeTopic: v));
+  Future<void> setRecall(bool v) => _update((s) => s.copyWith(recall: v));
+  Future<void> setWordFont(String v) => _update((s) => s.copyWith(wordFont: v));
+  Future<void> setIllus(String v) => _update((s) => s.copyWith(illus: v));
+  Future<void> setSplash(bool v) => _update((s) => s.copyWith(splash: v));
+  Future<void> setDataset(String v) => _update((s) => s.copyWith(dataset: v));
+  Future<void> setOnboarded(bool v) => _update((s) => s.copyWith(onboarded: v));
 
   Future<void> _update(AppSettings Function(AppSettings) patch) async {
     final store = ref.read(progressStoreProvider);
@@ -137,14 +173,15 @@ class MeActions extends _$MeActions {
   }
 
   /// 导入备份并持久化（进度与设置都落盘）。
-  Future<bool> importBackup(String json) async {
-    if (!_isValidBackup(json)) return false;
+  /// 返回导入的词卡数（ME-09）；结构非法或导入失败返回 -1。
+  Future<int> importBackup(String json) async {
+    if (!_isValidBackup(json)) return -1;
     final store = ref.read(progressStoreProvider);
-    if (!store.importBackup(json)) return false;
+    if (!store.importBackup(json)) return -1;
     await store.saveProgress(store.progress);
     await store.saveSettings(store.settings);
     _refresh();
-    return true;
+    return store.progress.cards.length;
   }
 
   /// 先校验备份结构，避免存储实现解析设置失败时留下半套内存状态。
