@@ -249,3 +249,16 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次验收：全仓 analyze No issues；12 包/宿主共 360 条测试通过（333 → 360）；Windows desktop debug 构建成功。明细见 verification.md §10。
 
 **下一批候选**：Android §8 真机压测 / iOS 后台音频实测；错词重练 practice 语义（不计入 FSRS 进度）；storage 按书缓存查询与离线标记失效联动；阅读器 plate 本地插画渲染；melos 双平台兼容。
+
+### §10 批次 2（2026-12-01，practice 语义 / 离线完整性 / melos）
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| core/learn/today | W4 错词重练 practice 语义 | ✅ | `ActiveSession.progressExempt` 旧数据兼容；exempt 跳过 FSRS 与 r/c/n 记账、t 照常；错词本保留；i18n 落地 |
+| storage/network/books | W5 离线完整性链 | ✅ | 按书磁盘章节查询 + 覆盖度三态 + 续传修复；书卡/详情/缓存面板同步；i18n 落地 |
+| melos/docs | W6 双平台兼容 | ✅ | 脚本 PATH 化 + build:windows/web；configuration.md 补 Windows 小节 |
+| 构建 | W7 Android APK + Web | ⚠ | Web 未配置平台（产品决策）；Android APK 在 Windows ARM64 首次失败，日志重捕获中 |
+
+> 批次 2 验收：analyze 0 issue；376 条测试全绿（360 → 376）。明细见 verification.md §11。
+
+**下一批候选**：Android APK 构建失败诊断与修复（阻断级）；feature_learn 测试基建补齐；离线包 LRU 专用容量策略；status() 二值统一三态；真机压测（需设备）。

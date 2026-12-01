@@ -514,3 +514,56 @@ adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
 - 错词重练的 `practice` 语义（不计入 FSRS 进度）扩展。
 - storage 按书查询缓存键 + 整书离线标记失效联动；阅读器 plate 渲染接入本地插画。
 - melos.yaml 双平台兼容（当前脚本硬编码 macOS 绝对路径，Windows 需直接 flutter 命令）。
+
+---
+
+## 11. 2026-12-01 批次 2 验证（W4–W7：practice 语义 / 离线完整性 / melos / 构建）
+
+#### 11.1 W4 错词重练 practice 语义
+
+- `ActiveSession.progressExempt`（`@Default(false)`）落盘兼容旧备份；feature_learn `SessionIntent` 透传，恢复会话保持 exempt。
+- exempt 记账链路：跳过 `fsrs.review`（cards 不写）、`DayStat.r/c/n` 不记账，`DayStat.t` 照常累计（真实学习时长有效）；错词本 mistakes 保留（练习反馈非进度）。
+- UI：专家模式 preview 显示「不计入进度」、完成页追加语义说明；i18n `practice.noProgress` / `practice.exemptNote` 已落地（zh/en）。
+- 测试：core 62（+3）、feature_today 80（+1）；feature_learn 无测试基建（dev_deps 缺 flutter_test，本批次禁止 pub get，未补）。
+
+#### 11.2 W5 离线包完整性链
+
+- storage `cachedChapterKeysFor(bookId)`：按 `_disk` 索引返回真实在盘章节号（升序），缺失文件即时剔除刷盘；`loadChapter` 内存命中但磁盘副本缺失时补写。
+- network `BookOfflineCoverage(marked, cachedChapters, totalChapters, complete, partial)` + `offlineCoverage()`；`refreshOfflinePack()` 只补缺失章节/资产，断网返回 failure 不抛异常；标记新增可选 `assetPaths`（旧格式只读兼容）。network 不依赖 storage（鸭子类型）。
+- feature_books 三态：`OfflinePackPhase.notDownloaded/partial/ready` + `label` + `i18nLabel`；书卡角标、详情页「修复/续传」入口、缓存面板三态同步；`status()` 二值语义保留兼容。
+- i18n：`books.offlinePartial/offlineNotDownloaded/offlineRepair/offlineDownload/offlineDone/offlineDownloading/offlinePackSummary` 已落地（zh/en）。
+- 测试：storage 28（+2）、network 32（+6）、feature_books 17（+4）。
+- 限制：磁盘 LRU 12 章/3MiB 小于书籍章节数时整书覆盖物理上不可达，refresh 明确失败；后续需离线专用容量策略。
+
+#### 11.3 W6 melos 双平台兼容
+
+- `melos.yaml` 脚本去 macOS 绝对路径改 PATH 命令；新增 `build:windows`（desktop debug）与 `build:web`（mobile）。保留 build:macos 标注仅 macOS。
+- `dart run melos list`（15 包解析）与 `dart run melos exec --scope=word_atlas_core -- dart --version` 均 exit 0；`melos exec ... flutter test` 因 Flutter 工具全局锁冲突挂起（非配置问题）。
+- docs/configuration.md 新增「Windows 平台」小节；docs/README.md 快速上手去绝对路径并补新脚本。
+
+#### 11.4 W7 构建验证（Windows）
+
+| 目标 | 结果 |
+| --- | --- |
+| Web（apps/mobile，`flutter build web --release --no-pub`） | ✗ 项目未配置 web 平台（`flutter create . --platforms web` 方可启用）——双宿主产品决策，非缺陷；不纳入本批交付 |
+| Android release APK | ✗ 首次 455s 失败（Windows ARM64 + Gradle 环境）；复跑因工具全局锁悬挂已中止；日志重捕获进行中，结论待补 |
+
+#### 11.5 测试矩阵（Windows，批次 2 终验）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 62 | +3 practice exempt（旧 JSON 兼容 / 会话落盘 / 不记账） |
+| packages/network | 32 | +6 覆盖度 / 续传 / 断网 |
+| packages/storage | 28 | +2 按书查询 / 淘汰剔除 |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 80 | +1 exempt 透传 |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 17 | +4 三态 / 修复入口 |
+| packages/feature_galaxy | 60 | — |
+| packages/feature_atlas | 24 | — |
+| packages/ui_kit | 40 | — |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **376** | 批次 1 的 360 → 376 |
+
+> 终验：全仓 `flutter analyze --no-pub` No issues；12 包/宿主 376 条测试全绿；i18n 回填后 feature_books/learn/today analyze 复验通过。
