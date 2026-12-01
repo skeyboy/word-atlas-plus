@@ -57,8 +57,18 @@ void main() {
     temp = Directory.systemTemp.createTempSync('books-cache-test-');
   });
 
-  tearDown(() {
-    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  tearDown(() async {
+    // Windows 上刚读写的文件可能被杀软短暂锁定（errno 32），重试删除。
+    if (!temp.existsSync()) return;
+    for (var i = 0; i < 5; i++) {
+      try {
+        temp.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+    // 重试后仍被占用则放弃清理（系统临时目录，无副作用）。
   });
 
   CachedBooksSource build(
