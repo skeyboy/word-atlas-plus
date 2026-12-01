@@ -1,0 +1,214 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_storage/src/books_cache.dart';
+
+Chapter _chapter(String book, int n) => Chapter(
+      book: book,
+      n: n,
+      label: 'Chapter $n',
+      labelZh: '第 $n 章',
+      paras: const <Paragraph>[],
+    );
+
+/// 可切换在线 / 断网的假数据源。
+class _FakeSource implements BooksSource {
+  _FakeSource({this.online = true});
+
+  bool online;
+  int chapterLoads = 0;
+
+  @override
+  Future<BooksIndex> loadIndex() async {
+    if (!online) throw StateError('offline');
+    return const BooksIndex(books: <Book>[]);
+  }
+
+  @override
+  Future<Chapter> loadChapter(String bookId, int chapter) async {
+    chapterLoads++;
+    if (!online) throw StateError('offline');
+    return _chapter(bookId, chapter);
+  }
+
+  @override
+  Future<void> prefetch(String bookId, int chapter) async {}
+
+  @override
+  Future<BooksCacheInfo> cacheInfo() async => BooksCacheInfo.empty;
+
+  @override
+  Future<void> clearCache() async {}
+
+  @override
+  String coverUrl(String bookId, {bool thumb = false}) => 'cover://$bookId';
+
+  @override
+  String? audioUrl(String bookId, int chapter, String pid, {bool zh = false}) =>
+      null;
+}
+
+void main() {
+  late Directory temp;
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('books-cache-test-');
+  });
+
+  tearDown(() {
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  });
+
+  CachedBooksSource build(
+    BooksSource inner, {
+    int memoryLimit = 4,
+    int diskLimitChapters = 12,
+    int diskLimitBytes = 3 * 1024 * 1024,
+  }) =>
+      CachedBooksSource(
+        inner,
+        cacheDirectory: () async => temp,
+        memoryLimit: memoryLimit,
+        diskLimitChapters: diskLimitChapters,
+        diskLimitBytes: diskLimitBytes,
+      );
+
+  File chapterFile(String book, int chapter) {
+    final separator = Platform.pathSeparator;
+    return File(
+      '${temp.path}${separator}books-cache$separator$book'
+      '${separator}ch-$chapter.json',
+    );
+  }
+
+  test('网络成功时写入内存与磁盘，二次加载命中内存', () async {
+    final inner = _FakeSource();
+    final cache = build(inner);
+
+    final first = await cache.loadChapter('b1', 1);
+    expect(first.n, 1);
+    expect(cache.lastLoadServedFromCache, isFalse);
+    expect(chapterFile('b1', 1).existsSync(), isTrue);
+
+    final second = await cache.loadChapter('b1', 1);
+    expect(second.n, 1);
+    expect(inner.chapterLoads, 1, reason: '第二次应命中内存');
+    expect(cache.lastLoadServedFromCache, isTrue);
+
+    final info = await cache.cacheInfo();
+    expect(info.chapters, 1);
+    expect(info.bytes, greaterThan(0));
+    expect(await cache.cachedChapterCount(), 1);
+  });
+
+  test('断网时命中磁盘缓存可继续阅读', () async {
+    final online = _FakeSource();
+    await build(online).loadChapter('b1', 2);
+
+    final offline = _FakeSource(online: false);
+    final cache = build(offline);
+    final chapter = await cache.loadChapter('b1', 2);
+
+    expect(chapter.n, 2);
+    expect(cache.lastLoadServedFromCache, isTrue);
+    expect(offline.chapterLoads, 0, reason: '磁盘命中不应再请求网络');
+  });
+
+  test('断网且无缓存时抛出原始异常', () async {
+    final cache = build(_FakeSource(online: false));
+    await expectLater(cache.loadChapter('b1', 3), throwsA(isA<StateError>()));
+    expect(cache.lastLoadServedFromCache, isFalse);
+  });
+
+  test('prefetch 落磁盘但不占内存', () async {
+    final inner = _FakeSource();
+    final cache = build(inner);
+
+    await cache.prefetch('b1', 4);
+    expect(chapterFile('b1', 4).existsSync(), isTrue);
+    expect(await cache.cachedChapterCount(), 1);
+
+    // 内存未写：再次 loadChapter 仍需走磁盘，inner 不会被调用。
+    final loaded = await cache.loadChapter('b1', 4);
+    expect(loaded.n, 4);
+    expect(inner.chapterLoads, 1);
+    expect(cache.lastLoadServedFromCache, isTrue);
+  });
+
+  test('prefetch 失败不抛异常', () async {
+    final cache = build(_FakeSource(online: false));
+    await expectLater(cache.prefetch('b1', 5), completes);
+    expect(await cache.cachedChapterCount(), 0);
+  });
+
+  test('超过章数上限时按最近最少使用淘汰', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+
+    await cache.prefetch('b1', 1);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 2);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 3);
+
+    expect(await cache.cachedChapterCount(), 2);
+    expect(chapterFile('b1', 1).existsSync(), isFalse, reason: '最久未用的第 1 章应被淘汰');
+    expect(chapterFile('b1', 2).existsSync(), isTrue);
+    expect(chapterFile('b1', 3).existsSync(), isTrue);
+  });
+
+  test('命中磁盘会刷新 lastUsed，淘汰更旧的章节', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+    await cache.prefetch('b1', 1);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 2);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+
+    // 重新访问第 1 章（走磁盘），刷新其 lastUsed。
+    await cache.loadChapter('b1', 1);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await cache.prefetch('b1', 3);
+
+    expect(chapterFile('b1', 2).existsSync(), isFalse, reason: '第 2 章最久未用应被淘汰');
+    expect(chapterFile('b1', 1).existsSync(), isTrue);
+    expect(chapterFile('b1', 3).existsSync(), isTrue);
+  });
+
+  test('磁盘 JSON 损坏时删除并回源', () async {
+    final online = _FakeSource();
+    final seed = build(online);
+    await seed.loadChapter('b1', 6);
+    final file = chapterFile('b1', 6);
+    file.writeAsStringSync('{not valid json');
+
+    final fresh = build(_FakeSource());
+    final chapter = await fresh.loadChapter('b1', 6);
+    expect(chapter.n, 6);
+    expect(fresh.lastLoadServedFromCache, isFalse);
+    expect(file.existsSync(), isTrue, reason: '回源成功后应重新写入缓存');
+    expect(jsonDecode(file.readAsStringSync()), isA<Map<String, dynamic>>());
+  });
+
+  test('损坏 JSON 且断网时抛出回源异常并清理文件', () async {
+    await build(_FakeSource()).loadChapter('b1', 7);
+    final file = chapterFile('b1', 7);
+    file.writeAsStringSync('[]');
+
+    final cache = build(_FakeSource(online: false));
+    await expectLater(cache.loadChapter('b1', 7), throwsA(isA<StateError>()));
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('clearCache 清空内存与磁盘', () async {
+    final cache = build(_FakeSource());
+    await cache.loadChapter('b1', 1);
+    await cache.prefetch('b1', 2);
+    expect(await cache.cachedChapterCount(), 2);
+
+    await cache.clearCache();
+    expect(await cache.cachedChapterCount(), 0);
+    expect(chapterFile('b1', 1).existsSync(), isFalse);
+    expect(cache.lastLoadServedFromCache, isFalse);
+  });
+}
