@@ -169,6 +169,8 @@ abstract class AppSettings with _$AppSettings {
     @Default('atlas') String illus,
     /// 会话结尾 / 今日页的逐一点亮动画（GAL-05）；关闭后一次性点亮。
     @Default(true) bool starLit,
+    /// 星光开场动画最近一次展示日期（yyyy-MM-dd，空串表示从未展示）。
+    @Default('') String splashDate,
   }) = _AppSettings;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);

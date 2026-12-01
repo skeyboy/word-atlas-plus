@@ -72,7 +72,10 @@
     "examCancel": "Cancel",
     "examCleared": "Exam plan cleared",
     "examTapToEdit": "Edit exam plan",
-    "examDisclaimer": "This is a study suggestion, not an official score requirement."
+    "examDisclaimer": "This is a study suggestion, not an official score requirement.",
+    "teaserHint": "A first look at today's new words",
+    "splashHint": "Tap a star to peek at today's words",
+    "splashSkip": "Tap anywhere to continue"
   },
   "atlas": {
     "title": "Word Atlas",
@@ -315,7 +318,12 @@
     "datasetEmpty": "Local word list is empty, import one first",
     "datasetSwitched": "Word list switched, reloading",
     "starLit": "Star lighting animation",
-    "starLitHint": "Sequential star lighting at session end and on Today."
+    "starLitHint": "Sequential star lighting at session end and on Today.",
+    "datasetTemplate": "Export word list template",
+    "datasetReportOk": "Valid: {n} words, {t} topics",
+    "datasetReportIssues": "{n} issue(s): {issues}",
+    "exportAll": "Export all word lists",
+    "datasetImportedAll": "Imported progress for {n} word list(s)"
   },
   "theme": {
     "system": "System",
