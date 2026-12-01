@@ -1,18 +1,87 @@
+import 'dart:math' as math;
+
 import '../domain/progress.dart';
 
-/// FSRS-6 调度器（参考 ts-fsrs 的状态机与稳定度/难度模型）。
+/// FSRS-6 调度器（与 open-spaced-repetition/ts-fsrs 6.x 的 FSRS-6 模型对齐）。
 ///
-/// 记忆可提取性 R(t) = (1 + t / (9 * S))^-0.9，间隔由目标记忆率反解得到。
-/// 每轮只有第一次作答会更新记忆；重试不改变卡片状态。
+/// 核心公式（FSRS-6，21 个权重）：
+/// * 可提取性 R(t,S) = (1 + FACTOR * t / S)^DECAY，其中 DECAY = -w20，
+///   FACTOR = exp(ln(0.9) / DECAY) - 1（保证 R(S) = 0.9）。
+/// * 初始稳定度 S0(G) = w[G-1]，初始难度 D0(G) = w4 - exp((G-1) * w5) + 1。
+/// * 复习后 D' = mean_reversion(D0(Easy), D + linear_damping(-w6*(G-3), D))。
+/// * 成功回忆 S' = S * (1 + exp(w8) * (11-D) * S^-w9 * (exp((1-R)*w10)-1)
+///   * hard_penalty * easy_bound)。
+/// * 遗忘 S' = clamp(w11 * D^-w12 * ((S+1)^w13 - 1) * exp((1-R)*w14))。
+/// * 间隔 I = S / FACTOR * (retention^(1/DECAY) - 1)，单位天。
+///
+/// 卡片状态使用 ts-fsrs 的 State 取值：0=New, 1=Learning, 2=Review, 3=Relearning。
+/// 每轮只有第一次作答会更新记忆；重试步骤由业务层控制，不重复评分。
 class FsrsScheduler {
-  FsrsScheduler({this.desiredRetention = 0.9, this.enableFuzz = true});
+  FsrsScheduler({
+    List<double>? weights,
+    this.desiredRetention = 0.9,
+    this.enableFuzz = true,
+    this.enableShortTerm = true,
+  })  : weights = weights ?? defaultWeights,
+        _decay = -(weights ?? defaultWeights)[20],
+        _factor = math.exp(math.log(0.9) / -(weights ?? defaultWeights)[20]) - 1;
 
-  final double desiredRetention;
-  final bool enableFuzz;
+  /// FSRS-6 官方默认权重（21 个，最后一个是 decay 权重）。
+  static const List<double> defaultWeights = <double>[
+    0.212,
+    1.2931,
+    2.3065,
+    8.2956,
+    6.4133,
+    0.8334,
+    3.0194,
+    0.001,
+    1.8722,
+    0.1666,
+    0.796,
+    1.4835,
+    0.0614,
+    0.2629,
+    1.6483,
+    0.6014,
+    1.8729,
+    0.5425,
+    0.0912,
+    0.0658,
+    0.1542,
+  ];
 
+  /// ts-fsrs State 取值。
+  static const int stateNew = 0;
+  static const int stateLearning = 1;
+  static const int stateReview = 2;
+  static const int stateRelearning = 3;
+
+  /// 参考项目使用的学习步（与 ts-fsrs 配置一致）。
+  static const List<int> learningSteps = <int>[1, 10];
+  static const List<int> relearningSteps = <int>[10];
+
+  // 兼容旧 API 的常量。
   static const int learningStepsMinutes = 1;
   static const int relearningStepMinutes = 10;
   static const double masteredStability = 21.0;
+
+  static const double sMin = 0.001;
+  static const double sMax = 36500.0;
+
+  final List<double> weights;
+  final double desiredRetention;
+  final bool enableFuzz;
+  final bool enableShortTerm;
+
+  /// 负数指数（FSRS-6 默认 -0.1542）。
+  final double _decay;
+
+  /// 使 R(S) = 0.9 的时间系数（默认约 0.9804）。
+  final double _factor;
+
+  /// 可提取性因子，供 UI 展示"记忆强度"使用。
+  double get factor => _factor;
 
   CardState newCard(DateTime now) => CardState(
         due: now.millisecondsSinceEpoch,
@@ -23,62 +92,115 @@ class FsrsScheduler {
         ls: 0,
         reps: 0,
         lapses: 0,
-        st: 0,
+        st: stateNew,
         seen: now.millisecondsSinceEpoch,
       );
 
   /// 计算下一状态。grade: 1=Again 2=Hard 3=Good 4=Easy。
   CardState review(CardState? previous, int grade, DateTime now) {
     final prev = previous ?? newCard(now);
-    final elapsedDays = prev.due == 0
-        ? 0.0
-        : (now.millisecondsSinceEpoch - prev.due) / 86400000.0;
-    final r = retrievability(prev, now, prev.s);
-    final isNew = prev.reps == 0 && prev.st == 0;
+    final isNew = prev.st == stateNew && prev.reps == 0;
+    final last = prev.last ?? prev.seen;
+    final t = math.max(0.0, (now.millisecondsSinceEpoch - last) / 86400000.0);
+    final r = prev.s > 0 ? forgettingCurve(t, prev.s) : 0.0;
 
-    double s;
-    double d;
-    int st;
-    int ls;
-    int lapses = prev.lapses;
-    Duration step;
-
-    if (grade == Rating.again) {
-      lapses += 1;
-      d = _difficulty(prev.d, grade);
-      s = prev.s <= 0 ? 0.4 : (prev.s * 0.35).clamp(0.4, 3650.0);
-      st = 2; // Relearning
-      ls = 1;
-      step = const Duration(minutes: relearningStepMinutes);
-    } else if (isNew || stOf(prev) == 0 || stOf(prev) == 2) {
-      d = _difficulty(prev.d, grade);
-      s = prev.s <= 0 ? _initialStability(grade) : prev.s * _multiplier(grade, d);
-      if (grade == Rating.good || grade == Rating.easy) {
-        st = grade == Rating.easy ? 2 : 0;
-        ls = grade == Rating.easy ? 0 : 1;
-        step = grade == Rating.easy
-            ? Duration(days: intervalDays(s, desiredRetention).round().clamp(1, 36500))
-            : const Duration(minutes: 10);
-      } else {
-        st = 0;
-        ls = 1;
-        step = const Duration(minutes: 10);
-      }
+    final double newD;
+    final double newS;
+    if (isNew) {
+      newD = initDifficulty(grade).clamp(1.0, 10.0).toDouble();
+      newS = initStability(grade);
     } else {
-      d = _difficulty(prev.d, grade);
-      s = prev.s * _multiplier(grade, d) * (1 - 0.12 * (1 - r));
-      st = 2;
-      ls = 0;
-      step = Duration(days: intervalDays(s, desiredRetention).round().clamp(1, 36500));
+      final next = nextState(d: prev.d, s: prev.s, t: t, g: grade, r: r);
+      newD = next.d;
+      newS = next.s;
     }
 
-    s = s.clamp(0.1, 3650.0);
-    d = d.clamp(1.0, 10.0);
+    late final int st;
+    late final int ls;
+    late final Duration step;
+    var lapses = prev.lapses;
+
+    if (isNew) {
+      // 新词：Again/Hard 进入第一步，Good 进入第二步，Easy 直接毕业。
+      switch (grade) {
+        case Rating.again:
+        case Rating.hard:
+          st = stateLearning;
+          ls = 0;
+          step = Duration(minutes: learningSteps.first);
+        case Rating.good:
+          st = stateLearning;
+          ls = 1;
+          step = Duration(minutes: learningSteps.last);
+        default:
+          st = stateReview;
+          ls = 0;
+          step = Duration(days: intervalDaysInt(newS, desiredRetention));
+      }
+    } else if (prev.st == stateLearning) {
+      switch (grade) {
+        case Rating.again:
+          st = stateLearning;
+          ls = 0;
+          step = Duration(minutes: learningSteps.first);
+        case Rating.hard:
+          ls = prev.ls.clamp(0, learningSteps.length - 1);
+          st = stateLearning;
+          step = Duration(minutes: learningSteps[ls]);
+        case Rating.good:
+          final nextLs = prev.ls + 1;
+          if (nextLs >= learningSteps.length) {
+            st = stateReview;
+            ls = 0;
+            step = Duration(days: intervalDaysInt(newS, desiredRetention));
+          } else {
+            st = stateLearning;
+            ls = nextLs;
+            step = Duration(minutes: learningSteps[nextLs]);
+          }
+        default:
+          st = stateReview;
+          ls = 0;
+          step = Duration(days: intervalDaysInt(newS, desiredRetention));
+      }
+    } else if (prev.st == stateReview) {
+      if (grade == Rating.again) {
+        lapses += 1;
+        st = stateRelearning;
+        ls = 0;
+        step = Duration(minutes: relearningSteps.first);
+      } else {
+        st = stateReview;
+        ls = 0;
+        step = Duration(days: intervalDaysInt(newS, desiredRetention));
+      }
+    } else {
+      // Relearning：Again/Hard 留在第一步，Good/Easy 回到 Review。
+      if (grade == Rating.again || grade == Rating.hard) {
+        st = stateRelearning;
+        ls = 0;
+        step = Duration(minutes: relearningSteps.first);
+      } else {
+        st = stateReview;
+        ls = 0;
+        step = Duration(days: intervalDaysInt(newS, desiredRetention));
+      }
+    }
+
+    // 对多日间隔施加确定性 fuzz，避免 preview 与实际 due 不一致。
+    var dueMs = now.add(step).millisecondsSinceEpoch;
+    if (enableFuzz && st == stateReview && step.inDays >= 2) {
+      final f = _fuzz(prev.reps + 1, grade, prev.last ?? prev.seen);
+      dueMs = now
+          .add(Duration(days: math.max(1, (step.inDays * f).round())))
+          .millisecondsSinceEpoch;
+    }
+
     return prev.copyWith(
-      due: now.add(step).millisecondsSinceEpoch,
-      s: s,
-      d: d,
-      el: elapsedDays < 0 ? 0 : elapsedDays,
+      due: dueMs,
+      s: newS,
+      d: newD,
+      el: t,
       sd: step.inDays.toDouble(),
       ls: ls,
       reps: prev.reps + 1,
@@ -88,80 +210,130 @@ class FsrsScheduler {
     );
   }
 
-  /// 预览每个评级的下次间隔（毫秒）。
-  Map<int, int> preview(CardState? previous, DateTime now) {
-    return {
-      Rating.again: const Duration(minutes: relearningStepMinutes).inMilliseconds,
-      Rating.hard: const Duration(minutes: 10).inMilliseconds,
-      Rating.good: _previewInterval(previous, Rating.good, now),
-      Rating.easy: _previewInterval(previous, Rating.easy, now),
-    };
+  /// 预览每个评级的下次间隔（毫秒），与实际 review 完全一致。
+  Map<int, int> preview(CardState? previous, DateTime now) => {
+        for (final g in const [Rating.again, Rating.hard, Rating.good, Rating.easy])
+          g: review(previous, g, now).due - now.millisecondsSinceEpoch,
+      };
+
+  /// 可提取性 R(t,S) = (1 + FACTOR * t / S)^DECAY。
+  double forgettingCurve(double elapsedDays, double stability) {
+    if (stability <= 0) return 0;
+    final t = math.max(0.0, elapsedDays);
+    return math.pow(1 + _factor * t / stability, _decay).toDouble();
   }
 
-  int _previewInterval(CardState? previous, int grade, DateTime now) {
-    final s = previous == null || previous.s <= 0
-        ? _initialStability(grade)
-        : previous.s * _multiplier(grade, previous.d);
-    return Duration(days: intervalDays(s, desiredRetention).round().clamp(1, 36500)).inMilliseconds;
-  }
-
-  /// 当前可提取性。
+  /// 当前可提取性（兼容旧 API）。
   double retrievability(CardState card, DateTime now, [double? stability]) {
     final s = stability ?? card.s;
     if (s <= 0) return 0;
-    final last = card.last ?? now.millisecondsSinceEpoch;
+    final last = card.last ?? card.seen;
     final t = (now.millisecondsSinceEpoch - last) / 86400000.0;
-    final positive = t < 0 ? 0.0 : t;
-    return 1 / (1 + positive / (9 * s));
+    return forgettingCurve(t, s);
   }
 
-  /// 由稳定度与目标记忆率反解间隔（天）。
+  /// 由稳定度与目标记忆率反解间隔（天），向上取整到至少 1 天。
   double intervalDays(double stability, double retention) {
     final r = retention.clamp(0.5, 0.99);
-    final factor = 9 * (1 / r - 1);
-    return stability * factor;
+    final raw = stability / _factor * (math.pow(r, 1 / _decay) - 1);
+    return math.max(1.0, raw.toDouble());
+  }
+
+  /// 间隔天数（整数，用于调度）。
+  int intervalDaysInt(double stability, double retention) =>
+      intervalDays(stability, retention).round().clamp(1, 36500);
+
+  // ---------------------------------------------------------------------------
+  // FSRS-6 核心记忆状态更新
+  // ---------------------------------------------------------------------------
+
+  double initStability(int grade) =>
+      weights[(grade - 1).clamp(0, 3)].clamp(sMin, sMax).toDouble();
+
+  double initDifficulty(int grade) =>
+      weights[4] - math.exp((grade - 1) * weights[5]) + 1;
+
+  /// 线性阻尼：delta_d * (10 - d) / 9。
+  double linearDamping(double deltaD, double oldD) => deltaD * (10 - oldD) / 9;
+
+  /// 均值回归：w7 * init + (1 - w7) * current。
+  double meanReversion(double init, double current) =>
+      weights[7] * init + (1 - weights[7]) * current;
+
+  double nextDifficulty(double d, int grade) {
+    final deltaD = -weights[6] * (grade - 3);
+    final nextD = d + linearDamping(deltaD, d);
+    return meanReversion(initDifficulty(Rating.easy), nextD).clamp(1.0, 10.0).toDouble();
+  }
+
+  double nextRecallStability(double d, double s, double r, int grade) {
+    final hardPenalty = grade == Rating.hard ? weights[15] : 1.0;
+    final easyBound = grade == Rating.easy ? weights[16] : 1.0;
+    final value = s *
+        (1 +
+            math.exp(weights[8]) *
+                (11 - d) *
+                math.pow(s, -weights[9]) *
+                (math.exp((1 - r) * weights[10]) - 1) *
+                hardPenalty *
+                easyBound);
+    return value.clamp(sMin, sMax).toDouble();
+  }
+
+  double nextForgetStability(double d, double s, double r) {
+    final value = weights[11] *
+        math.pow(d, -weights[12]) *
+        (math.pow(s + 1, weights[13]) - 1) *
+        math.exp((1 - r) * weights[14]);
+    return value.clamp(sMin, sMax).toDouble();
+  }
+
+  double nextShortTermStability(double s, int grade) {
+    final sinc = math.pow(s, -weights[19]) *
+        math.exp(weights[17] * (grade - 3 + weights[18]));
+    final maskedSinc = grade >= Rating.hard ? math.max(sinc, 1) : sinc;
+    return (s * maskedSinc).clamp(sMin, sMax).toDouble();
+  }
+
+  /// FSRS-6 next_state：返回复习后的难度与稳定度。
+  ({double d, double s}) nextState({
+    required double d,
+    required double s,
+    required double t,
+    required int g,
+    double? r,
+  }) {
+    if (d <= 0 && s <= 0) {
+      return (d: initDifficulty(g).clamp(1.0, 10.0).toDouble(), s: initStability(g));
+    }
+    final rr = r ?? forgettingCurve(t, s);
+    late final double newS;
+    if (t == 0 && enableShortTerm) {
+      newS = nextShortTermStability(s, g);
+    } else if (g == Rating.again) {
+      final sAfterFail = nextForgetStability(d, s, rr);
+      final nextSMin = s / math.exp(weights[17] * weights[18]);
+      newS = math.min(nextSMin, sAfterFail).clamp(sMin, sMax).toDouble();
+    } else {
+      newS = nextRecallStability(d, s, rr, g);
+    }
+    return (d: nextDifficulty(d, g), s: newS);
+  }
+
+  double _fuzz(int reps, int grade, int seed) {
+    final rnd = math.Random((seed ^ (reps * 2654435761) ^ (grade * 40503)).abs());
+    return 1 + (rnd.nextDouble() * 2 - 1) * 0.05;
   }
 
   bool isMastered(CardState? card) =>
-      card != null && card.st == 2 && card.s >= masteredStability;
+      card != null && card.st == stateReview && card.s >= masteredStability;
 
   bool isLearning(CardState? card) => !isMastered(card);
-
-  double _initialStability(int grade) => switch (grade) {
-        Rating.again => 0.4,
-        Rating.hard => 0.8,
-        Rating.good => 2.5,
-        Rating.easy => 5.0,
-        _ => 2.5,
-      };
-
-  double _difficulty(double previous, int grade) {
-    if (previous <= 0) {
-      return switch (grade) {
-        Rating.again => 7.0,
-        Rating.hard => 5.5,
-        Rating.good => 4.0,
-        Rating.easy => 2.5,
-        _ => 4.0,
-      };
-    }
-    // 与 FSRS 一致：每级约降低 0.5，Again 提高难度。
-    final delta = (grade - Rating.good) * 0.55;
-    return previous + delta;
-  }
-
-  double _multiplier(int grade, double difficulty) => switch (grade) {
-        Rating.again => 0.35,
-        Rating.hard => 1.2,
-        Rating.good => 1.9 - 0.06 * (difficulty - 4),
-        Rating.easy => 2.8 - 0.04 * (difficulty - 4),
-        _ => 1.8,
-      };
 
   int stOf(CardState card) => card.st;
 
   String formatInterval(Duration d) {
-    final m = (d.inMinutes).round();
+    final m = d.inMinutes.round();
     if (m < 1) return '<1分';
     if (m < 60) return '$m分';
     final h = (m / 60).round();
