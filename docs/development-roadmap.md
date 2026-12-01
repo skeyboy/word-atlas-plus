@@ -195,4 +195,15 @@ P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI �
 
 > P3 验收：全仓 analyze 无问题；12 个包/宿主共 195 条测试通过；双端构建见 verification.md。
 
-**下一批候选**：AT-05 词卡 morph、GAL-05 mini 星图与会话结尾点亮、TL-21 话题磁贴、TL-24 预取、ME 词库切换消费、Android 前台服务常驻时长优化、Poster 字体内嵌。
+### P4 批次（同日，转场 / 点亮 / 预取 / 词库）
+
+| 工作流 | 任务 | 状态 | 交付要点 |
+| --- | --- | --- | --- |
+| Atlas | AT-05 词卡 morph | ✅ 已完成 | 网格点击用词卡 `RenderBox` 全局 rect 作起点，`PageRouteBuilder`（opaque:false）内插画 FLIP 到详情头部矩形并交接给面板同位置图片（无闪烁）；详情正文抽 `WordDetailContent` 供弹层与 morph 共用；list / 星图 / reduce-motion / 无插画回落原弹层；几何抽 `word_morph_geometry.dart` 纯函数单测 |
+| Galaxy | GAL-05 mini 星图与结尾点亮 | ✅ 已完成 | `sessionStarIds`（graded 插入序 ∩ newIds，尾部补未评分）+ `sessionGlowDelay`（1400ms + k×180ms）+ `miniStarOffset`（椭圆环 + FNV-1a 抖动，点必落界内）；`MiniGalaxy` 逐颗点亮（scale/glow、`AppSettings.starLit` 与 reduce-motion 双闸门、`sfx` 控制 `SystemSound`）；学习完成页嵌入 `SessionGlowCard` 并可跳 `/atlas?view=galaxy`；Me 增「点亮动画」开关 |
+| Today | TL-24 预取 | ✅ 已完成 | `prefetchWordIds`（due≤4 + fresh≤6 去重保序）、`prefetchChunkIndexes`；`WordPrefetcher.warm` 在数据就绪 800ms 后按分块预热词条（data 后首帧即有词条），`warmThumbnails` 由今日页 post-frame 仅触发一次预热缩略图；全部异常静默 |
+| Me | 词库切换消费 | ✅ 已完成 | `dataset` 由「仅持久化」变为真实生效：core 新增 `dataset.dart`/`wordbook.dart`（宽松解析本地词库）与 `WordbookStore` 端口；storage `LocalWordbookStore` + 进度键 `word-atlas:v2:<datasetId>` 与 `switchDataset`（切库隔离、重启按 settings 自动回切）；network `LocalAtlasSource`（缓存 + `invalidate`）；`atlasSourceProvider` 依 `settings.dataset` 解析；Me 增「导入本地词库」与即时切换（private 空库不落盘并提示） |
+
+> P4 验收：全仓 analyze 无问题；12 个包/宿主共 252 条测试通过；双端构建见 verification.md。
+
+**下一批候选**：TL-21 话题磁贴、TL-25 今日新词缩略图、TL-26 starlight 开场、Android 前台服务常驻时长优化、Poster 字体内嵌、私有词库导入模板与校验报告、备份按词库分组导出。

@@ -188,3 +188,56 @@ dart test test/atlas_flow_test.dart
 - 构建结果见 §4（本批次新增 `audio_service` 插件，需在双端确认链接）。
 - 遗留：Android 前台服务常驻时长未做长时间压测；海报用系统字体（缺中文字形的宿主可能豆腐块）；`MeActions.setOnboarded` 已无调用方但保留；老用户升级首启会看到一次导览。
 
+
+---
+
+### 6. P4 批次（同日，转场 / 点亮 / 预取 / 词库）
+
+#### 6.1 功能验收
+
+| 工作流 | 任务 | 验收结论 |
+| --- | --- | --- |
+| Atlas | AT-05 词卡 morph | 网格点击取词卡 `RenderBox` 全局 rect 作 FLIP 起点，300ms 内插画放大到详情头部矩形（圆角 12→16），t=1 时 overlay 移除、面板同 URL 同尺寸图片接管，无白屏/闪烁；正文抽 `WordDetailContent` 与弹层共用；list / 星图 / `disableAnimationsOf` / 无图 四种情况回落原弹层；点击遮罩、右上按钮、系统 back 均可关闭 |
+| Galaxy | GAL-05 mini 星图 | 完成页 `SessionGlowCard` 逐颗点亮今日新学词（1400ms + k×180ms），星位为确定性椭圆环 + FNV-1a 抖动；`AppSettings.starLit` 或 reduce-motion 关闭动画后一次性全亮；`sfx` 控制 `SystemSound.click`；空会话只显示「还没有新点亮的星」；「在图鉴中查看星图」经 `replacePath('/atlas?view=galaxy')` |
+| Me | 点亮动画开关 | 学习区新增开关写回 `AppSettings.starLit`，即时影响完成页动画 |
+| Today | TL-24 预取 | Today 数据就绪 800ms 后按 `due(≤4)+fresh(≤6)` 预热词条分块（同 chunk 只请求一次），今日页 post-frame 仅一次预热缩略图；异常全部静默，进学习页首帧即可命中词条缓存 |
+| ME | 词库切换消费 | 切到 `private` 立即生效：进度键切到 `word-atlas:v2:word-atlas-private`（旧库写回、新库载入或空进度），`atlasSourceProvider` 重解析为 `LocalAtlasSource`，图鉴/Today/Me 统计随之重算；私有词库为空时拒绝切换并提示；「导入本地词库」解析校验后写入并让本地源失效；重启按 `settings.dataset` 自动回切对应进度 |
+
+#### 6.2 测试矩阵（`DART_HOOKS_DISABLED=1 flutter test --no-pub`）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 49 | +9 本地词库解析（合法/缺 id/CEFR 兜底/空 words/非法 JSON/topics 索引/media 标记） |
+| packages/network | 13 | +5 `LocalAtlasSource`（索引/引用/分块/空库抛错/缓存失效） |
+| packages/storage | 19 | +6 词库切换（新库空进度/切回恢复/坏 JSON 回落/clear 只清当前库） |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 46 | — （预取逻辑在 ui_kit 覆盖） |
+| packages/feature_me | 19 | — （`setDataset` 行为由 storage/network 用例兜底） |
+| packages/feature_books | 2 | — |
+| packages/feature_galaxy | 53 | +13 点亮逻辑（星序去重/未评分补尾/节奏/负索引/星位界内与不重合/确定性） |
+| packages/feature_atlas | 18 | +10 morph 几何（端点/中点/窄宽屏目标矩形/四种回落判定） |
+| packages/ui_kit | 19 | +14 预取（上限/去重/chunk 计算/暖机去重/异常静默/缩略图开关） |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **252** | P3 的 195 → 252 |
+
+#### 6.3 本批次关键约束
+
+1. **词库切换不允许「半生效」**：`dataset` 改变必须同时完成「设置落盘 + 进度键切换 + 数据源重建」，缺任一步会出现跨库串进度；`LocalProgressStore.switchDataset` 先写回旧键再读目标键，`clear()` 只清当前库。
+2. **私有词库必须可校验**：`AtlasWordbook.tryParse` 是唯一入口，非法/空库返回 `null` 而不是抛异常；UI 据此拒绝切换，`LocalAtlasSource` 对已损坏数据才抛 `StateError` 供错误态展示。
+3. **morph 只在有图网格启用**：list/星图/无插画/reduce-motion 一律回落弹层，避免「放大到空白」。
+4. **点亮节奏双闸门**：`settings.starLit` 与 `MediaQuery.disableAnimationsOf` 任一关闭即一次性点亮；音效沿用 `settings.sfx`，不引入音频资源。
+5. **预取不阻塞首帧**：延迟 800ms + `ref.mounted` 守卫 + 异常静默；缩略图预热由页面 State 标记只触发一次，避免 rebuild 重复下载。
+
+#### 6.4 构建与遗留
+
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `word_atlas_desktop.app` |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（61.5MB，44s） |
+
+遗留：
+- 私有词库无音频；无 `img` 时插画回落公开库同 id 地址，公开库无该 id 会 404（各消费点有 errorWidget 兜底）。
+- 备份仍只导出当前词库进度；导入另一词库的备份会写入其 datasetId 键，但不自动切换 `settings.dataset`。
+- morph 未做 widget 级动画断言（纯几何单测）；点亮动画与 `SystemSound` 需真机确认。
+- 词库选择仍仅 `kDebugMode` 可见（导入入口对调试构建开放），正式发布前需产品确认是否上线自定义词库。
