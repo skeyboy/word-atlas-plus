@@ -15,11 +15,26 @@ class LocalProgressStore implements ProgressStore {
   static const String _settingsKey = 'word-atlas:settings';
   static const String _openDatasetId = 'word-atlas-open';
 
+  /// 已知的词库键（与 `progressDatasetId` 的取值一致）。
+  static const List<String> _knownDatasetIds = <String>[
+    'word-atlas-open',
+    'word-atlas-private',
+  ];
+
   /// 每个词库一份进度：`word-atlas:v2:<datasetId>`。
   static String _keyFor(String datasetId) => 'word-atlas:v2:$datasetId';
 
   Progress _progress = const Progress();
   AppSettings _settings = const AppSettings();
+
+  /// 最近一次导入涉及的词库数；未导入过为 0。
+  int _importedDatasets = 0;
+
+  /// 分组导入是否走的「多词库」路径。
+  bool _groupedImport = false;
+
+  /// 分组导入的异步落盘任务；[importAndSave] 会等待它完成。
+  Future<void> _pendingWrites = Future<void>.value();
 
   @override
   Progress get progress => _progress;
@@ -106,14 +121,83 @@ class LocalProgressStore implements ProgressStore {
       });
 
   @override
+  String exportAllBackups() {
+    final progresses = <String, dynamic>{};
+    final prefs = _prefs;
+    if (prefs != null) {
+      for (final id in _knownDatasetIds) {
+        final raw = prefs.getString(_keyFor(id));
+        if (raw == null) continue;
+        try {
+          final json = jsonDecode(raw);
+          if (json is! Map<String, dynamic>) continue;
+          // 先验证可解析，避免把损坏的键写进备份。
+          Progress.fromJson(json);
+          progresses[id] = json;
+        } catch (_) {
+          continue;
+        }
+      }
+    }
+    return jsonEncode({
+      'app': 'word-atlas',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'kind': 'grouped',
+      'progresses': progresses,
+      'settings': _settings.toJson(),
+    });
+  }
+
+  @override
+  int importedDatasetCount() => _importedDatasets;
+
+  /// 导入备份，兼容单库（`progress`）与分组（`progresses`）两种格式。
+  ///
+  /// 分组格式会按 key 写回各自的词库键（未知 datasetId 也接受），
+  /// 并把内存进度切到当前 `settings.dataset` 对应的那份；缺失时保持不变。
+  /// 分组写盘是异步的，需要落盘完成请用 [importAndSave]。
+  @override
   bool importBackup(String json) {
+    _importedDatasets = 0;
     try {
       final root = jsonDecode(json) as Map<String, dynamic>;
-      final p = root['progress'] as Map<String, dynamic>?;
-      if (p == null) return false;
-      _progress = Progress.fromJson(p);
-      final s = root['settings'] as Map<String, dynamic>?;
-      if (s != null) _settings = AppSettings.fromJson(s);
+      final rawSettings = root['settings'];
+      if (rawSettings != null && rawSettings is! Map<String, dynamic>) {
+        return false;
+      }
+      // 先完整解析再落内存，避免解析失败留下半套状态。
+      final settings =
+          rawSettings == null ? null : AppSettings.fromJson(rawSettings);
+
+      final progresses = root['progresses'];
+      if (progresses != null) {
+        if (progresses is! Map<String, dynamic> || progresses.isEmpty) {
+          return false;
+        }
+        final parsed = <String, Progress>{};
+        for (final entry in progresses.entries) {
+          final value = entry.value;
+          if (value is! Map<String, dynamic>) return false;
+          parsed[entry.key] =
+              Progress.fromJson(value).copyWith(datasetId: entry.key);
+        }
+        if (settings != null) _settings = settings;
+        _importedDatasets = parsed.length;
+        _groupedImport = true;
+        _pendingWrites = _writeDatasets(parsed);
+        final current = progressDatasetId(_settings.dataset);
+        final restored = parsed[current];
+        if (restored != null) _progress = restored;
+        return true;
+      }
+
+      final p = root['progress'];
+      if (p is! Map<String, dynamic>) return false;
+      final progress = Progress.fromJson(p);
+      if (settings != null) _settings = settings;
+      _progress = progress;
+      _importedDatasets = 1;
+      _groupedImport = false;
       return true;
     } catch (_) {
       return false;
@@ -122,7 +206,23 @@ class LocalProgressStore implements ProgressStore {
 
   Future<bool> importAndSave(String json) async {
     final ok = importBackup(json);
-    if (ok) await saveProgress(_progress);
-    return ok;
+    if (!ok) return false;
+    if (_groupedImport) {
+      await _pendingWrites;
+    } else {
+      await saveProgress(_progress);
+    }
+    return true;
+  }
+
+  /// 把分组备份里的各词库进度写回各自键。
+  Future<void> _writeDatasets(Map<String, Progress> datasets) async {
+    final prefs = await _instance();
+    for (final entry in datasets.entries) {
+      await prefs.setString(
+        _keyFor(entry.key),
+        jsonEncode(entry.value.toJson()),
+      );
+    }
   }
 }

@@ -19,8 +19,18 @@ abstract interface class ProgressStore {
   Future<void> saveProgress(Progress progress);
   Future<void> saveSettings(AppSettings settings);
   Future<void> clear();
+
+  /// 导出当前词库的进度备份（单库格式）。
   String exportBackup();
+
+  /// 导出全部已知词库的进度备份（分组格式，`progresses` 字段）。
+  String exportAllBackups();
+
+  /// 导入备份，兼容单库与分组两种格式；结构非法返回 false。
   bool importBackup(String json);
+
+  /// 最近一次成功导入涉及的词库数：分组为词库个数，单库为 1，未导入为 0。
+  int importedDatasetCount();
 }
 
 /// 本地私有词库原始 JSON 的存储端口（实现位于 storage）。

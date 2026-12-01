@@ -197,33 +197,64 @@ class MeActions extends _$MeActions {
   }
 
   /// 导入备份并持久化（进度与设置都落盘）。
-  /// 返回导入的词卡数（ME-09）；结构非法或导入失败返回 -1。
+  ///
+  /// 返回值：>0 为单库导入的词卡数；-1 为结构非法或导入失败；
+  /// -2 为分组备份导入成功（词库数由 `importedDatasetCount()` 提供）。
   Future<int> importBackup(String json) async {
-    if (!_isValidBackup(json)) return -1;
-    final store = ref.read(progressStoreProvider);
-    if (!store.importBackup(json)) return -1;
-    await store.saveProgress(store.progress);
+    final kind = _backupKind(json);
+    if (kind == 0) return -1;
+    final store = appLocator<LocalProgressStore>();
+    if (!await store.importAndSave(json)) return -1;
     await store.saveSettings(store.settings);
+    if (kind == 2) {
+      // 分组备份可能整体换掉本地词库，数据源需要重新加载。
+      await appLocator<LocalAtlasSource>().invalidate();
+    }
     _refresh();
-    return store.progress.cards.length;
+    return kind == 2 ? -2 : store.progress.cards.length;
   }
 
-  /// 先校验备份结构，避免存储实现解析设置失败时留下半套内存状态。
-  bool _isValidBackup(String json) {
+  /// 导出私有词库模板（3 条示例），成功返回 true。
+  Future<bool> exportTemplate() async {
     try {
-      final root = jsonDecode(json) as Map<String, dynamic>;
-      final p = root['progress'];
-      if (p is! Map<String, dynamic>) return false;
-      Progress.fromJson(p);
-      final s = root['settings'];
-      if (s != null) {
-        if (s is! Map<String, dynamic>) return false;
-        AppSettings.fromJson(s);
-      }
+      await appLocator<BackupFilePicker>()
+          .saveJson(wordbookTemplate(), 'wordbook-template.json');
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// 0=非法，1=单库备份，2=分组备份。
+  int _backupKind(String json) {
+    try {
+      final root = jsonDecode(json) as Map<String, dynamic>;
+      final progresses = root['progresses'];
+      if (progresses != null) {
+        if (progresses is! Map<String, dynamic> || progresses.isEmpty) {
+          return 0;
+        }
+        for (final value in progresses.values) {
+          if (value is! Map<String, dynamic>) return 0;
+          Progress.fromJson(value);
+        }
+        return _validSettings(root['settings']) ? 2 : 0;
+      }
+      final p = root['progress'];
+      if (p is! Map<String, dynamic>) return 0;
+      Progress.fromJson(p);
+      return _validSettings(root['settings']) ? 1 : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 校验备份里的设置段：缺省视为合法，存在则必须可解析。
+  bool _validSettings(Object? raw) {
+    if (raw == null) return true;
+    if (raw is! Map<String, dynamic>) return false;
+    AppSettings.fromJson(raw);
+    return true;
   }
 }
 

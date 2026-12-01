@@ -202,3 +202,145 @@ class AtlasWordbook {
         : null;
   }
 }
+
+/// 词库校验报告（[validateWordbook] 的返回值）。
+class WordbookReport {
+  const WordbookReport({
+    required this.ok,
+    this.words = 0,
+    this.topics = 0,
+    this.issues = const <String>[],
+  });
+
+  /// 结构合法且至少含 1 条有效词；重复项等提示不影响该值。
+  final bool ok;
+
+  /// 有效词条数（含单词字段的条目）。
+  final int words;
+
+  /// 去重后的话题数。
+  final int topics;
+
+  /// 问题列表；warning 也计入，但不会把 [ok] 置为 false。
+  final List<String> issues;
+}
+
+/// 单条问题展示上限与总条数上限。
+const int _issueMaxLength = 40;
+const int _issueMaxCount = 10;
+
+/// 逐条校验词库 JSON，收集问题而不抛异常。
+///
+/// 顶层非 Map / 缺 `words` / `words` 非数组时给出唯一根因并直接返回；
+/// 其余问题逐条收集（缺单词、重复 id / 重复单词），最多 10 条，
+/// 超出部分合并为「另有 N 处问题」。
+WordbookReport validateWordbook(String json) {
+  Object? root;
+  try {
+    root = jsonDecode(json);
+  } catch (_) {
+    return const WordbookReport(ok: false, issues: <String>['不是合法的 JSON']);
+  }
+  if (root is! Map) {
+    return const WordbookReport(ok: false, issues: <String>['顶层不是 JSON 对象']);
+  }
+  final rawWords = root['words'];
+  if (rawWords == null) {
+    return const WordbookReport(ok: false, issues: <String>['缺少 words 数组']);
+  }
+  if (rawWords is! List) {
+    return const WordbookReport(ok: false, issues: <String>['words 不是数组']);
+  }
+  if (rawWords.isEmpty) {
+    return const WordbookReport(ok: false, issues: <String>['words 数组为空']);
+  }
+
+  final issues = <String>[];
+  final seenIds = <String>{};
+  final seenWords = <String>{};
+  final topics = <String>{};
+  var valid = 0;
+
+  for (var i = 0; i < rawWords.length; i++) {
+    final no = i + 1;
+    final item = rawWords[i];
+    if (item is! Map) {
+      issues.add('第 $no 条不是对象');
+      continue;
+    }
+    final w = _textOf(item['w']).isNotEmpty
+        ? _textOf(item['w'])
+        : _textOf(item['word']);
+    if (w.isEmpty) {
+      issues.add('第 $no 条缺少单词');
+      continue;
+    }
+    valid++;
+    final id = _textOf(item['id']);
+    if (id.isNotEmpty) {
+      if (!seenIds.add(id)) issues.add('第 $no 条 id 重复：$id');
+    }
+    if (!seenWords.add(w.toLowerCase())) {
+      issues.add('第 $no 条单词重复：$w');
+    }
+    final topic = _textOf(item['topic']);
+    topics.add(topic.isEmpty ? 'local' : topic);
+  }
+
+  return WordbookReport(
+    ok: valid > 0,
+    words: valid,
+    topics: topics.length,
+    issues: _trimIssues(issues),
+  );
+}
+
+/// 可直接导入的词库模板；3 条示例中第 2 条故意缺 `id` 展示自动生成。
+String wordbookTemplate() => const JsonEncoder.withIndent('  ').convert(
+      <String, dynamic>{
+        'name': '我的词库',
+        'words': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'tpl-1',
+            'w': 'serendipity',
+            'zh': '意外发现美好事物的运气',
+            'ipa': '/ˌserənˈdɪpəti/',
+            'cefr': 'C1',
+            'topic': 'life',
+          },
+          <String, dynamic>{
+            'w': 'resilient',
+            'zh': '有韧性的',
+            'ipa': '/rɪˈzɪliənt/',
+            'cefr': 'B2',
+            'topic': 'character',
+          },
+          <String, dynamic>{
+            'id': 'tpl-3',
+            'w': 'orbit',
+            'zh': '轨道',
+            'ipa': '/ˈɔːbɪt/',
+            'cefr': 'B1',
+            'topic': 'space',
+          },
+        ],
+      },
+    );
+
+/// 截断过长问题；总条数超过上限时保留前 9 条并合并其余。
+List<String> _trimIssues(List<String> issues) {
+  if (issues.length <= _issueMaxCount) {
+    return <String>[for (final issue in issues) _clip(issue)];
+  }
+  final shown = <String>[
+    for (final issue in issues.take(_issueMaxCount - 1)) _clip(issue),
+  ];
+  shown.add('另有 ${issues.length - (_issueMaxCount - 1)} 处问题');
+  return shown;
+}
+
+String _clip(String issue) => issue.length <= _issueMaxLength
+    ? issue
+    : '${issue.substring(0, _issueMaxLength - 1)}…';
+
+String _textOf(Object? value) => value == null ? '' : '$value'.trim();

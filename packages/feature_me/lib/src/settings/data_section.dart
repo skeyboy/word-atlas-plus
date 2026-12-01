@@ -32,6 +32,11 @@ class DataSection extends ConsumerWidget {
             onTap: () => _export(context, ref, t),
           ),
           SettingTile(
+            icon: Icons.layers,
+            title: t.me.exportAll,
+            onTap: () => _exportAll(context, ref, t),
+          ),
+          SettingTile(
             icon: Icons.upload,
             title: t.me.import,
             onTap: () => _import(context, ref, t),
@@ -61,6 +66,11 @@ class DataSection extends ConsumerWidget {
             onTap: () => _importWordbook(context, ref, t),
           ),
           if (kDebugMode) ...[
+            SettingTile(
+              icon: Icons.description,
+              title: t.me.datasetTemplate,
+              onTap: () => _exportTemplate(context, ref, t),
+            ),
             ChoiceRow(
               icon: Icons.library_books,
               title: t.me.dataset,
@@ -108,6 +118,34 @@ class DataSection extends ConsumerWidget {
     }
   }
 
+  /// 导出全部词库（分组备份）：文件名前缀 `word-atlas-all-`。
+  Future<void> _exportAll(
+      BuildContext context, WidgetRef ref, Translations t) async {
+    try {
+      final store = ref.read(progressStoreProvider);
+      final picker = appLocator<BackupFilePicker>();
+      final name = backupFileName(DateTime.now())
+          .replaceFirst('word-atlas-backup-', 'word-atlas-all-');
+      await picker.saveJson(store.exportAllBackups(), name);
+      if (!context.mounted) return;
+      _showTip(context, t.me.backupSaved);
+    } catch (_) {
+      _showTip(context, t.me.backupSaveFailed, error: true);
+    }
+  }
+
+  /// 导出私有词库模板，便于用户按格式填写。
+  Future<void> _exportTemplate(
+      BuildContext context, WidgetRef ref, Translations t) async {
+    final ok = await ref.read(meActionsProvider.notifier).exportTemplate();
+    if (!context.mounted) return;
+    _showTip(
+      context,
+      ok ? t.me.backupSaved : t.me.backupSaveFailed,
+      error: !ok,
+    );
+  }
+
   /// ME-09 导入：先校验 UTF-8 字节数 ≤ 30 MiB，再按结构合法性分流提示。
   Future<void> _import(
       BuildContext context, WidgetRef ref, Translations t) async {
@@ -122,6 +160,14 @@ class DataSection extends ConsumerWidget {
       final count =
           await ref.read(meActionsProvider.notifier).importBackup(content);
       if (!context.mounted) return;
+      if (count == -2) {
+        final datasets = ref.read(progressStoreProvider).importedDatasetCount();
+        _showTip(
+          context,
+          t.me.datasetImportedAll.replaceAll('{n}', '$datasets'),
+        );
+        return;
+      }
       _showTip(
         context,
         count >= 0
@@ -134,17 +180,24 @@ class DataSection extends ConsumerWidget {
     }
   }
 
-  /// 导入本地词库：解析校验后写入存储，并让本地数据源重新加载。
+  /// 导入本地词库：先校验结构并收集问题，通过后写入存储并让数据源重载。
   Future<void> _importWordbook(
       BuildContext context, WidgetRef ref, Translations t) async {
     try {
       final picker = appLocator<BackupFilePicker>();
       final content = await picker.pickJson();
       if (content == null) return;
-      final book = AtlasWordbook.tryParse(content);
+      final report = validateWordbook(content);
+      final book = report.ok ? AtlasWordbook.tryParse(content) : null;
       if (book == null) {
         if (context.mounted) {
-          _showTip(context, t.me.datasetImportFailed, error: true);
+          _showTip(
+            context,
+            report.issues.isEmpty
+                ? t.me.datasetImportFailed
+                : _reportText(t, report),
+            error: true,
+          );
         }
         return;
       }
@@ -154,9 +207,16 @@ class DataSection extends ConsumerWidget {
       ref.invalidate(atlasSourceProvider);
       ref.invalidate(examPlanProvider);
       if (!context.mounted) return;
+      if (report.issues.isEmpty) {
+        _showTip(
+          context,
+          t.me.datasetImported.replaceAll('{n}', '${book.words.length}'),
+        );
+        return;
+      }
       _showTip(
         context,
-        t.me.datasetImported.replaceAll('{n}', '${book.words.length}'),
+        '${_reportOkText(t, report)}；${report.issues.join('；')}',
       );
     } catch (_) {
       if (context.mounted) {
@@ -164,6 +224,18 @@ class DataSection extends ConsumerWidget {
       }
     }
   }
+
+  /// `{n} 处问题：{issues}` 文案填充。
+  String _reportText(Translations t, WordbookReport report) =>
+      t.me.datasetReportIssues
+          .replaceAll('{n}', '${report.issues.length}')
+          .replaceAll('{issues}', report.issues.join('；'));
+
+  /// `校验通过：{n} 个词，{t} 个话题` 文案填充。
+  String _reportOkText(Translations t, WordbookReport report) =>
+      t.me.datasetReportOk
+          .replaceAll('{n}', '${report.words}')
+          .replaceAll('{t}', '${report.topics}');
 
   /// 切换词库：成功后提示正在重新加载，切到空词库时提示先导入。
   Future<void> _switchDataset(
