@@ -231,7 +231,11 @@
     "offlineDownload": "下载离线包",
     "offlineDone": "离线包已就绪，无网络也可阅读本书。",
     "offlineDownloading": "整书离线包：下载中 {done}/{total} 章",
-    "offlinePackSummary": "整书离线包：{status}"
+    "offlinePackSummary": "整书离线包：{status}",
+    "offlineCapacityCaption": "离线专用容量：最多 {chapters} 章 / {mb} MiB（下载整书离线包时自动扩容）",
+    "offlineCapacityInsufficient": "磁盘容量不足（最多 {available} 章，本书 {required} 章），请开启离线专用容量后重试",
+    "offlineCapacityConfigFailed": "离线专用容量配置失败：{reason}，请重试或联系管理员",
+    "offlineDownloadFailed": "离线包下载失败，请检查网络后重试。"
   },
   "practice": {
     "title": "打字练习",
@@ -242,7 +246,21 @@
     "accuracy": "正确率",
     "start": "开始打字",
     "noProgress": "不计入进度",
-    "exemptNote": "本次重练已记录，不计入单词复习进度。"
+    "exemptNote": "本次重练已记录，不计入单词复习进度。",
+    "scope": "选词范围",
+    "scopeRecent": "最近学过",
+    "scopeMistakes": "错词本",
+    "scopeSaved": "收藏",
+    "scopePath": "学习路线",
+    "notCounted": "练习成绩单独记录，不计入单词复习进度。",
+    "empty": "没有可用的练习内容，请换个选词范围。",
+    "judgePerfectAll": "原句的词都写对了，还有多写的内容。",
+    "judgeCorrect": "词语全部写对了。",
+    "judgeSpelling": "有 {n} 处拼写需要修改。",
+    "judgeMissing": "漏写了 {r} 个词。",
+    "judgeReviewMarked": "看看标出的词，再听一次。",
+    "judgeSlowCheck": "还有一些词需要核对，可以慢速再听一次。",
+    "judgeSlowHint": "可以慢速再听一次，对照原句核对。"
   },
   "me": {
     "title": "我的星空",

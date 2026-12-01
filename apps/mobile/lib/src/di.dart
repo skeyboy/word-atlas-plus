@@ -100,6 +100,12 @@ Future<void> configureDependencies() async {
         appLocator<BooksSource>(),
         appLocator<BooksAssetCache>(),
         cacheDirectory: booksCacheSupportDirectory,
+        configureCapacity: (chapters, bytes) async {
+          final s = appLocator<BooksSource>();
+          if (s is CachedBooksSource) {
+            s.ensureOfflinePackCapacity(chapters: chapters);
+          }
+        },
       ),
     );
   }

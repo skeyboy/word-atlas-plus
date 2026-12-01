@@ -231,7 +231,11 @@
     "offlineDownload": "Download offline pack",
     "offlineDone": "Offline pack ready — read without network.",
     "offlineDownloading": "Offline pack: downloading {done}/{total}",
-    "offlinePackSummary": "Offline pack: {status}"
+    "offlinePackSummary": "Offline pack: {status}",
+    "offlineCapacityCaption": "Offline capacity: up to {chapters} chapters / {mb} MiB (auto-expands when downloading a full book)",
+    "offlineCapacityInsufficient": "Insufficient capacity (max {available} chapters, book has {required}). Enable offline capacity and retry.",
+    "offlineCapacityConfigFailed": "Failed to configure offline capacity: {reason}. Retry or contact support.",
+    "offlineDownloadFailed": "Failed to download the offline pack. Check your connection and retry."
   },
   "practice": {
     "title": "Typing Practice",
@@ -242,7 +246,21 @@
     "accuracy": "Accuracy",
     "start": "Start typing",
     "noProgress": "Not counted toward progress",
-    "exemptNote": "Recorded, but this practice does not count toward review progress."
+    "exemptNote": "Recorded, but this practice does not count toward review progress.",
+    "scope": "Word pool",
+    "scopeRecent": "Recently learned",
+    "scopeMistakes": "Mistakes",
+    "scopeSaved": "Saved",
+    "scopePath": "Learning path",
+    "notCounted": "Practice results are recorded separately and do not count toward review progress.",
+    "empty": "No practice content available. Try a different word pool.",
+    "judgePerfectAll": "All words correct, with extra text.",
+    "judgeCorrect": "All words correct.",
+    "judgeSpelling": "{n} spelling corrections needed.",
+    "judgeMissing": "{r} words missing.",
+    "judgeReviewMarked": "Review the marked words and listen again.",
+    "judgeSlowCheck": "Some words need checking — try a slower replay.",
+    "judgeSlowHint": "Replay slowly and compare with the original."
   },
   "me": {
     "title": "My Galaxy",
