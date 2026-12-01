@@ -1,0 +1,25 @@
+name: word_atlas_plus_workspace
+description: Word Atlas Plus — 模块化跨平台雅思背词应用（Flutter monorepo）。
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+workspace:
+  - packages/core
+  - packages/network
+  - packages/storage
+  - packages/localization
+  - packages/ui_kit
+  - packages/feature_today
+  - packages/feature_atlas
+  - packages/feature_learn
+  - packages/feature_practice
+  - packages/feature_galaxy
+  - packages/feature_me
+  - apps/mobile
+  - apps/desktop
+
+dev_dependencies:
+  melos: ^8.10.1
+  build_runner: 2.16.1

@@ -1,0 +1,36 @@
+name: word_atlas_feature_me
+description: feature_me 业务模块：可独立使用，也可集成进宿主 App。
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  word_atlas_core:
+    path: ../core
+  word_atlas_network:
+    path: ../network
+  word_atlas_storage:
+    path: ../storage
+  word_atlas_localization:
+    path: ../localization
+  word_atlas_ui_kit:
+    path: ../ui_kit
+  flutter_riverpod: ^3.5.0
+  riverpod_annotation: ^4.0.8
+  auto_route: ^11.2.0
+  injectable: ^3.0.0
+  get_it: ^9.3.0
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.12.0
+
+dev_dependencies:
+  build_runner: 2.16.1
+  freezed: 4.0.1
+  json_serializable: ^6.15.2
+  riverpod_generator: ^4.0.10
+  auto_route_generator: ^10.6.0
+  injectable_generator: ^3.1.3

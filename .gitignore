@@ -1,0 +1,19 @@
+.dart_tool/
+.packages
+pubspec.lock
+build/
+*.freezed.dart
+*.g.dart
+*.retrofit.dart
+*.config.dart
+*.injectable.dart
+.melos_tool/
+.DS_Store
+.idea/
+.vscode/
+*.iml
+.dart_tool/package_config.json
+coverage/
+
+# FVM Version Cache
+.fvm/

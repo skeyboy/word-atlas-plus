@@ -1,0 +1,42 @@
+name: word-atlas-plus
+packages:
+  - packages/*
+  - apps/*
+
+ide:
+  intellij:
+    enabled: false
+
+scripts:
+  bootstrap:
+    description: Install all dependencies and run code generators.
+    run: |
+      melos pub-get --all
+      melos run generate
+
+  generate:
+    description: Run build_runner across every package.
+    run: melos exec --fail-fast -- "dart run build_runner build --delete-conflicting-outputs"
+
+  clean:
+    run: melos exec -- "dart run build_runner clean"
+
+  analyze:
+    description: Analyze all packages.
+    run: melos exec --fail-fast -- "dart analyze"
+
+  test:
+    description: Run all unit tests.
+    run: melos exec --fail-fast -- "dart test"
+
+  build:mobile:
+    description: Build the mobile host app.
+    run: flutter build apk --release
+    packageFilters:
+      dirExists: apps/mobile
+
+  build:desktop:
+    description: Build the desktop host app.
+    run: flutter build macos --release
+    packageFilters:
+      dirExists: apps/desktop
