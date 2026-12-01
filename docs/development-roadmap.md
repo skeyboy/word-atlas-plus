@@ -234,3 +234,18 @@ P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI �
 > P6 验收：全仓 analyze 无问题；12 个包/宿主共 333 条测试通过；双端构建见 verification.md。
 
 **下一批候选**：按压测方案实机执行 §8 五场景；TL-30 学习统计页深化（错词重练入口）；iOS 后台音频实测；书架封面缓存与离线包预生成。
+
+### §9 Windows 批次（2026-12-01，平台首次落地 / TL-30 / 书架离线包）
+
+Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面构建；多 Agent 并行交付 TL-30 与书架离线包。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 平台 | W0 Windows 基线 | ✅ | pub get + 全仓 analyze + 12 包/宿主测试首次在 Windows 全绿；修复 `books_cache_test` Windows errno 32 清理竞态 |
+| 桌面 | W1 Windows 构建与适配 | ✅ | `flutter build windows --debug` 首次成功（`word_atlas_desktop.exe`）；最小窗口 900×600（DPI）、产品名 `Word Atlas`、快捷键核查（Ctrl+1–5/Ctrl+B/Alt+S） |
+| Today | TL-30 学习统计深化 | ✅ | `MistakePanel`（今日/累计错词、正确率、错词本）+ 错词重练入口（`SessionIntent(reviewOnly)` + `/learn` 深链）；`today.mistake*` i18n 落地 |
+| Books | 书架封面缓存与离线包 | ✅ | network `BooksAssetCache` + `BookOfflineManager`；封面三级降级、离线角标、整书预下载（进度/结果反馈），`ContentPolicy` 闸门联动；两宿主 DI 注册 |
+
+> 批次验收：全仓 analyze No issues；12 包/宿主共 360 条测试通过（333 → 360）；Windows desktop debug 构建成功。明细见 verification.md §10。
+
+**下一批候选**：Android §8 真机压测 / iOS 后台音频实测；错词重练 practice 语义（不计入 FSRS 进度）；storage 按书缓存查询与离线标记失效联动；阅读器 plate 本地插画渲染；melos 双平台兼容。

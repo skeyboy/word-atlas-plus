@@ -446,3 +446,71 @@ adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
 - planAuto 与手动起点：目前允许上调（低档锁定）；若产品要完全锁定需调整 `startLevelOptions` enabled 规则。
 - classic 海报字体在缺字形 Android 设备回落系统衬线，观感差异可接受。
 - 超长词形气泡单行省略（200 逻辑像素封顶），如需完整显示可改两行。
+
+---
+
+## 10. 2026-12-01 Windows 批次验证（W0–W3：平台首次落地 / TL-30 / 书架离线包）
+
+#### 10.1 Windows 平台首次基线（W0，lead）
+
+| 项 | 结果 |
+| --- | --- |
+| 环境 | Windows 11 26H2（Parallels 共享盘 `Q:\own\word-atlas-plus`）+ Flutter 3.47.8 stable + VS Build Tools 2022 + Android SDK 36 |
+| `flutter pub get`（workspace 根） | ✓ |
+| `flutter analyze --no-pub`（全仓） | ✓ No issues |
+| 12 包/宿主测试 | ✓ 全绿（此前从未在 Windows 验证过） |
+| Windows 特有修复 | `storage/test/books_cache_test.dart` tearDown 在 Windows 删除临时目录报 errno 32（杀软短暂锁定刚读写文件），改为 5×50ms 重试删除后放弃不失败 |
+
+#### 10.2 Windows 桌面构建与适配（W1）
+
+| 项 | 结果 |
+| --- | --- |
+| `flutter build windows --debug --no-pub` | ✓（首次 224s，增量 43–64s） |
+| 产物 | `apps/desktop/build/windows/arm64/runner/Debug/word_atlas_desktop.exe`（含 flutter_windows.dll / data / 插件 DLL） |
+| 适配 | 窗口标题与 exe 版本资源 ProductName → `Word Atlas`；`WM_GETMINMAXINFO` 按 DPI 设最小窗口 900×600；侧栏提示 `Ctrl/⌘+1–5 · Ctrl+B 折叠`；快捷键核查（Ctrl+1–5 / Ctrl+B / Alt+S 均生效，无焦点抢占） |
+| 遗留 | Meta+1–5/Meta+B 被系统快捷键拦截（平台限制）；窗口标题未随 locale 切换；macOS Runner target 仍为默认 `Runner` |
+
+#### 10.3 测试矩阵（Windows `flutter test --no-pub`）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 59 | — |
+| packages/network | 26 | +13 BooksAssetCache（路径校验/并发去重/磁盘命中/损坏 JSON）+ BookOfflineManager（预生成/中断/标记/断网磁盘副本） |
+| packages/storage | 26 | —（Windows 清理竞态修复，不改断言） |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 79 | +9 TL-30（accuracyPercent / mistakeRetryIds 去重过滤上限 / mistakeRetrySession reviewOnly） |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 13 | +5 offline_controller（入口可见性 / 进度 / 状态徽标） |
+| packages/feature_galaxy | 60 | — |
+| packages/feature_atlas | 24 | — |
+| packages/ui_kit | 40 | — |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **360** | P6 的 333 → 360 |
+
+#### 10.4 TL-30 学习统计页深化（W2）
+
+- `MistakePanel`（StreakPanel 后）：今日/累计错词数与正确率（`DayStat.r - c` / `c / r` 口径与 Me 一致）+ 错词本去重词数 + 「重练 N 个错词」按钮。
+- 重练链路：`SessionIntent(reviewOnly: true)` + 错词 ids（最近答错优先、去重、过滤陈旧 id、上限 120）→ 既有 `pushPath('/learn')` 深链，不新增跨包路由。
+- i18n：`today.mistake*` 6 组中英文案已入 localization 包（`dart run slang` 重生成），面板消费 `t.today.mistake*`。
+- 已知语义缺口：`SessionIntent` 无 `practice` 标志，重练仍按 FSRS 回写进度；若需对齐 Web「不改进度」语义，需扩展 core `StudySessionService` 与 feature_learn（后续任务）。
+
+#### 10.5 书架封面缓存与离线包（W3）
+
+- network 新增 `BooksAssetCache`（封面/插画二进制磁盘缓存，`books-cache/assets/`）与 `BookOfflineManager`（整书章节预热 + 封面/插画下载 + `books-cache/offline/<bookId>.json` 标记，任一失败中断）。
+- feature_books：书卡封面三级降级（磁盘 → 网络 → 金色占位）、离线角标、详情页「下载离线包」（进度 n/章 + 结果反馈）、设置缓存面板覆盖状态行；`ContentPolicy` 闸门关闭或管理器未注册时入口隐藏。
+- DI：两宿主 `lib/src/di.dart` 显式注册 `BooksAssetCache` + `BookOfflineManager`（isRegistered 守卫，共享单例）。
+- 遗留：章节磁盘 LRU（12 章/3MiB）可能淘汰整书离线包章节且标记不自动失效（建议 storage 增加 `cachedChapterKeysFor(bookId)`）；插画落盘后阅读器暂未渲染 plate。
+
+#### 10.6 构建与遗留汇总
+
+| 目标 | 结果 |
+| --- | --- |
+| Windows desktop（debug） | ✓ `word_atlas_desktop.exe`（本批次首次在 Windows 真实构建） |
+| macOS / Android | 本批次未重跑（P6 基线仍有效；文档改动与 Dart 层代码不影响已验证的原生构建产物） |
+
+遗留（下一批候选）：
+- Android §8 五场景真机压测、iOS 后台音频实测（需对应平台环境）。
+- 错词重练的 `practice` 语义（不计入 FSRS 进度）扩展。
+- storage 按书查询缓存键 + 整书离线标记失效联动；阅读器 plate 渲染接入本地插画。
+- melos.yaml 双平台兼容（当前脚本硬编码 macOS 绝对路径，Windows 需直接 flutter 命令）。
