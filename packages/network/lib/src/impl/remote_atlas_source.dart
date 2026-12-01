@@ -51,9 +51,11 @@ class RemoteAtlasSource implements AtlasSource {
     return list;
   }
 
-  @override
-  String imageUrl(String id, {bool thumb = false}) =>
+  static String imageUrlStatic(String id, {bool thumb = false}) =>
       '$baseUrl/atlas/${thumb ? 'thumb' : 'img'}/$id.webp';
+
+  @override
+  String imageUrl(String id, {bool thumb = false}) => imageUrlStatic(id, thumb: thumb);
 
   @override
   String? audioUrl(String id, String kind, int mediaFlags) {

@@ -1,0 +1,116 @@
+{
+  "appName": "Word Atlas",
+  "tagline": "One word, one picture — light up your IELTS",
+  "nav": {
+    "today": "Today",
+    "atlas": "Atlas",
+    "galaxy": "Galaxy",
+    "practice": "Practice",
+    "me": "Me"
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "confirm": "OK",
+    "search": "Search words",
+    "all": "All",
+    "close": "Close"
+  },
+  "today": {
+    "title": "Today",
+    "greeting": "Light up a few more stars today",
+    "review": "Due reviews",
+    "newWords": "New words",
+    "start": "Start learning",
+    "continue": "Continue",
+    "empty": "You're all caught up today",
+    "due": "Reviews due"
+  },
+  "atlas": {
+    "title": "Word Atlas",
+    "count": "{n} words",
+    "filterByLevel": "Filter by level",
+    "filterByTopic": "Filter by topic",
+    "noResult": "No matching words"
+  },
+  "word": {
+    "definition": "Definition",
+    "examples": "Examples",
+    "collocations": "Collocations",
+    "family": "Word family",
+    "synonyms": "Synonyms",
+    "antonyms": "Antonyms",
+    "tip": "Tip",
+    "uk": "UK",
+    "us": "US",
+    "sentence": "Example audio"
+  },
+  "quiz": {
+    "meaning": "Meaning",
+    "picture": "Picture",
+    "listen": "Listening",
+    "spell": "Spelling",
+    "again": "Again",
+    "hard": "Hard",
+    "good": "Good",
+    "easy": "Easy",
+    "correct": "Correct",
+    "wrong": "Try again",
+    "hint": "Hint",
+    "check": "Check",
+    "next": "Next"
+  },
+  "galaxy": {
+    "title": "Vocabulary Galaxy",
+    "hint": "Every word you learn lights up a star",
+    "learned": "{n} learned",
+    "mastered": "{n} mastered"
+  },
+  "practice": {
+    "title": "Typing Practice",
+    "word": "Word",
+    "sentence": "Sentence",
+    "dictation": "Dictation",
+    "wpm": "WPM",
+    "accuracy": "Accuracy",
+    "start": "Start typing"
+  },
+  "me": {
+    "title": "My Galaxy",
+    "streak": "Streak",
+    "days": "days",
+    "learned": "Learned",
+    "mastered": "Mastered",
+    "reviews": "Reviews",
+    "accuracy": "Accuracy",
+    "minutes": "Minutes",
+    "forecast": "Next 7 days",
+    "settings": "Settings",
+    "theme": "Theme",
+    "accent": "Accent",
+    "dailyNew": "Daily new words",
+    "retention": "Target retention",
+    "ambience": "Ambience",
+    "export": "Export progress",
+    "import": "Restore progress",
+    "reset": "Reset progress",
+    "about": "About",
+    "version": "Version"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "ambience": {
+    "off": "Off",
+    "stars": "Stars",
+    "rain": "Rain",
+    "sea": "Sea",
+    "forest": "Forest",
+    "fire": "Fire",
+    "voyage": "Voyage",
+    "cafe": "Cafe"
+  }
+}

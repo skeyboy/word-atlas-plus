@@ -1,0 +1,116 @@
+{
+  "appName": "词光",
+  "tagline": "一词一画，点亮雅思",
+  "nav": {
+    "today": "今日",
+    "atlas": "图鉴",
+    "galaxy": "星图",
+    "practice": "练习",
+    "me": "我的"
+  },
+  "common": {
+    "loading": "加载中…",
+    "retry": "重试",
+    "cancel": "取消",
+    "confirm": "确定",
+    "search": "搜索单词",
+    "all": "全部",
+    "close": "关闭"
+  },
+  "today": {
+    "title": "今日",
+    "greeting": "今天也点亮几颗星",
+    "review": "待复习",
+    "newWords": "新词",
+    "start": "开始学习",
+    "continue": "继续学习",
+    "empty": "今天的词都学完了",
+    "due": "到期复习"
+  },
+  "atlas": {
+    "title": "单词图鉴",
+    "count": "{n} 个词",
+    "filterByLevel": "按难度筛选",
+    "filterByTopic": "按话题筛选",
+    "noResult": "没有找到匹配的词"
+  },
+  "word": {
+    "definition": "释义",
+    "examples": "例句",
+    "collocations": "搭配",
+    "family": "词族",
+    "synonyms": "近义",
+    "antonyms": "反义",
+    "tip": "提示",
+    "uk": "英音",
+    "us": "美音",
+    "sentence": "例句朗读"
+  },
+  "quiz": {
+    "meaning": "看义选词",
+    "picture": "看图补句",
+    "listen": "听音辨词",
+    "spell": "拼写",
+    "again": "再学一次",
+    "hard": "有点难",
+    "good": "记住了",
+    "easy": "太简单",
+    "correct": "答对了",
+    "wrong": "再想想",
+    "hint": "提示",
+    "check": "检查",
+    "next": "下一题"
+  },
+  "galaxy": {
+    "title": "词汇星图",
+    "hint": "每学会一个词，就点亮一颗星",
+    "learned": "已学 {n}",
+    "mastered": "已掌握 {n}"
+  },
+  "practice": {
+    "title": "打字练习",
+    "word": "单词",
+    "sentence": "句子",
+    "dictation": "听写",
+    "wpm": "WPM",
+    "accuracy": "正确率",
+    "start": "开始打字"
+  },
+  "me": {
+    "title": "我的星空",
+    "streak": "连续学习",
+    "days": "天",
+    "learned": "学过",
+    "mastered": "已掌握",
+    "reviews": "复习次数",
+    "accuracy": "正确率",
+    "minutes": "学习分钟",
+    "forecast": "未来 7 天复习",
+    "settings": "设置",
+    "theme": "主题",
+    "accent": "发音口音",
+    "dailyNew": "每日新词上限",
+    "retention": "目标记忆率",
+    "ambience": "环境声",
+    "export": "导出进度",
+    "import": "恢复进度",
+    "reset": "清除进度",
+    "about": "关于",
+    "version": "版本"
+  },
+  "theme": {
+    "system": "跟随系统",
+    "light": "浅色",
+    "dark": "深色"
+  },
+  "ambience": {
+    "off": "关闭",
+    "stars": "星空",
+    "rain": "雨夜",
+    "sea": "海岸",
+    "forest": "森林",
+    "fire": "壁炉",
+    "voyage": "远航",
+    "cafe": "咖啡馆"
+  }
+}

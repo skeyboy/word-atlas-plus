@@ -1,0 +1,120 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_network/network.dart';
+
+import '../theme/app_theme.dart';
+
+/// 紧凑词条卡片：图鉴列表与搜索结果共用。
+class WordTile extends StatelessWidget {
+  const WordTile({
+    super.key,
+    required this.ref,
+    required this.topicLabel,
+    required this.levelLabel,
+    this.onTap,
+    this.isMastered = false,
+  });
+
+  final WordRef ref;
+  final String topicLabel;
+  final String levelLabel;
+  final VoidCallback? onTap;
+  final bool isMastered;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = RemoteAtlasSource.imageUrlStatic(ref.id, thumb: true);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: CachedNetworkImage(
+                  imageUrl: source,
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => Container(color: AppColors.border),
+                  errorWidget: (_, __, ___) => Container(
+                    color: AppColors.goldSoft,
+                    child: const Icon(Icons.auto_stories, color: AppColors.ink),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(ref.word, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 3),
+                    Text(ref.zh, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 5),
+                    Text('$levelLabel · $topicLabel', style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              if (isMastered)
+                const Icon(Icons.auto_awesome, color: AppColors.gold, size: 18)
+              else
+                const Icon(Icons.chevron_right, color: AppColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 通用区块标题。
+class SectionHeader extends StatelessWidget {
+  const SectionHeader({super.key, required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
+
+/// 统计卡片。
+class StatCard extends StatelessWidget {
+  const StatCard({super.key, required this.value, required this.label, this.color});
+
+  final String value;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+        child: Column(
+          children: [
+            Text(value, style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: color)),
+            const SizedBox(height: 4),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+  }
+}
