@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 
+import 'foreground_logic.dart';
+
 /// ReadingEngine 暴露给媒体通知栏的控制回调（BK-19）。
 class BooksAudioHandlerCallbacks {
   const BooksAudioHandlerCallbacks({
@@ -23,11 +25,37 @@ class BooksAudioHandlerCallbacks {
 /// 媒体通知控制表面：只镜像 ReadingEngine 的状态并转发系统控件事件，
 /// 不持有播放器。未 [attach] 时所有系统事件为 no-op。
 class BooksAudioHandler extends BaseAudioHandler {
+  BooksAudioHandler({this.onTaskRemovedCallback});
+
+  /// 最近任务被划掉时的额外清理（由 [BooksBackgroundAudio] 注入）。
+  final VoidCallback? onTaskRemovedCallback;
+
   BooksAudioHandlerCallbacks? _callbacks;
 
   void attach(BooksAudioHandlerCallbacks callbacks) => _callbacks = callbacks;
 
   void detach() => _callbacks = null;
+
+  /// 置 idle 并清空媒体项；audio_service 会据此退出前台（见
+  /// `androidStopForegroundOnPause`）。
+  void emitIdle() {
+    playbackState.add(
+      PlaybackState(
+        processingState: AudioProcessingState.idle,
+        playing: false,
+      ),
+    );
+    mediaItem.add(null);
+  }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    // 先暂停朗读，再清通知；抑制标记由宿主同步置位，避免 pause 的异步
+    // publish 把刚清掉的通知重新挂回来。
+    _callbacks?.onPause();
+    onTaskRemovedCallback?.call();
+    emitIdle();
+  }
 
   @override
   Future<void> play() async => _callbacks?.onPlay();
@@ -69,6 +97,9 @@ class BooksBackgroundAudio {
   Future<void>? _initFuture;
   BooksAudioHandler? _handler;
 
+  /// 已主动释放前台（idle / 划掉任务）后抑制迟到的状态发布。
+  bool _released = false;
+
   /// 初始化媒体会话；幂等（单 Future 缓存），异常静默降级。
   static Future<void> init() => instance._ensureInit();
 
@@ -87,7 +118,8 @@ class BooksBackgroundAudio {
 
   Future<void> _init() async {
     try {
-      final handler = BooksAudioHandler();
+      final handler =
+          BooksAudioHandler(onTaskRemovedCallback: _handleTaskRemoved);
       await AudioService.init(builder: () => handler, config: _config);
       _handler = handler;
       available = true;
@@ -97,8 +129,14 @@ class BooksBackgroundAudio {
     }
   }
 
+  /// 最近任务被划掉：抑制迟到的状态发布（通知清理由 handler 完成）。
+  void _handleTaskRemoved() {
+    _released = true;
+  }
+
   /// 注册引擎控制回调；重复 bind 覆盖旧回调。
   void bind(BooksAudioHandlerCallbacks callbacks) {
+    _released = false;
     unawaited(_ensureInit());
     _handler?.attach(callbacks);
   }
@@ -122,6 +160,9 @@ class BooksBackgroundAudio {
     if (!available) return;
     final handler = _handler;
     if (handler == null) return;
+    // 已释放前台后忽略暂停态迟到发布；真正的重新播放会解除抑制。
+    if (_released && !playing) return;
+    if (playing) _released = false;
     handler.mediaItem.add(
       MediaItem(
         id: id,
@@ -146,17 +187,18 @@ class BooksBackgroundAudio {
     );
   }
 
-  /// 停止时清空媒体通知，避免残留。
+  /// 停止时清空媒体通知并退出前台服务，避免残留。
   Future<void> idle() async {
     if (!available) return;
     final handler = _handler;
     if (handler == null) return;
-    handler.playbackState.add(
-      PlaybackState(
-        processingState: AudioProcessingState.idle,
-        playing: false,
-      ),
-    );
-    handler.mediaItem.add(null);
+    _released = true;
+    if (shouldReleaseForeground(
+      playing: false,
+      available: available,
+      state: AudioProcessingState.idle,
+    )) {
+      handler.emitIdle();
+    }
   }
 }
