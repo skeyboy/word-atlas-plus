@@ -4,6 +4,7 @@ export 'src/widgets/word_tile.dart';
 export 'src/widgets/audio_bar.dart';
 export 'src/widgets/heatmap.dart';
 export 'src/state/app_providers.dart';
+export 'src/state/word_prefetch.dart';
 export 'src/di/locator.dart';
 export 'src/onboarding/tour_pages.dart';
 export 'src/onboarding/tour_replay.dart';

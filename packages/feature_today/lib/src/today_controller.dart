@@ -28,6 +28,7 @@ class TodayState {
     required this.sessionSteps,
     required this.canAddFive,
     required this.wordOfDay,
+    required this.wordRefs,
   });
 
   final List<String> dueIds;
@@ -67,6 +68,9 @@ class TodayState {
 
   /// 今日一词（日期哈希选词，同日稳定）。
   final WordRef? wordOfDay;
+
+  /// 全量词引用列表，供后台预取按 order 定位 chunk。
+  final List<WordRef> wordRefs;
 
   List<String> get plan => [...dueIds, ...newIds];
 
@@ -131,6 +135,7 @@ class TodayController extends _$TodayController {
       sessionSteps: sessionSteps,
       canAddFive: service.nextNew(progress, settings, 1).isNotEmpty,
       wordOfDay: wordOfTheDay(refs, now),
+      wordRefs: refs,
     );
   }
 

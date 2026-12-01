@@ -9,6 +9,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'today_controller.dart';
+import 'today_prefetch.dart';
 import 'widgets/exam_banner.dart';
 import 'widgets/greeting_header.dart';
 import 'widgets/journey_card.dart';
@@ -17,13 +18,23 @@ import 'widgets/streak_panel.dart';
 import 'widgets/wotd_card.dart';
 
 @RoutePage()
-class TodayPage extends ConsumerWidget {
+class TodayPage extends ConsumerStatefulWidget {
   const TodayPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TodayPage> createState() => _TodayPageState();
+}
+
+class _TodayPageState extends ConsumerState<TodayPage> {
+  /// 缩略图预热只在页面生命周期内触发一次，避免每次 rebuild 重复预热。
+  bool _thumbnailsWarmed = false;
+
+  @override
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
     final async = ref.watch(todayControllerProvider);
+    // 后台预取今日词数据（provider 自身缓存，重复 build 不会反复请求）。
+    ref.watch(todayPrefetchProvider);
     return Scaffold(
       appBar: AppBar(title: Text(t.today.title)),
       body: async.when(
@@ -32,7 +43,10 @@ class TodayPage extends ConsumerWidget {
           message: '$e',
           onRetry: () => ref.invalidate(todayControllerProvider),
         ),
-        data: (s) => ContentWidth(
+        data: (s) {
+          // 数据就绪后 post-frame 预热今日词缩略图（仅一次，错误静默）。
+          _warmThumbnails(s);
+          return ContentWidth(
           child: RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(todayControllerProvider);
@@ -71,9 +85,30 @@ class TodayPage extends ConsumerWidget {
               ],
             ),
           ),
-        ),
+          );
+        },
       ),
     );
+  }
+
+  /// 数据就绪后 post-frame 预热今日词缩略图（仅一次，错误静默）。
+  void _warmThumbnails(TodayState s) {
+    if (_thumbnailsWarmed) return;
+    _thumbnailsWarmed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ids =
+          prefetchWordIds(due: s.dueIds, fresh: s.newIds).take(10).toList();
+      if (ids.isEmpty) return;
+      try {
+        WordPrefetcher(source: ref.read(atlasSourceProvider)).warmThumbnails(
+          context,
+          ids: ids,
+        );
+      } catch (_) {
+        // 预热失败静默。
+      }
+    });
   }
 
   void _onAction(
