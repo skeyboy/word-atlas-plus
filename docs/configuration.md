@@ -8,21 +8,21 @@
 | Dart | **3.13.7** | 随上述 Flutter SDK 提供（`bin/cache/dart-sdk/version`） |
 | workspace SDK 声明 | `sdk: ^3.11.0` | 根与各包 `pubspec.yaml` 的统一声明，实际解析使用 3.13.7 |
 
-**为什么不用系统默认 Flutter**：本机系统默认 Flutter 3.41.4 / Dart 3.11.1，无法满足 `flutter_riverpod 3.5`、`cached_network_image 4` 等依赖的 SDK 要求（≥3.12）。因此项目在 `.fvmrc` 固定 3.47.8，并在 `melos.yaml` 中所有脚本直接写死绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/flutter` 与 `/Users/lee/fvm/versions/3.47.8/bin/dart`。本环境 `fvm` 包装命令不可用，**不要**使用 `fvm flutter` / `fvm dart` 或配置 PATH；手动运行也请用上述绝对路径。换机器时把 `melos.yaml` 中这两个可执行文件的路径改为对应缓存目录即可。
+**为什么不用系统默认 Flutter**：本机系统默认 Flutter 3.41.4 / Dart 3.11.1，无法满足 `flutter_riverpod 3.5`、`cached_network_image 4` 等依赖的 SDK 要求（≥3.12）。因此项目在 `.fvmrc` 固定 3.47.8，并在 `melos.yaml` 所有脚本中直接写死绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/flutter` 与 `/Users/lee/fvm/versions/3.47.8/bin/dart`；本环境 `fvm` 包装命令不可用，手动运行也统一使用这两个绝对路径。换机器时把 `melos.yaml` 中这两个可执行文件的路径改为对应缓存目录即可。
 
 ## Melos 脚本清单
 
-来自根 `melos.yaml`（`packages: packages/*, apps/*`）。下表中 `FLUTTER` 是 `/Users/lee/fvm/versions/3.47.8/bin/flutter`、`DART` 是 `/Users/lee/fvm/versions/3.47.8/bin/dart` 的文档简写，脚本内已写死完整绝对路径：
+来自根 `melos.yaml`（`packages: packages/*, apps/*`），下表列出脚本实际执行的命令（均已内置绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/…`）：
 
 | 命令 | 实际执行 | 作用 |
 | --- | --- | --- |
-| `melos run bootstrap` | `FLUTTER pub get` → `melos run generate` | 拉依赖并生成全部代码 |
-| `melos run generate` | `melos exec --fail-fast -- "DART run build_runner build"`，再 `melos exec --fail-fast --scope="word_atlas_localization" -- "DART run slang"` | 全包 build_runner + localization 的 slang CLI |
-| `melos run analyze` | `melos exec --fail-fast -- "DART analyze"` | 逐包静态分析 |
-| `melos run test` | `melos exec --fail-fast -- "DART test"` | 逐包测试 |
-| `melos run run:me` | `FLUTTER run -t lib/main_standalone.dart`（限定 `packages/feature_me`） | 独立运行「我的」模块 |
-| `melos run build:mobile` | `FLUTTER build apk --release`（限定 `apps/mobile`） | 打 Android release APK |
-| `melos run build:desktop` | `FLUTTER build macos --debug`（限定 `apps/desktop`） | 打 macOS debug App（规避 release AOT 工具链问题） |
+| `melos run bootstrap` | `/Users/lee/fvm/versions/3.47.8/bin/flutter pub get` → `melos run generate` | 拉依赖并生成全部代码 |
+| `melos run generate` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart run build_runner build"`，再 `melos exec --fail-fast --scope="word_atlas_localization" -- "/Users/lee/fvm/versions/3.47.8/bin/dart run slang"` | 全包 build_runner + localization 的 slang CLI |
+| `melos run analyze` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart analyze"` | 逐包静态分析 |
+| `melos run test` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart test"` | 逐包测试 |
+| `melos run run:me` | `/Users/lee/fvm/versions/3.47.8/bin/flutter run -t lib/main_standalone.dart`（限定 `packages/feature_me`） | 独立运行「我的」模块 |
+| `melos run build:mobile` | `/Users/lee/fvm/versions/3.47.8/bin/flutter build apk --release`（限定 `apps/mobile`） | 打 Android release APK |
+| `melos run build:desktop` | `/Users/lee/fvm/versions/3.47.8/bin/flutter build macos --debug`（限定 `apps/desktop`） | 打 macOS debug App（规避 release AOT 工具链问题） |
 
 ## 代码生成命令
 
