@@ -7,6 +7,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import '../exam_banner_data.dart';
 import '../route_plan.dart';
+import 'learning_prefs_sheet.dart';
 
 /// 学习路线六站：每站双进度（已学 / 掌握），旗标标记当前起点，点击跳图鉴对应级别。
 class RoutePlanCard extends ConsumerStatefulWidget {
@@ -26,6 +27,24 @@ class _RoutePlanCardState extends ConsumerState<RoutePlanCard> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// 打开学习偏好弹层：话题与 CEFR 标签取自图鉴索引，
+  /// 自动计划开启时起点档位受计划起点约束（不可下调）。
+  Future<void> _openPrefs() async {
+    final settings = ref.read(progressStoreProvider).settings;
+    final info = await ref.read(atlasInfoProvider.future);
+    if (!mounted) return;
+    await showLearningPrefs(
+      context,
+      ref,
+      topics: info.topics,
+      cefrLabels: cefrLabelsOf(widget.cefrLabels),
+      planAuto: settings.planAuto,
+      planAutoFrom: settings.planAuto
+          ? settings.startLevel.clamp(0, 5).toInt()
+          : null,
+    );
   }
 
   @override
@@ -87,7 +106,14 @@ class _RoutePlanCardState extends ConsumerState<RoutePlanCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SectionHeader(title: t.today.routePlan),
+          SectionHeader(
+            title: t.today.routePlan,
+            trailing: IconButton(
+              icon: const Icon(Icons.tune, size: 20),
+              tooltip: t.today.prefsTitle,
+              onPressed: _openPrefs,
+            ),
+          ),
           Text(t.today.routeHint, style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),
           LayoutBuilder(
