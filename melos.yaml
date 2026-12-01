@@ -3,40 +3,40 @@ packages:
   - packages/*
   - apps/*
 
-ide:
-  intellij:
-    enabled: false
-
 scripts:
   bootstrap:
-    description: Install all dependencies and run code generators.
+    description: Install dependencies and generate all code.
     run: |
-      melos pub-get --all
+      flutter pub get
       melos run generate
 
   generate:
-    description: Run build_runner across every package.
-    run: melos exec --fail-fast -- "dart run build_runner build --delete-conflicting-outputs"
-
-  clean:
-    run: melos exec -- "dart run build_runner clean"
+    description: Run build_runner for all packages plus the slang CLI.
+    run: |
+      melos exec --fail-fast -- "dart run build_runner build"
+      melos exec --fail-fast --scope="word_atlas_localization" -- "dart run slang"
 
   analyze:
-    description: Analyze all packages.
+    description: Analyze every package.
     run: melos exec --fail-fast -- "dart analyze"
 
   test:
-    description: Run all unit tests.
     run: melos exec --fail-fast -- "dart test"
 
+  run:me:
+    description: Run the Me module as a standalone app.
+    run: flutter run -t lib/main_standalone.dart
+    packageFilters:
+      dirExists: packages/feature_me
+
   build:mobile:
-    description: Build the mobile host app.
+    description: Build the mobile host app (APK).
     run: flutter build apk --release
     packageFilters:
       dirExists: apps/mobile
 
   build:desktop:
-    description: Build the desktop host app.
+    description: Build the desktop host app (macOS).
     run: flutter build macos --release
     packageFilters:
       dirExists: apps/desktop

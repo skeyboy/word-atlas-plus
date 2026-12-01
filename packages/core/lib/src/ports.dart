@@ -4,6 +4,7 @@ import 'domain/progress.dart';
 /// 词库数据源端口（网络实现位于 word_atlas_network）。
 abstract interface class AtlasSource {
   Future<AtlasInfo> loadIndex();
+  Future<List<WordRef>> loadWordRefs();
   Future<List<WordEntry>> loadChunk(int chunkIndex);
   String imageUrl(String id, {bool thumb = false});
   String? audioUrl(String id, String kind, int mediaFlags);
