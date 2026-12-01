@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:retrofit/retrofit.dart';
 
 import '../dto/index_dto.dart';
-import 'package:word_atlas_core/core.dart' as core;
+import 'package:word_atlas_core/core.dart';
 
 part 'atlas_api.g.dart';
 
@@ -15,5 +15,5 @@ abstract class AtlasApi {
   Future<AtlasIndexDto> fetchIndex();
 
   @GET('atlas/entries/{chunk}.json')
-  Future<List<core.WordEntry>> fetchEntries(@Path('chunk') int chunk);
+  Future<List<WordEntry>> fetchEntries(@Path('chunk') int chunk);
 }
