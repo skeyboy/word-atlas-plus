@@ -64,6 +64,18 @@ class LearningSection extends ConsumerWidget {
             value: settings.autoplay,
             onChanged: actions.setAutoplay,
           ),
+          // GAL-05 点亮动画：会话结尾 / 今日页的逐一点亮。
+          SwitchTile(
+            icon: Icons.auto_awesome,
+            title: t.me.starLit,
+            subtitle: t.me.starLitHint,
+            value: settings.starLit,
+            onChanged: (v) async {
+              final store = ref.read(progressStoreProvider);
+              await store.saveSettings(settings.copyWith(starLit: v));
+              ref.invalidate(appSettingsProvider);
+            },
+          ),
           // 发音口音：英式 / 美式。
           ChoiceRow(
             icon: Icons.record_voice_over,

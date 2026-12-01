@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_feature_galaxy/feature_galaxy.dart'
+    hide pendingLearnIdsProvider;
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -501,22 +503,30 @@ class LearnPage extends ConsumerWidget {
 
   Widget _done(BuildContext context, LearnState s, Translations t) {
     final stats = s.stats;
+    final ids = sessionStarIds(newIds: s.session.newIds, graded: s.session.graded);
     return Center(
-      child: ContentWidth(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.auto_awesome, size: 64, color: AppColors.gold),
-            const SizedBox(height: 16),
-            Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            Text('${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}'),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () => context.router.pop(),
-              child: Text(t.common.confirm),
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: ContentWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.auto_awesome, size: 64, color: AppColors.gold),
+              const SizedBox(height: 16),
+              Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 8),
+              Text('${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}'),
+              const SizedBox(height: 20),
+              SessionGlowCard(
+                ids: ids,
+                onOpenGalaxy: () => context.router.replacePath('/atlas?view=galaxy'),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () => context.router.pop(),
+                child: Text(t.common.confirm),
+              ),
+            ],
+          ),
         ),
       ),
     );

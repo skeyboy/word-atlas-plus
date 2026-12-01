@@ -21,6 +21,8 @@ dependencies:
     path: ../ui_kit
   word_atlas_feature_atlas:
     path: ../feature_atlas
+  word_atlas_feature_galaxy:
+    path: ../feature_galaxy
   flutter_riverpod: ^3.5.0
   riverpod_annotation: ^4.0.8
   auto_route: ^11.2.0

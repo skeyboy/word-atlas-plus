@@ -140,7 +140,12 @@
     "constellationCollapse": "Collapse constellations",
     "posterTitle": "Topic constellation",
     "posterSubtitle": "No. {i} of {n}",
-    "posterProgress": "{p}% lit"
+    "posterProgress": "{p}% lit",
+    "sessionTitle": "Lit today",
+    "sessionCount": "{n} stars lit today",
+    "sessionHint": "Each star comes from a word you learned today",
+    "sessionEmpty": "No new stars lit today",
+    "openAtlas": "Open the galaxy in atlas"
   },
   "books": {
     "title": "Library",
@@ -276,7 +281,7 @@
     "dataset": "Word list",
     "datasetOpen": "Public list",
     "datasetPrivate": "Local list",
-    "datasetHint": "Switching takes effect after restart; visible in development only.",
+    "datasetHint": "Switching reloads immediately; progress is stored per word list.",
     "tour": "Feature tour",
     "tourAgain": "Play again",
     "retentionHint": "Higher means more frequent reviews.",
@@ -302,7 +307,15 @@
     "aboutDevBody": "The dataset is word-atlas.json; architecture, research and licensing notes live under docs/ in the repository.",
     "aboutLicenses": "Open-source licenses",
     "aboutLicensesBody": "Flutter, Riverpod, freezed, auto_route and just_audio ship under their own licenses.",
-    "aboutVersion": "Version {v}"
+    "aboutVersion": "Version {v}",
+    "datasetImport": "Import local word list",
+    "datasetImportHint": "JSON file with a name and a words array.",
+    "datasetImported": "Imported {n} words",
+    "datasetImportFailed": "Import failed, please check the file format",
+    "datasetEmpty": "Local word list is empty, import one first",
+    "datasetSwitched": "Word list switched, reloading",
+    "starLit": "Star lighting animation",
+    "starLitHint": "Sequential star lighting at session end and on Today."
   },
   "theme": {
     "system": "System",

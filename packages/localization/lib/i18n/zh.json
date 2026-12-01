@@ -140,7 +140,12 @@
     "constellationCollapse": "收起星座",
     "posterTitle": "话题星座",
     "posterSubtitle": "第 {i} 座，共 {n} 座",
-    "posterProgress": "点亮进度 {p}%"
+    "posterProgress": "点亮进度 {p}%",
+    "sessionTitle": "今日点亮",
+    "sessionCount": "今天点亮 {n} 颗星",
+    "sessionHint": "每颗星都来自今天新学的词",
+    "sessionEmpty": "今天还没有新点亮的星",
+    "openAtlas": "在图鉴中查看星图"
   },
   "books": {
     "title": "书房",
@@ -276,7 +281,7 @@
     "dataset": "词库",
     "datasetOpen": "公开词库",
     "datasetPrivate": "本地词库",
-    "datasetHint": "切换词库需重启生效，仅开发环境可见。",
+    "datasetHint": "切换后立即按新词库重新加载；学习进度按词库分别保存。",
     "tour": "功能导览",
     "tourAgain": "再看一遍",
     "retentionHint": "越高复习越频繁。",
@@ -302,7 +307,15 @@
     "aboutDevBody": "词库数据集为 word-atlas.json；架构、调研与授权说明见仓库 docs/ 目录。",
     "aboutLicenses": "开源许可",
     "aboutLicensesBody": "Flutter、Riverpod、freezed、auto_route、just_audio 等组件遵循各自许可证。",
-    "aboutVersion": "版本 {v}"
+    "aboutVersion": "版本 {v}",
+    "datasetImport": "导入本地词库",
+    "datasetImportHint": "JSON 文件，包含 name 与 words 数组。",
+    "datasetImported": "已导入 {n} 个词",
+    "datasetImportFailed": "导入失败，请检查文件格式",
+    "datasetEmpty": "本地词库为空，请先导入",
+    "datasetSwitched": "词库已切换，正在重新加载",
+    "starLit": "点亮动画",
+    "starLitHint": "会话结尾与今日页的逐一点亮动画。"
   },
   "theme": {
     "system": "跟随系统",

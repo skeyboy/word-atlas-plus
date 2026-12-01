@@ -5,4 +5,7 @@ export 'src/constellation_poster_layout.dart';
 export 'src/galaxy_controller.dart';
 export 'src/galaxy_view.dart';
 export 'src/galaxy_page.dart';
+export 'src/mini_galaxy.dart';
 export 'src/pending_learn_ids.dart';
+export 'src/session_glow.dart';
+export 'src/session_glow_card.dart';

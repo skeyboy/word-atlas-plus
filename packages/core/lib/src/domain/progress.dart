@@ -167,6 +167,8 @@ abstract class AppSettings with _$AppSettings {
     @Default('sans') String wordFont,
     /// 插画风格：atlas 新版 / classic 经典。
     @Default('atlas') String illus,
+    /// 会话结尾 / 今日页的逐一点亮动画（GAL-05）；关闭后一次性点亮。
+    @Default(true) bool starLit,
   }) = _AppSettings;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);
