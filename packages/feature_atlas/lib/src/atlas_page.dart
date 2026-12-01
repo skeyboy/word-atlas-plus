@@ -1,5 +1,6 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_galaxy/feature_galaxy.dart';
@@ -7,6 +8,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
+import 'atlas_word_tile.dart';
 import 'word_detail_sheet.dart';
 
 /// 图鉴三视图；持久化值对应 [AppSettings.view]。
@@ -16,6 +18,8 @@ AtlasView atlasViewFrom(String value) => AtlasView.values.firstWhere(
       (e) => e.name == value,
       orElse: () => AtlasView.grid,
     );
+
+enum _LoadPhase { loading, error, data }
 
 @RoutePage()
 class AtlasPage extends ConsumerStatefulWidget {
@@ -27,7 +31,6 @@ class AtlasPage extends ConsumerStatefulWidget {
 
 class _AtlasPageState extends ConsumerState<AtlasPage> {
   final _search = TextEditingController();
-  Set<String> _bookmarks = const <String>{};
   late AtlasView _view;
 
   /// 深链 ?level= 只应用一次，避免覆盖用户后续的手动筛选。
@@ -36,15 +39,13 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
   @override
   void initState() {
     super.initState();
-    final store = ref.read(progressStoreProvider);
-    _bookmarks = store.progress.bookmarks.toSet();
     // 深链 ?view= 仅本次会话覆盖持久化值，不写回 AppSettings。
     final deepLinkView = context.routeData.queryParams.optString('view');
     if (deepLinkView != null &&
         AtlasView.values.any((e) => e.name == deepLinkView)) {
       _view = atlasViewFrom(deepLinkView);
     } else {
-      _view = atlasViewFrom(store.settings.view);
+      _view = atlasViewFrom(ref.read(progressStoreProvider).settings.view);
     }
   }
 
@@ -52,16 +53,6 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
   void dispose() {
     _search.dispose();
     super.dispose();
-  }
-
-  Future<void> _toggleBookmark(String id) async {
-    final store = ref.read(progressStoreProvider);
-    final next = _bookmarks.toSet();
-    if (!next.remove(id)) next.add(id);
-    setState(() => _bookmarks = next);
-    await store.saveProgress(
-      store.progress.copyWith(bookmarks: next.toList(growable: false)),
-    );
   }
 
   /// 切换视图并立即持久化到 AppSettings.view。
@@ -92,9 +83,20 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
-    final async = ref.watch(atlasControllerProvider);
-    final progress = ref.watch(progressStreamProvider).value ?? const Progress();
-    final scheduler = ref.watch(fsrsSchedulerProvider);
+    // 只 watch 加载阶段：筛选、书签、进度变化不再重建页面骨架与 AppBar。
+    final phase = ref.watch(atlasControllerProvider.select((a) {
+      if (a.hasValue) return _LoadPhase.data;
+      if (a.hasError) return _LoadPhase.error;
+      return _LoadPhase.loading;
+    }));
+    final errorText = phase == _LoadPhase.error
+        ? ref.watch(atlasControllerProvider.select((a) => a.hasError ? '${a.error}' : ''))
+        : '';
+    // 深链 ?level= 在数据就绪后应用一次。
+    ref.listen(atlasControllerProvider, (_, next) {
+      final v = next.value;
+      if (v != null) _applyDeepLinkLevel(v);
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -128,62 +130,98 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
           ),
         ],
       ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('${t.common.loading} · $e')),
-        data: (s) {
-          _applyDeepLinkLevel(s);
-          return ContentWidth(
+      body: switch (phase) {
+        _LoadPhase.loading => const Center(child: CircularProgressIndicator()),
+        _LoadPhase.error => Center(child: Text('${t.common.loading} · $errorText')),
+        _LoadPhase.data => ContentWidth(
             maxWidth: 1400,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                  child: TextField(
-                    controller: _search,
-                    decoration: InputDecoration(
-                      hintText: t.common.search,
-                      prefixIcon: const Icon(Icons.search),
-                    ),
-                    onChanged: ref.read(atlasControllerProvider.notifier).setQuery,
+            // 主体自身不 watch 图鉴状态，各分区独立订阅（见 _AtlasBody）。
+            child: _AtlasBody(view: _view, searchController: _search),
+          ),
+      },
+    );
+  }
+}
+
+/// 页面主体：搜索框、筛选条、结果计数、滚动区互为独立重建边界。
+/// 输入查询词时只有 _ResultCount（计数）与 _ResultArea（滚动区）重建，
+/// 筛选条仅在 level/topic 变化时重建。
+class _AtlasBody extends StatelessWidget {
+  const _AtlasBody({required this.view, required this.searchController});
+
+  final AtlasView view;
+  final TextEditingController searchController;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _SearchBar(controller: searchController),
+        const _FilterBar(),
+        const _ResultCount(),
+        Expanded(child: _ResultArea(view: view)),
+      ],
+    );
+  }
+}
+
+class _SearchBar extends ConsumerWidget {
+  const _SearchBar({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Translations.of(context);
+    final notifier = ref.read(atlasControllerProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      child: Semantics(
+        textField: true,
+        label: t.atlas.searchHint,
+        child: TextField(
+          controller: controller,
+          decoration: InputDecoration(
+            hintText: t.common.search,
+            prefixIcon: const Icon(Icons.search),
+            // 用 ValueListenableBuilder 局部响应输入，不重建整页。
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                if (value.text.isEmpty) return const SizedBox.shrink();
+                return Semantics(
+                  button: true,
+                  label: t.atlas.clearSearch,
+                  child: IconButton(
+                    tooltip: t.atlas.clearSearch,
+                    icon: const Icon(Icons.clear),
+                    onPressed: () {
+                      controller.clear();
+                      notifier.setQuery('');
+                    },
                   ),
-                ),
-                _filters(s, t),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      t.atlas.count.replaceAll('{n}', '${s.filtered.length}'),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: switch (_view) {
-                    AtlasView.galaxy => GalaxyView(
-                        focusIds: _focusIds(s),
-                        onWordTap: (id) => showWordDetail(context, id),
-                        onStartLearning: null,
-                        showStats: false,
-                      ),
-                    _ => s.filtered.isEmpty
-                        ? Center(child: Text(t.atlas.noResult))
-                        : LayoutBuilder(
-                            builder: (context, constraints) =>
-                                _list(context, constraints, s, t, progress, scheduler),
-                          ),
-                  },
-                ),
-              ],
+                );
+              },
             ),
-          );
-        },
+          ),
+          onChanged: notifier.setQuery,
+        ),
       ),
     );
   }
+}
 
-  Widget _filters(AtlasState s, Translations t) {
+class _FilterBar extends ConsumerWidget {
+  const _FilterBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Translations.of(context);
+    // select 元组：仅 level/topic 变化时重建；info 实例稳定不触发。
+    final (level, topic, info) = ref.watch(atlasControllerProvider.select(
+      (a) => (a.value?.level, a.value?.topic, a.value?.info),
+    ));
+    if (info == null) return const SizedBox.shrink();
     final notifier = ref.read(atlasControllerProvider.notifier);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -191,12 +229,12 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
         children: [
           Expanded(
             child: DropdownButton<String?>(
-              value: s.level,
+              value: level,
               isExpanded: true,
               hint: Text(t.atlas.filterByLevel),
               items: [
                 DropdownMenuItem<String?>(value: null, child: Text(t.common.all)),
-                ...s.info.cefr.map(
+                ...info.cefr.map(
                   (l) => DropdownMenuItem<String?>(value: l, child: Text(l)),
                 ),
               ],
@@ -206,12 +244,12 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
           const SizedBox(width: 12),
           Expanded(
             child: DropdownButton<String?>(
-              value: s.topic,
+              value: topic,
               isExpanded: true,
               hint: Text(t.atlas.filterByTopic),
               items: [
                 DropdownMenuItem<String?>(value: null, child: Text(t.common.all)),
-                ...s.info.topics.map(
+                ...info.topics.map(
                   (topic) => DropdownMenuItem<String?>(
                     value: topic[0],
                     child: Text(topic[1], overflow: TextOverflow.ellipsis),
@@ -225,6 +263,62 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
       ),
     );
   }
+}
+
+/// 结果计数：视觉沿用 atlas.count；语义用 liveRegion + atlas.resultCount
+/// 播报，不重复显示两条。
+class _ResultCount extends ConsumerWidget {
+  const _ResultCount();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Translations.of(context);
+    final n = ref.watch(
+      atlasControllerProvider.select((a) => a.value?.filtered.length ?? 0),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          liveRegion: true,
+          label: t.atlas.resultCount.replaceAll('{n}', '$n'),
+          excludeSemantics: true,
+          child: Text(
+            t.atlas.count.replaceAll('{n}', '$n'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ResultArea extends ConsumerWidget {
+  const _ResultArea({required this.view});
+
+  final AtlasView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Translations.of(context);
+    final s = ref.watch(atlasControllerProvider.select((a) => a.value));
+    if (s == null) return const SizedBox.shrink();
+    return switch (view) {
+      // 星图独占滚动区：条件渲染，网格此时不会构建。
+      AtlasView.galaxy => GalaxyView(
+          focusIds: _focusIds(s),
+          onWordTap: (id) => showWordDetail(context, id),
+          onStartLearning: null,
+          showStats: false,
+        ),
+      _ => s.filtered.isEmpty
+          ? Center(child: Text(t.atlas.noResult))
+          : LayoutBuilder(
+              builder: (context, constraints) => _scrollable(context, constraints, s),
+            ),
+    };
+  }
 
   /// 仅在有搜索词或筛选时高亮命中词；无筛选时不画满屏金环。
   Set<String> _focusIds(AtlasState s) {
@@ -233,41 +327,26 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
     return hasFilter ? s.filtered.map((r) => r.id).toSet() : <String>{};
   }
 
-  Widget _list(
-    BuildContext context,
-    BoxConstraints constraints,
-    AtlasState s,
-    Translations t,
-    Progress progress,
-    FsrsScheduler scheduler,
-  ) {
-    Widget item(WordRef ref) {
-      final bookmarked = _bookmarks.contains(ref.id);
-      return Row(
-        children: [
-          Expanded(
-            child: WordTile(
-              ref: ref,
-              levelLabel: s.info.cefr[ref.cefr],
-              topicLabel: s.info.topics[ref.topic][1],
-              isMastered: scheduler.isMastered(progress.cards[ref.id]),
-              onTap: () => showWordDetail(context, ref.id),
-            ),
-          ),
-          IconButton(
-            icon: Icon(
-              bookmarked ? Icons.star : Icons.star_border,
-              color: bookmarked ? AppColors.gold : AppColors.muted,
-            ),
-            onPressed: () => _toggleBookmark(ref.id),
-          ),
-        ],
-      );
-    }
+  Widget _scrollable(BuildContext context, BoxConstraints constraints, AtlasState s) {
+    // 过滤签名编入 PageStorageKey：
+    // - 视图切换 / 进入星图再返回：key 不变，自动恢复滚动位置；
+    // - 筛选变化（查询/级别/话题）：key 变化 → 无存储偏移 → 自然回到顶部。
+    // 选用 PageStorageKey 而非手动缓存 offset：由框架在元素销毁/重建时
+    // 自动存取，无需管理 ScrollController 生命周期与初始偏移注入。
+    final sig = '${s.level ?? ''}|${s.topic ?? ''}|${s.query.trim()}';
+    Widget item(WordRef r) => _AtlasWordCard(
+          wordRef: r,
+          levelLabel: s.info.cefr[r.cefr],
+          topicLabel: s.info.topics[r.topic][1],
+        );
 
     // list 视图强制单列；grid 视图沿用宽屏多列（窄屏回落单列）。
-    if (_view == AtlasView.list || constraints.maxWidth < Breakpoints.compact) {
+    if (view == AtlasView.list || constraints.maxWidth < Breakpoints.compact) {
       return ListView.builder(
+        key: PageStorageKey('atlas-list-$sig'),
+        scrollCacheExtent: ScrollCacheExtent.pixels(400),
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: true,
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         itemCount: s.filtered.length,
         itemBuilder: (context, i) => item(s.filtered[i]),
@@ -275,6 +354,10 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
     }
     final columns = constraints.maxWidth >= 1100 ? 3 : 2;
     return GridView.builder(
+      key: PageStorageKey('atlas-grid-$sig'),
+      scrollCacheExtent: ScrollCacheExtent.pixels(600),
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: true,
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
@@ -284,6 +367,60 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
       ),
       itemCount: s.filtered.length,
       itemBuilder: (context, i) => item(s.filtered[i]),
+    );
+  }
+}
+
+/// 单张词卡：只订阅自己的进度切片（掌握状态、书签），
+/// 进度或书签变化只重建受影响的卡片，而非整页。
+class _AtlasWordCard extends ConsumerWidget {
+  const _AtlasWordCard({
+    required this.wordRef,
+    required this.levelLabel,
+    required this.topicLabel,
+  });
+
+  final WordRef wordRef;
+  final String levelLabel;
+  final String topicLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final card = ref.watch(
+      progressStreamProvider.select((p) => p.value?.cards[wordRef.id]),
+    );
+    final bookmarked = ref.watch(
+      progressStreamProvider.select((p) => p.value?.bookmarks.contains(wordRef.id) ?? false),
+    );
+    final scheduler = ref.watch(fsrsSchedulerProvider);
+    return Row(
+      children: [
+        Expanded(
+          child: AtlasWordTile(
+            ref: wordRef,
+            levelLabel: levelLabel,
+            topicLabel: topicLabel,
+            isMastered: scheduler.isMastered(card),
+            onTap: () => showWordDetail(context, wordRef.id),
+          ),
+        ),
+        IconButton(
+          icon: Icon(
+            bookmarked ? Icons.star : Icons.star_border,
+            color: bookmarked ? AppColors.gold : AppColors.muted,
+          ),
+          onPressed: () => _toggleBookmark(ref),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _toggleBookmark(WidgetRef ref) async {
+    final store = ref.read(progressStoreProvider);
+    final next = <String>{...store.progress.bookmarks};
+    if (!next.remove(wordRef.id)) next.add(wordRef.id);
+    await store.saveProgress(
+      store.progress.copyWith(bookmarks: next.toList(growable: false)),
     );
   }
 }

@@ -2,10 +2,12 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'atlas_filter.dart';
+
 part 'atlas_controller.g.dart';
 
 class AtlasState {
-  const AtlasState({
+  AtlasState({
     required this.info,
     required this.refs,
     this.query = '',
@@ -19,15 +21,15 @@ class AtlasState {
   final String? level;
   final String? topic;
 
-  List<WordRef> get filtered {
-    final q = query.trim().toLowerCase();
-    return refs.where((r) {
-      if (level != null && info.cefr[r.cefr] != level) return false;
-      if (topic != null && info.topics[r.topic][0] != topic) return false;
-      if (q.isEmpty) return true;
-      return r.word.toLowerCase().contains(q) || r.zh.contains(query.trim());
-    }).toList(growable: false);
-  }
+  /// 过滤结果缓存：状态不可变，实例创建后只计算一次（约 7300 词全量扫描）。
+  /// 此前是 getter，每次访问都重新 O(n) 扫描，滚动与计数会反复触发。
+  late final List<WordRef> filtered = filterWordRefs(
+    refs: refs,
+    info: info,
+    query: query,
+    level: level,
+    topic: topic,
+  );
 
   AtlasState copyWith({String? query, String? level, String? topic, bool clearLevel = false, bool clearTopic = false}) =>
       AtlasState(
