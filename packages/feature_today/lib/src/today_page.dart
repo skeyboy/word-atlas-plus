@@ -9,6 +9,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'today_controller.dart';
+import 'widgets/exam_banner.dart';
 import 'widgets/greeting_header.dart';
 import 'widgets/journey_card.dart';
 import 'widgets/route_plan_card.dart';
@@ -53,6 +54,8 @@ class TodayPage extends ConsumerWidget {
                   state: s,
                   onAction: (action) => _onAction(context, ref, s, action),
                 ),
+                const SizedBox(height: 16),
+                const ExamBanner(),
                 const SizedBox(height: 16),
                 RoutePlanCard(cefrLabels: s.info.cefr),
                 const SizedBox(height: 16),

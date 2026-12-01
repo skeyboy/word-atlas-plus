@@ -5,12 +5,8 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import '../exam_banner_data.dart';
 import '../route_plan.dart';
-
-/// 词条只加载一次并缓存；失败时路线面板整体隐藏，不阻断 Today 其它区块。
-final _wordRefsProvider = FutureProvider<List<WordRef>>(
-  (ref) => ref.watch(atlasSourceProvider).loadWordRefs(),
-);
 
 /// 学习路线六站：每站双进度（已学 / 掌握），旗标标记当前起点，点击跳图鉴对应级别。
 class RoutePlanCard extends ConsumerStatefulWidget {
@@ -36,7 +32,7 @@ class _RoutePlanCardState extends ConsumerState<RoutePlanCard> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final theme = Theme.of(context);
-    final refs = ref.watch(_wordRefsProvider);
+    final refs = ref.watch(wordRefsProvider);
     final cards =
         ref.watch(progressStreamProvider).value?.cards ??
         const <String, CardState>{};
