@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_feature_atlas/feature_atlas.dart' show showWordDetail;
 import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -40,7 +41,16 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     ref.watch(todayPrefetchProvider);
     return Scaffold(
       appBar: AppBar(title: Text(t.today.title)),
-      body: async.when(
+      // 星光开场（TL-26）：每日一次，落盘 splashDate 后不再弹出；
+      // 点星按今日计划词序打开词卡（无计划时仅显示序号气泡）。
+      body: StarlightSplashGate(
+        onStarTap: (index) {
+          final plan = ref.read(todayControllerProvider).value?.plan ??
+              const <String>[];
+          if (plan.isEmpty) return;
+          showWordDetail(context, plan[index % plan.length]);
+        },
+        child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => _ErrorBody(
           message: '$e',
@@ -114,6 +124,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
             ),
           );
         },
+        ),
       ),
     );
   }
