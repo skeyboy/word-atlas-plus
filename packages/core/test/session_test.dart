@@ -46,13 +46,13 @@ void main() {
       }
     });
 
-    test('听音/图片题优先同首字母与相近长度的干扰项', () {
+    test('听音/图片题的干扰项不与答案释义重叠', () {
       final options = service.distractors(refs[0], QuizKind.listen, 7);
       final words = options.map((id) => service.byId[id]!.word).toList();
       expect(words, hasLength(4));
-      // 干扰项均为水果词且不与答案同义
-      for (final w in words.skip(1)) {
-        expect(senses(service.byId[options.first]!.zh).intersection(senses(service.byId[options.last]!.zh)), anyOf(isEmpty, isNot(contains('苹果'))));
+      final answerSenses = senses(refs[0].zh);
+      for (final id in options.where((id) => id != 'apple')) {
+        expect(senses(service.byId[id]!.zh).intersection(answerSenses), isEmpty);
       }
     });
   });
@@ -81,7 +81,6 @@ void main() {
       final session = service.buildSession(p, settings.copyWith(dailyNew: 4), now: now);
       expect(session.reviewIds, ['apple']);
       expect(session.newIds, ['banana', 'cherry', 'date', 'elder']);
-      final kinds = session.steps.map((s) => s.map(intro: (_) => 'intro', quiz: (q) => q.kind));
       expect(session.steps.first.map(intro: (_) => false, quiz: (_) => true), isTrue);
       // 复习在最前
       expect(session.steps.first.map(intro: (i) => i.id, quiz: (q) => q.id), 'apple');
