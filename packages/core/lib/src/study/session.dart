@@ -182,11 +182,16 @@ class StudySessionService {
   }
 
   /// 构建会话：复习优先，新词每 5 个一组（先 intro 再乱序 quiz）。
+  ///
+  /// [progressExempt] 为 true 时（错词重练等 practice 语义），会话照常进行
+  /// （答题、换题型 retry、完成页），但由调用方在评分链路跳过 FSRS 卡片调度
+  /// 与 `DayStat.r/c/n` 记账，仅累计学习时长。
   ActiveSession buildSession(
     Progress p,
     AppSettings s, {
     List<String>? ids,
     bool reviewOnly = false,
+    bool progressExempt = false,
     DateTime? now,
   }) {
     final seed = (now ?? DateTime.now()).millisecondsSinceEpoch;
@@ -236,6 +241,7 @@ class StudySessionService {
       index: 0,
       newIds: newIds,
       reviewIds: reviewIds,
+      progressExempt: progressExempt,
     );
   }
 

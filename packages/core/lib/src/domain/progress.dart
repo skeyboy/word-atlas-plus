@@ -107,6 +107,10 @@ abstract class ActiveSession with _$ActiveSession {
     @Default(<String>[]) List<String> newIds,
     @Default(<String>[]) List<String> reviewIds,
     int? finished,
+    /// practice 语义（错词重练等）：true 表示本会话不计入 FSRS 复习进度——
+    /// 不写 `cards`，`DayStat.r/c/n` 不变；仅累计学习时长 `t`。
+    /// 默认 false 保证旧落盘数据反序列化时保持普通复习语义。
+    @Default(false) bool progressExempt,
   }) = _ActiveSession;
 
   factory ActiveSession.fromJson(Map<String, dynamic> json) => _$ActiveSessionFromJson(json);

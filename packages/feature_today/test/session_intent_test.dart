@@ -43,5 +43,6 @@ void main() {
     expect(const SessionIntent().isNone, isTrue);
     expect(const SessionIntent(reviewOnly: true).isNone, isFalse);
     expect(const SessionIntent(extraNew: 5).isNone, isFalse);
+    expect(const SessionIntent(progressExempt: true).isNone, isFalse);
   });
 }

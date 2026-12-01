@@ -97,6 +97,11 @@ void main() {
       expect(retry.intent.isNone, isFalse);
     });
 
+    test('错词重练为 practice 语义：不计入复习进度', () {
+      final retry = mistakeRetrySession(['c', 'a']);
+      expect(retry.intent.progressExempt, isTrue);
+    });
+
     test('空词表不产生有效 ids', () {
       expect(mistakeRetrySession(const []).ids, isEmpty);
     });

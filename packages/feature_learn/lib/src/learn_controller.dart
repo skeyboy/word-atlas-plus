@@ -180,6 +180,7 @@ class LearnController extends _$LearnController {
         settings,
         ids: usePlan ? null : ids,
         reviewOnly: reviewOnly,
+        progressExempt: intent?.progressExempt ?? false,
         now: now,
       );
       await store.saveProgress(progress.copyWith(session: session));
@@ -303,15 +304,19 @@ class LearnController extends _$LearnController {
   }) async {
     if (session.finished != null) {
       // 完成时用 sessionStats 精确回写当天统计（覆盖逐题累加，避免重复计数）。
-      final stats = _service(s).sessionStats(session);
-      final contribution = _contribution(session);
-      final base = s.dayBaseline;
-      days[s.dayKey] = DayStat(
-        n: base.n + contribution.n,
-        r: base.r + stats.total,
-        c: base.c + stats.correct,
-        t: (days[s.dayKey] ?? base).t,
-      );
+      // progressExempt（错词重练等 practice 语义）不计入复习额度：
+      // r/c/n 维持基线不动，仅保留逐题累计的学习时长 t。
+      if (!session.progressExempt) {
+        final stats = _service(s).sessionStats(session);
+        final contribution = _contribution(session);
+        final base = s.dayBaseline;
+        days[s.dayKey] = DayStat(
+          n: base.n + contribution.n,
+          r: base.r + stats.total,
+          c: base.c + stats.correct,
+          t: (days[s.dayKey] ?? base).t,
+        );
+      }
     }
     final store = ref.read(progressStoreProvider);
     await store.saveProgress(
@@ -447,6 +452,10 @@ class LearnController extends _$LearnController {
 
   /// 评分（UI 可覆盖 gradeFor 的推荐值），首次作答才更新 FSRS/统计，
   /// 答错时按参考逻辑在 index+4 插入换题型重试（最多 2 次），随后前进。
+  ///
+  /// 会话带 progressExempt（错词重练等 practice 语义）时：跳过 FSRS 卡片
+  /// 调度与 `DayStat.r/c/n` 记账，但会话推进、换题型 retry、错词本更新与
+  /// 学习时长 t 照常——练习成绩不改进度，真实学习时间仍有效。
   Future<void> rate(int grade) async {
     _autoRateToken++; // 手动评分优先：作废尚未执行的自动评分。
     final s = state.requireValue;
@@ -458,6 +467,7 @@ class LearnController extends _$LearnController {
     final now = DateTime.now();
     final service = _service(s);
     final ms = s.lastElapsedMs > 0 ? s.lastElapsedMs : _elapsed(s, now);
+    final exempt = s.session.progressExempt;
     final cards = Map<String, CardState>.from(ref.read(progressStoreProvider).progress.cards);
     final days = Map<String, DayStat>.from(ref.read(progressStoreProvider).progress.days);
     final mistakes = List<String>.from(ref.read(progressStoreProvider).progress.mistakes);
@@ -465,7 +475,10 @@ class LearnController extends _$LearnController {
 
     final first = !session.graded.containsKey(step.id) && !step.retry;
     if (first) {
-      cards[step.id] = service.fsrs.review(cards[step.id], grade, now);
+      // practice 语义：不写 FSRS 卡片调度（cards 原样保留）。
+      if (!exempt) {
+        cards[step.id] = service.fsrs.review(cards[step.id], grade, now);
+      }
       session = session.copyWith(
         graded: {...session.graded, step.id: grade},
       );
@@ -478,12 +491,16 @@ class LearnController extends _$LearnController {
       }
       final day = service.dayKey(now);
       final old = days[day] ?? const DayStat();
-      days[day] = old.copyWith(
-        r: old.r + 1,
-        c: old.c + (s.correct ? 1 : 0),
-        n: old.n + (session.newIds.contains(step.id) ? 1 : 0),
-        t: old.t + _cappedSeconds(ms),
-      );
+      final seconds = _cappedSeconds(ms);
+      // practice 语义：r/c/n 不计入（不计复习次数/答对数/新词数），仅累计时长。
+      days[day] = exempt
+          ? old.copyWith(t: old.t + seconds)
+          : old.copyWith(
+              r: old.r + 1,
+              c: old.c + (s.correct ? 1 : 0),
+              n: old.n + (session.newIds.contains(step.id) ? 1 : 0),
+              t: old.t + seconds,
+            );
       if (!s.correct) {
         session = _insertRetry(s, session, step, service, now);
       }

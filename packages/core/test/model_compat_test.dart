@@ -37,6 +37,17 @@ void main() {
       expect(s.view, 'grid');
       expect(s.expertRating, isFalse);
     });
+
+    test('旧 ActiveSession JSON 缺少 progressExempt 时按普通复习语义处理', () {
+      final oldJson = <String, dynamic>{
+        'id': 's1',
+        'started': 0,
+        'steps': <dynamic>[],
+        'index': 0,
+      };
+      final s = ActiveSession.fromJson(oldJson);
+      expect(s.progressExempt, isFalse);
+    });
   });
 
   group('新字段 JSON 往返', () {

@@ -348,7 +348,11 @@ class LearnPage extends ConsumerWidget {
           ),
           if (s.settings.expertRating) ...[
             const SizedBox(height: 16),
-            Text('选择下次复习间隔', style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              // practice 语义：FSRS preview 间隔对不计入进度的会话有误导。
+              s.session.progressExempt ? '本次练习不计入复习进度' : '选择下次复习间隔',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -376,7 +380,10 @@ class LearnPage extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
-                              scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
+                              // practice 语义：不展示 FSRS 间隔，明示不计入进度。
+                              s.session.progressExempt
+                                  ? t.practice.noProgress
+                                  : scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
@@ -515,6 +522,14 @@ class LearnPage extends ConsumerWidget {
               Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 8),
               Text('${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}'),
+              if (s.session.progressExempt) ...[
+                const SizedBox(height: 4),
+                Text(
+                  // practice 语义：错词重练不计入复习进度（与 Reading 口径一致）。
+                  t.practice.exemptNote,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 20),
               SessionGlowCard(
                 ids: ids,

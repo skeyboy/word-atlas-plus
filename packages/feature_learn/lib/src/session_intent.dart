@@ -9,6 +9,7 @@ class SessionIntent {
     this.reviewOnly = false,
     this.extraNew = 0,
     this.overrideDailyNew,
+    this.progressExempt = false,
   });
 
   /// 只复习：不安排任何新词（ids 中的未学词也会被过滤掉）。
@@ -20,7 +21,13 @@ class SessionIntent {
   /// 直接指定本次会话的每日新词额度；为空时按「今日已学 + [extraNew]」推导。
   final int? overrideDailyNew;
 
-  bool get isNone => !reviewOnly && extraNew == 0 && overrideDailyNew == null;
+  /// practice 语义：会话照常进行但不计入 FSRS 复习进度
+  /// （不写 cards，`DayStat.r/c/n` 不变，仅累计时长 t）。
+  /// 透传到 [ActiveSession.progressExempt] 落盘，恢复会话时同样生效。
+  final bool progressExempt;
+
+  bool get isNone =>
+      !reviewOnly && extraNew == 0 && overrideDailyNew == null && !progressExempt;
 }
 
 /// 进程内一次性意图槽：`set` 后由 Learn 取走并清空。

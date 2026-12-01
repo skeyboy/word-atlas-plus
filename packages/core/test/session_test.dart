@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:word_atlas_core/core.dart';
 
@@ -94,6 +96,35 @@ void main() {
       final session = service.buildSession(p, settings, ids: ['apple', 'banana', 'grape'], now: now);
       expect(session.reviewIds, ['apple']);
       expect(session.newIds, ['banana', 'grape']);
+    });
+  });
+
+  group('progressExempt（practice 语义）', () {
+    test('默认会话不豁免进度，显式传入时标记豁免', () {
+      final normal = service.buildSession(progress, settings, now: now);
+      expect(normal.progressExempt, isFalse);
+      final p = progress.copyWith(cards: {'apple': service.fsrs.newCard(now)});
+      final exempt = service.buildSession(
+        p,
+        settings,
+        ids: ['apple'],
+        reviewOnly: true,
+        progressExempt: true,
+        now: now,
+      );
+      expect(exempt.progressExempt, isTrue);
+      // 豁免只影响记账语义，不改变会话内容本身。
+      expect(exempt.reviewIds, ['apple']);
+      expect(exempt.newIds, isEmpty);
+    });
+
+    test('ActiveSession JSON 往返保留 progressExempt', () {
+      final session = service.buildSession(progress, settings, progressExempt: true, now: now);
+      final decoded = ActiveSession.fromJson(
+        (jsonDecode(jsonEncode(session.toJson())) as Map<String, dynamic>),
+      );
+      expect(decoded, session);
+      expect(decoded.progressExempt, isTrue);
     });
   });
 

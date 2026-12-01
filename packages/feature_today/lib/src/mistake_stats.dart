@@ -91,8 +91,10 @@ class MistakeStats {
 }
 
 /// 组装只含错词的重练参数：ids 交给 [pendingLearnIdsProvider]，
-/// [SessionIntent.reviewOnly] 保证构建会话时不安排任何新词。
+/// [SessionIntent.reviewOnly] 保证构建会话时不安排任何新词；
+/// [SessionIntent.progressExempt] 为 practice 语义：重练不计入 FSRS 复习进度
+/// （不写 cards，`DayStat.r/c/n` 不变），与线上「练习不改进度」口径一致。
 ({String ids, SessionIntent intent}) mistakeRetrySession(List<String> retryIds) => (
       ids: retryIds.join(','),
-      intent: const SessionIntent(reviewOnly: true),
+      intent: const SessionIntent(reviewOnly: true, progressExempt: true),
     );
