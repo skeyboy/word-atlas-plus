@@ -4,32 +4,74 @@
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| Flutter | **3.47.8** | 项目根 `.fvmrc` 固定；`melos.yaml` 脚本直接调用 `/Users/lee/fvm/versions/3.47.8/bin/flutter` |
+| Flutter | **3.47.8** | 项目根 `.fvmrc` 固定；`melos.yaml` 脚本统一调用 PATH 上的 `flutter` / `dart` |
 | Dart | **3.13.7** | 随上述 Flutter SDK 提供（`bin/cache/dart-sdk/version`） |
 | workspace SDK 声明 | `sdk: ^3.11.0` | 根与各包 `pubspec.yaml` 的统一声明，实际解析使用 3.13.7 |
 
-**为什么不用系统默认 Flutter**：本机系统默认 Flutter 3.41.4 / Dart 3.11.1，无法满足 `flutter_riverpod 3.5`、`cached_network_image 4` 等依赖的 SDK 要求（≥3.12）。因此项目在 `.fvmrc` 固定 3.47.8，并在 `melos.yaml` 所有脚本中直接写死绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/flutter` 与 `/Users/lee/fvm/versions/3.47.8/bin/dart`；本环境 `fvm` 包装命令不可用，手动运行也统一使用这两个绝对路径。换机器时把 `melos.yaml` 中这两个可执行文件的路径改为对应缓存目录即可。
+**为什么不用系统默认 Flutter**：本机系统默认 Flutter 3.41.4 / Dart 3.11.1，无法满足 `flutter_riverpod 3.5`、`cached_network_image 4` 等依赖的 SDK 要求（≥3.12）。因此项目在 `.fvmrc` 固定 3.47.8。`melos.yaml` 所有脚本不写绝对路径，统一调用 PATH 上的 `flutter` / `dart`——只要 PATH 指向 3.47.8 即可跨平台使用：
+
+- **macOS**：先 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`。注意本机 `fvm` 包装命令不可用（曾出现 kernel binary 版本不匹配）；且 `melos exec` 引导会用 PATH 默认 Dart 导致 `json_serializable` 约束失败，必须先导出正确 PATH。
+- **Windows**：PATH 中的 Flutter 3.47.8 stable（`C:\Users\lee\Documents\developments\fvm\versions\stable\bin`）直接可用，无需额外导出。
+
+换机器时只需保证 PATH 指向 3.47.8，无需修改 `melos.yaml`。
 
 ## Melos 脚本清单
 
-来自根 `melos.yaml`（`packages: packages/*, apps/*`），下表列出脚本实际执行的命令（均已内置绝对路径 `/Users/lee/fvm/versions/3.47.8/bin/…`）：
+来自根 `melos.yaml`（`packages: packages/*, apps/*`），下表列出脚本实际执行的命令（均调用 PATH 上的 `flutter` / `dart`，跨平台通用）：
 
 | 命令 | 实际执行 | 作用 |
 | --- | --- | --- |
-| `melos run bootstrap` | `/Users/lee/fvm/versions/3.47.8/bin/flutter pub get` → `melos run generate` | 拉依赖并生成全部代码 |
-| `melos run generate` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart run build_runner build"`，再 `melos exec --fail-fast --scope="word_atlas_localization" -- "/Users/lee/fvm/versions/3.47.8/bin/dart run slang"` | 全包 build_runner + localization 的 slang CLI |
-| `melos run analyze` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart analyze"` | 逐包静态分析 |
-| `melos run test` | `melos exec --fail-fast -- "/Users/lee/fvm/versions/3.47.8/bin/dart test"` | 逐包测试 |
-| `melos run run:me` | `/Users/lee/fvm/versions/3.47.8/bin/flutter run -t lib/main_standalone.dart`（限定 `packages/feature_me`） | 独立运行「我的」模块 |
-| `melos run build:mobile` | `/Users/lee/fvm/versions/3.47.8/bin/flutter build apk --release`（限定 `apps/mobile`） | 打 Android release APK |
-| `melos run build:desktop` | `/Users/lee/fvm/versions/3.47.8/bin/flutter build macos --debug`（限定 `apps/desktop`） | 打 macOS debug App（规避 release AOT 工具链问题） |
+| `melos run bootstrap` | `flutter pub get` → `melos run generate` | 拉依赖并生成全部代码 |
+| `melos run generate` | `melos exec --fail-fast -- "dart run build_runner build"`，再 `melos exec --fail-fast --scope="word_atlas_localization" -- "dart run slang"` | 全包 build_runner + localization 的 slang CLI |
+| `melos run analyze` | `melos exec --fail-fast -- "dart analyze"` | 逐包静态分析 |
+| `melos run test` | `melos exec --fail-fast -- "dart test"` | 逐包测试 |
+| `melos run run:me` | `flutter run -t lib/main_standalone.dart`（限定 `packages/feature_me`） | 独立运行「我的」模块 |
+| `melos run build:mobile` | `flutter build apk --release`（限定 `apps/mobile`） | 打 Android release APK |
+| `melos run build:desktop` | `flutter build macos --debug`（限定 `apps/desktop`） | 打 macOS debug App（规避 release AOT 工具链问题），仅 macOS |
+| `melos run build:windows` | `flutter build windows --debug`（限定 `apps/desktop`） | 打 Windows debug 桌面应用，仅 Windows |
+| `melos run build:web` | `flutter build web`（限定 `apps/mobile`） | 打 Web 目标 |
+
+## Windows 平台
+
+2026-12-01 起项目在 Windows 11 上开发/验证（详见 [verification.md §10](verification.md#10-2026-12-01-windows-批次验证w0w3平台首次落地--tl-30--书架离线包)）。
+
+### 环境
+
+| 项 | 值 |
+| --- | --- |
+| Flutter / Dart | 3.47.8 stable / 3.13.7，PATH 直接可用（`C:\Users\lee\Documents\developments\fvm\versions\stable\bin`） |
+| 桌面构建 | Visual Studio Build Tools 2022（含 C++ 桌面开发负载） |
+| Android | Android SDK 36 |
+| melos | 不在全局 PATH 时用 `dart run melos …` 代替 `melos …`（根 `dev_dependencies` 已含 melos ^8.10.1） |
+
+### melos 用法
+
+```bash
+dart run melos run analyze        # 或直接 dart run melos analyze
+dart run melos run test
+dart run melos run generate
+dart run melos run build:windows  # Windows 桌面 debug 构建
+dart run melos run build:web      # Web 构建
+dart run melos run build:mobile   # Android APK
+```
+
+### 与 macOS 的差异点
+
+- **build 目标**：macOS 用 `build:desktop`（`flutter build macos --debug`）；Windows 用 `build:windows`（`flutter build windows --debug`）；两端均可 `build:web` / `build:mobile`。
+- **真机压测不可用**：Windows 侧无 iOS/macOS 真机与 Instruments，性能验证仅限 Android 真机/模拟器与桌面端。
+- **PATH 差异**：macOS 需先 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`；Windows 直接可用。
+
+### 已知限制
+
+- Meta+1–5 / Meta+B 等快捷键被 Windows 系统快捷键拦截（平台限制），桌面端请用 Ctrl 组合键，详见 [verification.md §10.2](verification.md#102-windows-桌面构建与适配w1)。
+- Windows 下杀软可能短暂锁定刚读写的测试临时文件（已在 `storage` 测试中做重试处理，见 §10.1）。
 
 ## 代码生成命令
 
 - 全量：`melos run generate`。
-- 单包（在对应包目录下）：`/Users/lee/fvm/versions/3.47.8/bin/dart run build_runner build`；若遇到输出冲突可加 `--delete-conflicting-outputs`。
+- 单包（在对应包目录下）：`dart run build_runner build`；若遇到输出冲突可加 `--delete-conflicting-outputs`。
 - 需要生成的包：`core`、`network`、`storage`、`localization`、`ui_kit`、`feature_today`、`feature_atlas`、`feature_learn`、`feature_practice`、`feature_galaxy`、`feature_me`、`apps/mobile`、`apps/desktop`。
-- **slang 例外**：`cd packages/localization && /Users/lee/fvm/versions/3.47.8/bin/dart run slang`，按 `slang.yaml` 从 `lib/i18n/zh.json` / `en.json` 生成 `lib/i18n/strings.g.dart`，不走 build_runner 生成器。
+- **slang 例外**：`cd packages/localization && dart run slang`，按 `slang.yaml` 从 `lib/i18n/zh.json` / `en.json` 生成 `lib/i18n/strings.g.dart`，不走 build_runner 生成器。
 - 生成物后缀：`*.freezed.dart`、`*.g.dart`、`*.retrofit.dart`（实际 Retrofit 用 `atlas_api.g.dart`）、`router.gr.dart`、`di.config.dart` / `di_standalone.config.dart`、`strings.g.dart`；已在根 `analysis_options.yaml` 中从分析范围排除。
 - 生成文件是独立库（`import 'di.config.dart'`），不是 `part`；不要手工编辑。
 
