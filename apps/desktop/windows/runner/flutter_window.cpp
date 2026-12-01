@@ -62,6 +62,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      // Keep the sidebar and content area usable when the window is resized.
+      LRESULT result = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+      MINMAXINFO* minmax = reinterpret_cast<MINMAXINFO*>(lparam);
+      const double scale = GetDpiForWindow(hwnd) / 96.0;
+      minmax->ptMinTrackSize.x = static_cast<LONG>(900 * scale);
+      minmax->ptMinTrackSize.y = static_cast<LONG>(600 * scale);
+      return result;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

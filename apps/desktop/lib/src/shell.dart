@@ -335,7 +335,7 @@ class _Footer extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    isZh ? 'Alt/⌘+1–5 切换' : 'Alt/⌘+1–5 tabs',
+                    isZh ? 'Ctrl/⌘+1–5 · Ctrl+B 折叠' : 'Ctrl/⌘+1–5 · Ctrl+B collapse',
                     style: tt.bodySmall,
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,

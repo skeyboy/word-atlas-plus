@@ -80,6 +80,29 @@ Future<void> configureDependencies() async {
       ),
     );
   }
+  if (!appLocator.isRegistered<BooksAssetCache>()) {
+    appLocator.registerLazySingleton<BooksAssetCache>(
+      () => BooksAssetCache(
+        (path) async {
+          final res = await appLocator<Dio>().get<List<int>>(
+            path,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          return res.data ?? const <int>[];
+        },
+        cacheDirectory: booksCacheSupportDirectory,
+      ),
+    );
+  }
+  if (!appLocator.isRegistered<BookOfflineManager>()) {
+    appLocator.registerLazySingleton<BookOfflineManager>(
+      () => BookOfflineManager(
+        appLocator<BooksSource>(),
+        appLocator<BooksAssetCache>(),
+        cacheDirectory: booksCacheSupportDirectory,
+      ),
+    );
+  }
   if (!appLocator.isRegistered<ReadingSource>()) {
     appLocator.registerLazySingleton<ReadingSource>(
       () => RemoteReadingSource(appLocator<ReadingApi>()),
