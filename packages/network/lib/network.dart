@@ -4,6 +4,7 @@ export 'src/api/reading_api.dart';
 export 'src/dto/index_dto.dart';
 export 'src/dto/books_dto.dart';
 export 'src/dto/reading_dto.dart';
+export 'src/impl/local_atlas_source.dart';
 export 'src/impl/remote_atlas_source.dart';
 export 'src/impl/remote_books_source.dart';
 export 'src/impl/remote_reading_source.dart';

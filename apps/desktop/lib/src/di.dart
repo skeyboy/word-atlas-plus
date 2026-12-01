@@ -26,6 +26,11 @@ Future<void> configureDependencies() async {
       () => BooksStore(appLocator<ProgressStore>()),
     );
   }
+  if (!appLocator.isRegistered<WordbookStore>()) {
+    appLocator.registerLazySingleton<WordbookStore>(
+      () => LocalWordbookStore(),
+    );
+  }
 
   // ---- network ----
   if (!appLocator.isRegistered<Dio>()) {
@@ -59,6 +64,12 @@ Future<void> configureDependencies() async {
   if (!appLocator.isRegistered<AtlasSource>()) {
     appLocator.registerLazySingleton<AtlasSource>(
       () => RemoteAtlasSource(appLocator<AtlasApi>()),
+    );
+  }
+  // 本地私有词库数据源按自身类型注册，不能覆盖 AtlasSource 的远程实现。
+  if (!appLocator.isRegistered<LocalAtlasSource>()) {
+    appLocator.registerLazySingleton<LocalAtlasSource>(
+      () => LocalAtlasSource(appLocator<WordbookStore>()),
     );
   }
   if (!appLocator.isRegistered<BooksSource>()) {

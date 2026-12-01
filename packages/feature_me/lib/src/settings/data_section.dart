@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import '../about_page.dart';
@@ -52,6 +54,12 @@ class DataSection extends ConsumerWidget {
               ),
             ),
           ),
+          SettingTile(
+            icon: Icons.file_open,
+            title: t.me.datasetImport,
+            subtitle: t.me.datasetImportHint,
+            onTap: () => _importWordbook(context, ref, t),
+          ),
           if (kDebugMode) ...[
             ChoiceRow(
               icon: Icons.library_books,
@@ -62,7 +70,7 @@ class DataSection extends ConsumerWidget {
                 ('open', t.me.datasetOpen),
                 ('private', t.me.datasetPrivate),
               ],
-              onChanged: (v) => ref.read(meActionsProvider.notifier).setDataset(v),
+              onChanged: (v) => _switchDataset(context, ref, t, v),
             ),
           ],
           SettingTile(
@@ -123,6 +131,55 @@ class DataSection extends ConsumerWidget {
       );
     } catch (_) {
       _showTip(context, t.me.backupSaveFailed, error: true);
+    }
+  }
+
+  /// 导入本地词库：解析校验后写入存储，并让本地数据源重新加载。
+  Future<void> _importWordbook(
+      BuildContext context, WidgetRef ref, Translations t) async {
+    try {
+      final picker = appLocator<BackupFilePicker>();
+      final content = await picker.pickJson();
+      if (content == null) return;
+      final book = AtlasWordbook.tryParse(content);
+      if (book == null) {
+        if (context.mounted) {
+          _showTip(context, t.me.datasetImportFailed, error: true);
+        }
+        return;
+      }
+      await appLocator<WordbookStore>().write(content);
+      await appLocator<LocalAtlasSource>().invalidate();
+      // 已处于私有词库时 dataset 不变，需手动让数据源与计划重建。
+      ref.invalidate(atlasSourceProvider);
+      ref.invalidate(examPlanProvider);
+      if (!context.mounted) return;
+      _showTip(
+        context,
+        t.me.datasetImported.replaceAll('{n}', '${book.words.length}'),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        _showTip(context, t.me.datasetImportFailed, error: true);
+      }
+    }
+  }
+
+  /// 切换词库：成功后提示正在重新加载，切到空词库时提示先导入。
+  Future<void> _switchDataset(
+      BuildContext context, WidgetRef ref, Translations t, String value) async {
+    try {
+      final ok =
+          await ref.read(meActionsProvider.notifier).setDataset(value);
+      if (!context.mounted) return;
+      _showTip(
+        context,
+        ok ? t.me.datasetSwitched : t.me.datasetEmpty,
+        error: !ok,
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      _showTip(context, '切换失败：$e', error: true);
     }
   }
 

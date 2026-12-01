@@ -23,6 +23,13 @@ abstract interface class ProgressStore {
   bool importBackup(String json);
 }
 
+/// 本地私有词库原始 JSON 的存储端口（实现位于 storage）。
+abstract interface class WordbookStore {
+  Future<String?> read();
+  Future<void> write(String json);
+  Future<void> clear();
+}
+
 /// Books 缓存概览（章数与占用字节）。
 class BooksCacheInfo {
   const BooksCacheInfo({required this.chapters, required this.bytes});

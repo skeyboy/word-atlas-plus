@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:injectable/injectable.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_network/network.dart';
+import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 part 'me_controller.g.dart';
@@ -149,7 +151,29 @@ class MeActions extends _$MeActions {
   Future<void> setWordFont(String v) => _update((s) => s.copyWith(wordFont: v));
   Future<void> setIllus(String v) => _update((s) => s.copyWith(illus: v));
   Future<void> setSplash(bool v) => _update((s) => s.copyWith(splash: v));
-  Future<void> setDataset(String v) => _update((s) => s.copyWith(dataset: v));
+
+  /// 切换词库：返回 true 表示切换成功。
+  ///
+  /// 切到私有词库前先校验本地词库是否可用（空/非法则不写设置）；
+  /// 成功后切换进度存储的 dataset 键，并让数据源与统计 provider 重建。
+  Future<bool> setDataset(String v) async {
+    final store = ref.read(progressStoreProvider);
+    if (isPrivateDataset(v)) {
+      final raw = await appLocator<WordbookStore>().read();
+      final book = raw == null ? null : AtlasWordbook.tryParse(raw);
+      if (book == null) return false;
+    }
+    await store.saveSettings(store.settings.copyWith(dataset: v));
+    await appLocator<LocalProgressStore>()
+        .switchDataset(progressDatasetId(v));
+    if (isPrivateDataset(v)) {
+      await appLocator<LocalAtlasSource>().invalidate();
+    }
+    _refresh();
+    ref.invalidate(examPlanProvider);
+    return true;
+  }
+
   Future<void> setOnboarded(bool v) => _update((s) => s.copyWith(onboarded: v));
 
   Future<void> _update(AppSettings Function(AppSettings) patch) async {

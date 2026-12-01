@@ -1,3 +1,4 @@
+export 'src/dataset.dart';
 export 'src/domain/atlas.dart';
 export 'src/domain/books.dart';
 export 'src/domain/progress.dart';
@@ -8,3 +9,4 @@ export 'src/ports.dart';
 export 'src/study/exam_plan.dart';
 export 'src/study/text_util.dart';
 export 'src/study/session.dart';
+export 'src/wordbook.dart';
