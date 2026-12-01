@@ -39,11 +39,16 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     final async = ref.watch(todayControllerProvider);
     // 后台预取今日词数据（provider 自身缓存，重复 build 不会反复请求）。
     ref.watch(todayPrefetchProvider);
+    // 星光开场的星点文案：按今日计划词序取词形（尚未就绪时传 null 回退序号）。
+    final starLabels = _splashStarLabels(
+      ref.read(todayControllerProvider).value,
+    );
     return Scaffold(
       appBar: AppBar(title: Text(t.today.title)),
       // 星光开场（TL-26）：每日一次，落盘 splashDate 后不再弹出；
       // 点星按今日计划词序打开词卡（无计划时仅显示序号气泡）。
       body: StarlightSplashGate(
+        starLabels: starLabels,
         onStarTap: (index) {
           final plan = ref.read(todayControllerProvider).value?.plan ??
               const <String>[];
@@ -127,6 +132,23 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         ),
       ),
     );
+  }
+
+  /// 星光开场的星点文案：按今日计划词序把词 id 映射成词形。
+  ///
+  /// - 计划或词引用为空 → null，星点回落显示「★ n」；
+  /// - 星点数（≤ [kSplashMaxStars]）可能多于计划长度，而 `onStarTap` 用
+  ///   `index % plan.length` 取词，这里按同一规则循环补齐，保证 hover 看到
+  ///   的词形就是点击后会打开的词；查不到词形的位置留空串走序号回退。
+  List<String>? _splashStarLabels(TodayState? state) {
+    if (state == null || state.wordRefs.isEmpty) return null;
+    final plan = state.plan;
+    if (plan.isEmpty) return null;
+    final wordById = {for (final r in state.wordRefs) r.id: r.word};
+    return <String>[
+      for (var i = 0; i < kSplashMaxStars; i++)
+        wordById[plan[i % plan.length]] ?? '',
+    ];
   }
 
   /// 数据就绪后 post-frame 预热今日词缩略图（仅一次，错误静默）。

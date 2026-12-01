@@ -68,6 +68,39 @@ void main() {
     });
   });
 
+  group('starLabel', () {
+    test('labels 为 null → 回落「★ n」', () {
+      expect(starLabel(null, 0), '★ 1');
+      expect(starLabel(null, 2), '★ 3');
+    });
+
+    test('index 越界 → 回落「★ n」', () {
+      final labels = <String>['apple', 'book'];
+      expect(starLabel(labels, 2), '★ 3');
+      expect(starLabel(labels, 99), '★ 100');
+    });
+
+    test('命中词形 → 返回词形本身', () {
+      final labels = <String>['apple', 'well-known'];
+      expect(starLabel(labels, 0), 'apple');
+      expect(starLabel(labels, 1), 'well-known');
+    });
+
+    test('词形为空串 → 回落「★ n」', () {
+      final labels = <String>['apple', '', 'book'];
+      expect(starLabel(labels, 1), '★ 2');
+    });
+
+    test('词形为纯空白 → 回落「★ n」', () {
+      expect(starLabel(<String>['   '], 0), '★ 1');
+    });
+
+    test('序号 0 与 4 均为 1 基：★ 1 / ★ 5', () {
+      expect(starLabel(null, 0), '★ 1');
+      expect(starLabel(const <String>[], 4), '★ 5');
+    });
+  });
+
   group('splashStarPositions', () {
     const size = Size(1440, 900);
 

@@ -4,7 +4,8 @@
 /// 便于独立单测：
 /// - [shouldShowSplash]：今天是否该展示开场；
 /// - [todaySplashKey]：本地时区的 yyyy-MM-dd 存档键；
-/// - [splashStarPositions]：确定性星点布局（可复现、界内、最小间距）。
+/// - [splashStarPositions]：确定性星点布局（可复现、界内、最小间距）；
+/// - [starLabel]：星点文案（有词形用词形，否则 `★ n`）。
 library;
 
 import 'dart:math' as math;
@@ -37,6 +38,18 @@ String todaySplashKey(DateTime now) {
   final m = local.month.toString().padLeft(2, '0');
   final d = local.day.toString().padLeft(2, '0');
   return '$y-$m-$d';
+}
+
+/// 星点文案：有对应词形时用词形，否则回落到序号 `★ n`（n 为 1 基）。
+///
+/// [labels] 为空、`index` 越界或对应词形为空串 / 全空白时，均返回
+/// `'★ ${index + 1}'`，保证星点在任何数据状态下都有可读文案。
+String starLabel(List<String>? labels, int index) {
+  if (labels != null && index >= 0 && index < labels.length) {
+    final label = labels[index].trim();
+    if (label.isNotEmpty) return label;
+  }
+  return '★ ${index + 1}';
 }
 
 /// 在 [size] 画布上生成 [count] 颗星的确定性位置。

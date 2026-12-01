@@ -26,16 +26,30 @@ import 'starlight_splash_logic.dart';
 /// `index % words.length` 取词，再弹出释义 / 词卡详情；本组件只负责
 /// 「第几颗被点了」这一事件与视觉反馈，不直接依赖词库。
 ///
+/// 可选 [starLabels] 为该星点对应的文案（如计划词形）：hover 时在星点旁
+/// 显示提示、点击气泡与无障碍标签也改用该文案；缺省 / 越界 / 空串回落
+/// 「★ n」。宿主按与 `onStarTap` 相同的序号约定传入即可。
+///
 /// 关闭（轻触任意处 / 跳过按钮 / 逐颗点亮结束）后把当天日期写入
 /// `AppSettings.splashDate` 并刷新 `appSettingsProvider`；关闭是幂等的，
 /// 连点或动画与手势同时触发都只会落盘一次，当天不再弹出。
 class StarlightSplashGate extends ConsumerStatefulWidget {
-  const StarlightSplashGate({super.key, required this.child, this.onStarTap});
+  const StarlightSplashGate({
+    super.key,
+    required this.child,
+    this.onStarTap,
+    this.starLabels,
+  });
 
   final Widget child;
 
   /// 星点被点击（0 基序号）。宿主可据此展示当日词。
   final ValueChanged<int>? onStarTap;
+
+  /// 每颗星的文案（按星点序号索引），通常是今日计划词形。
+  ///
+  /// 为空 / 越界 / 空串时该星点回落显示 `★ n`，见 [starLabel]。
+  final List<String>? starLabels;
 
   @override
   ConsumerState<StarlightSplashGate> createState() => _StarlightSplashGateState();
@@ -77,6 +91,7 @@ class _StarlightSplashGateState extends ConsumerState<StarlightSplashGate> {
                   !settings.splash,
               onDismiss: _dismiss,
               onStarTap: widget.onStarTap,
+              starLabels: widget.starLabels,
             ),
           ),
       ],
@@ -113,18 +128,24 @@ const double _starHitSize = 44;
 /// 单颗星星的视觉半径与光晕。
 const double _starMaxRadius = 3.2;
 
+/// 星点文案气泡的宽度范围：随词形长短自适应，超过上限单行省略。
+const double _minBadgeWidth = 64;
+const double _maxBadgeWidth = 200;
+
 class _SplashOverlay extends StatefulWidget {
   const _SplashOverlay({
     required this.seed,
     required this.reduceMotion,
     required this.onDismiss,
     this.onStarTap,
+    this.starLabels,
   });
 
   final int seed;
   final bool reduceMotion;
   final VoidCallback onDismiss;
   final ValueChanged<int>? onStarTap;
+  final List<String>? starLabels;
 
   @override
   State<_SplashOverlay> createState() => _SplashOverlayState();
@@ -256,7 +277,7 @@ class _SplashOverlayState extends State<_SplashOverlay>
                       }),
                       child: Semantics(
                         button: true,
-                        label: '★ ${i + 1}',
+                        label: starLabel(widget.starLabels, i),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _tapStar(i),
@@ -264,9 +285,14 @@ class _SplashOverlayState extends State<_SplashOverlay>
                       ),
                     ),
                   ),
-                // 序号气泡（不接词库数据，仅反馈「点了第几颗」）。
+                // 桌面 hover：星点旁显示词形；点击气泡已在同一位置展示时省略。
+                if (_hovered != null &&
+                    _hovered! < _stars.length &&
+                    _hovered != _active)
+                  _starBadge(context, scheme, _hovered!, hover: true),
+                // 点击气泡：有词形显示词形，否则回落「★ n」。
                 if (_active != null && _active! < _stars.length)
-                  _bubble(context, scheme, _active!),
+                  _starBadge(context, scheme, _active!, hover: false),
                 // 底部提示 + 跳过。
                 Positioned(
                   left: 24,
@@ -304,41 +330,89 @@ class _SplashOverlayState extends State<_SplashOverlay>
     );
   }
 
-  Widget _bubble(BuildContext context, ColorScheme scheme, int index) {
+  /// 星点文案气泡：`hover` 为桌面悬停提示（夜空上深色底 + 浅色字，无阴影），
+  /// 否则为点击反馈（主题卡片色 + 阴影），两者位置一致，hover 后点击不会跳动。
+  ///
+  /// 文案取自 [starLabel]（词形优先，缺失时 `★ n`）；宽度按文本自适应，
+  /// 超过 [_maxBadgeWidth] 单行省略，保证长词形也放得下且不溢出画布。
+  Widget _starBadge(
+    BuildContext context,
+    ColorScheme scheme,
+    int index, {
+    required bool hover,
+  }) {
     final theme = Theme.of(context);
     final star = _stars[index];
-    const w = 64.0;
-    const h = 36.0;
+    final text = starLabel(widget.starLabels, index);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: hover ? Colors.white : scheme.onSurface,
+    );
+    final maxWidth = math.min(
+      _maxBadgeWidth,
+      math.max(_minBadgeWidth, _size.width - 16),
+    );
+    final width = math.min(
+      maxWidth,
+      math.max(_minBadgeWidth, _measureLabelWidth(context, text, style) + 22),
+    );
+    const height = 36.0;
     final left = math.min(
-      math.max(star.dx - w / 2, 8.0),
-      math.max(8.0, _size.width - w - 8),
+      math.max(star.dx - width / 2, 8.0),
+      math.max(8.0, _size.width - width - 8),
     );
     final top = math.min(
-      math.max(star.dy - h - 14, 8.0),
-      math.max(8.0, _size.height - h - 8),
+      math.max(star.dy - height - 14, 8.0),
+      math.max(8.0, _size.height - height - 8),
     );
     return Positioned(
       left: left,
       top: top,
-      width: w,
-      height: h,
+      width: width,
+      height: height,
       child: IgnorePointer(
         child: Material(
-          color: scheme.surfaceContainerHighest,
-          elevation: 3,
-          borderRadius: BorderRadius.circular(10),
+          color: hover
+              ? const Color(0xE6141033)
+              : scheme.surfaceContainerHighest,
+          elevation: hover ? 0 : 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: hover
+                ? BorderSide(color: Colors.white.withValues(alpha: 0.35))
+                : BorderSide.none,
+          ),
           child: Center(
-            child: Text(
-              '★ ${index + 1}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurface,
-                fontWeight: FontWeight.w700,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                text,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: style,
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// 单行文本宽度（含无障碍字号缩放），用于把气泡宽度贴合词形长度。
+  double _measureLabelWidth(
+    BuildContext context,
+    String text,
+    TextStyle? style,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    )..layout();
+    return painter.width;
   }
 }
 
