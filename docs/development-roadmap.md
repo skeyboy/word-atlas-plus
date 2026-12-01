@@ -181,4 +181,18 @@ P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI �
 
 > P2 验收：全仓 analyze 无问题；11 个包/宿主共 133 条测试通过；macOS debug 与 Android release 构建成功。明细见 [verification.md](verification.md)。
 
-**下一批（P3/P2 余项）候选**：BK-20 备份集成 Books 状态、BK-21 可访问性/埋点、AT-04 虚拟滚动、AT-05 词卡 morph、GAL-04 星座面板与海报、GAL-05 mini 星图、TL-21/22/24/25/26、ME 词库切换消费、Android `audio_service` 后台播放。
+### P3 批次（同日，闭环遗留 + 增强）
+
+| 工作流 | 任务 | 状态 | 交付要点 |
+| --- | --- | --- | --- |
+| 公共地基 | 考试计划下沉 / 话题路线 / Web 闸门 | ✅ 已完成 | `computeExamPlan` 迁入 core，`todayPlan` 按 `planAuto` 取额度并按 CEFR 范围取词；`nextNew` 支持话题路线（`routeTopic` = 话题索引）；`ContentPolicy.isWebBuild` 让 Web 构建默认阻断书房正文；修正 `cefr` 索引口径（idx3=B2） |
+| Books | BK-19 后台播放 | ✅ 已完成 | `audio_service` 媒体会话与通知镜像 `ReadingEngine`（播放/暂停/上下句/进度），Android/iOS 生效、其它平台 no-op；移动端 main 初始化；iOS 后台音频 |
+| Books | BK-20 备份 / BK-21 可访问性 | ✅ 已完成 | 备份往返含 `books`/`drills`，旧备份缺字段回落；播放器/正文/句进度语义标签与 reduce-motion 跳转 |
+| Atlas | AT-04 滚动性能 + 检索 a11y | ✅ 已完成 | 过滤逻辑抽纯函数并在 controller 缓存；缩略图按 tile 尺寸解码；`cacheExtent`/repaint 边界；视图切换保持滚动位置；搜索/清空/结果数语义 |
+| Galaxy | GAL-04 星座与海报 | ✅ 已完成 | 80% 点亮判定与星座面板、HUD 已点亮入口、1080×1350 Canvas 海报、分享改 `XFile.fromData`（Web 不再依赖 `dart:io`） |
+| Today | TL-22 考试横幅 | ✅ 已完成 | 四态横幅（未设置/已过/当天/倒计时 + 冲刺与落后标签）、范围进度、设置 Sheet（日期/目标分/自动计划） |
+| 导览 | 首次启动 Onboarding | ✅ 已完成 | `TourOverlay` 六页、跳过/下一步/完成、Esc 与 Enter/→、reduce-motion、遮罩屏蔽底层交互；「再看一遍」经 `tourReplayProvider` 即时重播 |
+
+> P3 验收：全仓 analyze 无问题；12 个包/宿主共 195 条测试通过；双端构建见 verification.md。
+
+**下一批候选**：AT-05 词卡 morph、GAL-05 mini 星图与会话结尾点亮、TL-21 话题磁贴、TL-24 预取、ME 词库切换消费、Android 前台服务常驻时长优化、Poster 字体内嵌。

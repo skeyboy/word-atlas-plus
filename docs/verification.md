@@ -126,13 +126,65 @@ dart test test/atlas_flow_test.dart
 | --- | --- | --- |
 | macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `build/macos/Build/Products/Debug/word_atlas_desktop.app`（43s） |
 | Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `build/app/outputs/flutter-apk/app-release.apk`（60.6MB，1m32s） |
+| macOS（desktop，debug，P3 复验） | `flutter build macos --debug --no-pub` | ✓ 同一产物（44s，`pod install` 后链接通过） |
+| Android（mobile，release，P3 复验） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（61.3MB，1m17s；新增 `audio_service`） |
 
-新增插件（`share_plus`、`audio_session`、`path_provider`）在两端均链接成功；日志仅有既有 Metal 搜索路径与 Built-in Kotlin 迁移提示，无代码问题。
+新增插件（`share_plus`、`audio_session`、`path_provider`、`audio_service`）在两端均链接成功；`audio_service` 只在 Android/iOS 运行时启用（`defaultTargetPlatform` 判定），macOS 构建不受影响。日志仅有既有 Metal 搜索路径与 Built-in Kotlin 迁移提示，无代码问题。
 
-### 5. 遗留与下一步
+### 5. P3 批次（同日，闭环遗留 + 增强）
 
-- Android 后台长播仍无 `audio_service`/media session，切后台可能被系统回收（本轮只做音频焦点与中断）。
-- ME-05 的 `route`/`routeTopic` 已持久化，但 `feature_learn` 尚未消费「按话题取新词」，当前仅为设置项。
-- 功能导览重置只写回 `onboarded=false`，宿主未实现引导页。
-- Web 端不支持本轮星图 PNG 导出（`dart:io`），且 `CONTENT_LICENSE` 无 Web 兜底。
+#### 5.1 地基（lead 直接落地）
+
+| 项 | 文件 | 说明 |
+| --- | --- | --- |
+| 考试计划下沉 | `packages/core/lib/src/study/exam_plan.dart` | `ExamPlan`/`ExamPlanStatus`/`computeExamPlan`/`examTargetLevel` 从 `feature_me` 迁入 core；`feature_me/src/exam_plan.dart` 保留 re-export，Me 侧无需改动 |
+| 计划驱动取词 | `packages/core/lib/src/study/session.dart` | `todayPlan` 在 `planAuto` 生效时用反推额度与「起点~目标分 CEFR」范围取新词，范围内不足才回落；`effectiveDailyNew` 暴露给 UI |
+| 话题路线 | 同上 | `nextNew` 先取所选话题（`routeTopic` 为 `AtlasInfo.topics` 下标）的词，取完再回落全局；非法下标按不限话题 |
+| CEFR 口径 | `exam_plan.dart` 注释 + `feature_today/exam_banner_logic.dart` | 数据集 `cefr = [A1,A2,B1,B2,C1,C2]`，**idx3 = B2**；调研文档括注的 B1 有误，展示标签与 core 取词范围统一按索引 |
+| Web 授权闸门 | `packages/core/lib/src/licensing.dart` | 新增 `isWebBuild`（`dart.library.js_interop` / `dart.library.html`），`remoteCopyrightedEnabled = (!isProductBuild && !isWebBuild) || granted` |
+
+#### 5.2 各模块
+
+| 模块 | 任务 | 交付要点 |
+| --- | --- | --- |
+| Books | BK-19 后台播放 | `BooksBackgroundAudio`（`audio_service`）只做控制表面：`init`（Android/iOS，失败降级 no-op）、`bind/unbind`、`publish`（mediaItem + playbackState + position）、`idle`；`ReadingEngine` 在播放前 bind、5 处状态变化 publish、dispose 清通知。通知栏/锁屏可播放、暂停、上下句、拖动进度 |
+| Books | BK-20 / BK-21 | 备份测试 3 场景（书籍+drills 往返、旧备份缺字段、缺 settings）；播放器/正文/句进度语义标签，reduce-motion 下自动滚动改为 `jumpTo` |
+| Atlas | AT-04 + a11y | 过滤抽纯函数（`atlas_filter.dart`）在 controller 缓存；缩略图按 tile 尺寸解码；`cacheExtent` 与 repaint 边界；视图切换保持滚动；搜索/清空/结果数语义（结果数 liveRegion） |
+| Galaxy | GAL-04 | `constellation.dart`（80% 点亮、按点亮率排序）、星座面板（展开/收起、单座分享）、HUD 第 6 按钮；`constellation_poster.dart` 用 `PictureRecorder` 自绘 1080×1350；分享统一 `XFile.fromData`，移除 `dart:io`/`path_provider` |
+| Today | TL-22 | 四态横幅（未设置/已过/当天/倒计时），冲刺周与落后标签、范围进度、`examAutoHint`/`examFixedHint` 分流；设置 Sheet 保存后失效设置与进度 provider |
+| ui_kit / apps | 功能导览 | `TourOverlay` 六页（欢迎 + 五个 tab）、跳过/下一步/完成、Esc 跳过、Enter/→ 翻页、遮罩屏蔽底层交互与读屏；Me「再看一遍」改为 `tourReplayProvider.replay()` 即时重播 |
+
+#### 5.3 测试矩阵（`DART_HOOKS_DISABLED=1 flutter test --no-pub`）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 40 | +9（会话计划 7：话题优先/话题不足回落/非法下标/planAuto 额度/范围外不取/过期回落；另含既有 31 + 注释口径） |
+| packages/network | 8 | — |
+| packages/storage | 13 | +3 备份（books/drills 往返、旧备份缺字段、缺 settings） |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 46 | +23 考试横幅（四态、冲刺/落后、进度比例、范围标签、日期格式） |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 2 | — |
+| packages/feature_galaxy | 40 | +14 星座与海报布局（80% 边界、排序、星点映射、进度环几何） |
+| packages/feature_atlas | 8 | +8 过滤（组合筛选、空结果、空白裁剪、状态匹配） |
+| packages/ui_kit | 5 | +5 导览页序与步骤文案 |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **195** | P2 的 133 → 195 |
+
+> `feature_learn` 无 test 目录（该包逻辑由 core 会话测试与 today 意图测试覆盖）。
+
+#### 5.4 本批次关键约束
+
+1. **计划口径单一来源**：`computeExamPlan` 只在 core 实现一次，Me 页、Today 横幅、`todayPlan` 取词全部复用它，避免三处漂移。
+2. **CEFR 索引即数据下标**：展示标签直接取 `AtlasInfo.cefr[index]`，不做「档次换算」；`examRangeLabel` 与 `computeExamPlan` 的 scope 同源。
+3. **后台音频可降级**：`BooksBackgroundAudio.init()` 失败、平台不支持或测试环境时 `available=false`，绑定/发布/清理全部 no-op，前台朗读不受影响。
+4. **分享不落盘**：星图与海报都用 `XFile.fromData` 内存字节，Web 端不再因 `dart:io` 编译失败；`share_plus` 不支持文件分享时只弹失败提示。
+5. **导览首帧不闪**：宿主 `main()` 已 `await initialize()`，`TourOverlay` 在 `initState` 同步读 `onboarded`，首帧即决定是否显示；读完写回并由 `appSettingsProvider` 失效驱动重建。
+6. **滚动性能**：过滤在 controller 内缓存 + `select` 拆分重建边界 + 按需解码，滚动期不再触发 O(n) 过滤或整页重建。
+
+#### 5.5 构建与遗留
+
+- 构建结果见 §4（本批次新增 `audio_service` 插件，需在双端确认链接）。
+- 遗留：Android 前台服务常驻时长未做长时间压测；海报用系统字体（缺中文字形的宿主可能豆腐块）；`MeActions.setOnboarded` 已无调用方但保留；老用户升级首启会看到一次导览。
 
