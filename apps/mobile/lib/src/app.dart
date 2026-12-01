@@ -24,18 +24,22 @@ class WordAtlasApp extends ConsumerWidget {
         // 学习页是 /learn 独立全屏路由，内部可自行用 AnnotatedRegion 覆盖沉浸样式。
         builder: (context, child) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-              statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-              systemStatusBarContrastEnforced: false,
-              systemNavigationBarColor: isDark ? AppColors.nightCard : Colors.white,
-              systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarContrastEnforced: false,
+          // 导览全屏遮罩覆盖在路由之上；状态栏样式仍由内层 AnnotatedRegion 决定，
+          // 导览显示时由 TourOverlay 自己接管为反白图标。
+          return TourOverlay(
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+                statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+                systemStatusBarContrastEnforced: false,
+                systemNavigationBarColor: isDark ? AppColors.nightCard : Colors.white,
+                systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+                systemNavigationBarDividerColor: Colors.transparent,
+                systemNavigationBarContrastEnforced: false,
+              ),
+              child: child ?? const SizedBox.shrink(),
             ),
-            child: child ?? const SizedBox.shrink(),
           );
         },
         routerConfig: AppRouter().config(),

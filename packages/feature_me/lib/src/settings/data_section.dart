@@ -69,7 +69,7 @@ class DataSection extends ConsumerWidget {
             icon: Icons.tour,
             title: t.me.tour,
             trailing: TextButton(
-              onPressed: () => _retour(context, ref, t),
+              onPressed: () => _retour(ref),
               child: Text(t.me.tourAgain),
             ),
           ),
@@ -155,10 +155,9 @@ class DataSection extends ConsumerWidget {
     }
   }
 
-  /// ME-05 功能导览：仅重置 onboarded 标记并提示下次启动生效；
-  /// 宿主尚未实现引导页，这里不假装跳转。
-  void _retour(BuildContext context, WidgetRef ref, Translations t) {
-    ref.read(meActionsProvider.notifier).setOnboarded(false);
-    _showTip(context, '${t.me.tourAgain}：下次启动生效');
+  /// ME-05 功能导览：立即重播（宿主在 MaterialApp 上挂了 [TourOverlay]）。
+  /// 这里不写 onboarded=false，避免下次启动再弹一次。
+  void _retour(WidgetRef ref) {
+    ref.read(tourReplayProvider.notifier).replay();
   }
 }

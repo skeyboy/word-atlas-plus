@@ -19,6 +19,8 @@ class WordAtlasApp extends ConsumerWidget {
         theme: AppTheme.lightOf(settings.theme),
         darkTheme: AppTheme.darkOf(settings.theme),
         themeMode: mode,
+        builder: (context, child) =>
+            TourOverlay(child: child ?? const SizedBox.shrink()),
         routerConfig: AppRouter().config(),
       ),
     );

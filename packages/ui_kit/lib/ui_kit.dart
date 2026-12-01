@@ -5,3 +5,6 @@ export 'src/widgets/audio_bar.dart';
 export 'src/widgets/heatmap.dart';
 export 'src/state/app_providers.dart';
 export 'src/di/locator.dart';
+export 'src/onboarding/tour_pages.dart';
+export 'src/onboarding/tour_replay.dart';
+export 'src/onboarding/tour_overlay.dart';
