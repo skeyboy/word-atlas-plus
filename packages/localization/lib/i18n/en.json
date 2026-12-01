@@ -224,7 +224,14 @@
     "playerLabel": "Read-aloud controls",
     "readerLabel": "Chapter text",
     "sentenceProgress": "Sentence {i} of {n}",
-    "listenLabel": "Listening mode"
+    "listenLabel": "Listening mode",
+    "offlinePartial": "Partial ({cached}/{total} chapters)",
+    "offlineNotDownloaded": "Not downloaded",
+    "offlineRepair": "Repair offline pack ({label})",
+    "offlineDownload": "Download offline pack",
+    "offlineDone": "Offline pack ready — read without network.",
+    "offlineDownloading": "Offline pack: downloading {done}/{total}",
+    "offlinePackSummary": "Offline pack: {status}"
   },
   "practice": {
     "title": "Typing Practice",
@@ -233,7 +240,9 @@
     "dictation": "Dictation",
     "wpm": "WPM",
     "accuracy": "Accuracy",
-    "start": "Start typing"
+    "start": "Start typing",
+    "noProgress": "Not counted toward progress",
+    "exemptNote": "Recorded, but this practice does not count toward review progress."
   },
   "me": {
     "title": "My Galaxy",

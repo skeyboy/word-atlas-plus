@@ -224,7 +224,14 @@
     "playerLabel": "朗读控制",
     "readerLabel": "正文",
     "sentenceProgress": "第 {i} 句，共 {n} 句",
-    "listenLabel": "聆听模式"
+    "listenLabel": "聆听模式",
+    "offlinePartial": "部分缓存（{cached}/{total} 章）",
+    "offlineNotDownloaded": "未下载",
+    "offlineRepair": "修复/续传离线包（{label}）",
+    "offlineDownload": "下载离线包",
+    "offlineDone": "离线包已就绪，无网络也可阅读本书。",
+    "offlineDownloading": "整书离线包：下载中 {done}/{total} 章",
+    "offlinePackSummary": "整书离线包：{status}"
   },
   "practice": {
     "title": "打字练习",
@@ -233,7 +240,9 @@
     "dictation": "听写",
     "wpm": "WPM",
     "accuracy": "正确率",
-    "start": "开始打字"
+    "start": "开始打字",
+    "noProgress": "不计入进度",
+    "exemptNote": "本次重练已记录，不计入单词复习进度。"
   },
   "me": {
     "title": "我的星空",
