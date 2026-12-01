@@ -14,6 +14,7 @@ build/
 *.iml
 .dart_tool/package_config.json
 coverage/
+reference/
 
 # FVM Version Cache
 .fvm/
