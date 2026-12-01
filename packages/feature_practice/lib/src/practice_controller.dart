@@ -2,6 +2,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'practice_selection.dart';
+
 part 'practice_controller.g.dart';
 
 /// 练习模式：单词 / 例句 / 听写。
@@ -9,6 +11,19 @@ enum PracticeMode { word, sentence, dictation }
 
 /// 每轮题目数量。
 const int kPracticeQuestions = 5;
+
+/// 线上对齐：practice 成绩保留最近 500 条（practice-reading.md §1.8）。
+const int kTypingHistoryLimit = 500;
+
+/// 把新一轮成绩插到最前并裁到最近 500 条。
+///
+/// `Progress.typing` 是列表，容量变化不需要 schema 迁移；
+/// 调用方只改 `typing`，不写 `cards`/FSRS，保证不计入复习进度。
+List<TypingRound> appendTypingRound(
+  List<TypingRound> history,
+  TypingRound round,
+) =>
+    [round, ...history].take(kTypingHistoryLimit).toList();
 
 /// 一道练习题：target 为需要打出的英文文本。
 class PracticeItem {
@@ -132,19 +147,47 @@ class PracticeState {
       );
 }
 
+/// 把模式与选词范围编码进 provider 参数，避免改动生成的 family 签名。
+String practiceKey(PracticeMode mode, PracticeScope scope) =>
+    '${mode.name}:${scope.name}';
+
+({PracticeMode mode, PracticeScope scope}) parsePracticeKey(String key) {
+  final parts = key.split(':');
+  final mode = PracticeMode.values.firstWhere(
+    (m) => m.name == parts.first,
+    orElse: () => PracticeMode.word,
+  );
+  final scope = parts.length > 1
+      ? PracticeScope.values.firstWhere(
+          (s) => s.name == parts[1],
+          orElse: () => PracticeScope.recent,
+        )
+      : PracticeScope.recent;
+  return (mode: mode, scope: scope);
+}
+
 @riverpod
 class PracticeController extends _$PracticeController {
   @override
-  Future<PracticeState> build(String modeName) async {
-    final mode = PracticeMode.values.firstWhere(
-      (m) => m.name == modeName,
-      orElse: () => PracticeMode.word,
-    );
+  Future<PracticeState> build(String key) async {
+    final args = parsePracticeKey(key);
+    final mode = args.mode;
     final source = ref.read(atlasSourceProvider);
+    final store = ref.read(progressStoreProvider);
     final refs = await source.loadWordRefs();
-    final pool = [...refs]..removeWhere((r) => r.word.isEmpty);
-    shuffle(pool, DateTime.now().millisecondsSinceEpoch);
-    final picks = pool.take(kPracticeQuestions).toList();
+    final pool = practicePoolIds(
+      refs: refs,
+      progress: store.progress,
+      startLevel: store.settings.startLevel,
+      scope: args.scope,
+    );
+    final ids = pickPracticeIds(
+      pool,
+      DateTime.now().millisecondsSinceEpoch,
+      kPracticeQuestions,
+    );
+    final byId = {for (final r in refs) r.id: r};
+    final picks = [for (final id in ids) byId[id]].whereType<WordRef>().toList();
 
     final items = <PracticeItem>[];
     if (mode == PracticeMode.sentence) {
@@ -152,7 +195,8 @@ class PracticeController extends _$PracticeController {
       final chunkSize = info.chunk <= 0 ? 100 : info.chunk;
       final cache = <int, List<WordEntry>>{};
       for (final r in picks) {
-        final list = cache[r.order ~/ chunkSize] ??= await source.loadChunk(r.order ~/ chunkSize);
+        final list = cache[r.order ~/ chunkSize] ??=
+            await source.loadChunk(r.order ~/ chunkSize);
         WordEntry? entry;
         for (final e in list) {
           if (e.id == r.id) {
@@ -207,7 +251,10 @@ class PracticeController extends _$PracticeController {
     final s = state.value;
     if (s == null || s.finished || s.current == null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final frozen = [...s.frozenCorrect, PracticeState.correctCharsOf(s.inputs[s.index], s.current!.target)];
+    final frozen = [
+      ...s.frozenCorrect,
+      PracticeState.correctCharsOf(s.inputs[s.index], s.current!.target),
+    ];
     final elapsedMs = s.elapsedMs + (now - s.currentStartMs);
     final nextIndex = s.index + 1;
     final done = nextIndex >= s.items.length;
@@ -232,7 +279,9 @@ class PracticeController extends _$PracticeController {
     await _persist(finalState);
   }
 
-  /// 结算整体 WPM 与正确率，写入 progress.typing（保留最近 50 条）。
+  /// 结算整体 WPM 与正确率，写入 progress.typing（保留最近 500 条）。
+  ///
+  /// 只写 `typing`，不写 `cards`/FSRS：练习成绩不计入单词复习进度。
   Future<void> _persist(PracticeState s) async {
     final minutes = s.elapsedMs / 60000.0;
     final round = TypingRound(
@@ -245,8 +294,9 @@ class PracticeController extends _$PracticeController {
     try {
       final store = ref.read(progressStoreProvider);
       await store.saveProgress(
-        store.progress
-            .copyWith(typing: [round, ...store.progress.typing].take(50).toList()),
+        store.progress.copyWith(
+          typing: appendTypingRound(store.progress.typing, round),
+        ),
       );
     } catch (_) {
       // 持久化失败不影响练习流程。

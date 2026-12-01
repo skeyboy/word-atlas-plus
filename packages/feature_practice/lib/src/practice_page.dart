@@ -8,6 +8,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'practice_controller.dart';
+import 'practice_selection.dart';
 
 @RoutePage()
 class PracticePage extends ConsumerStatefulWidget {
@@ -19,16 +20,22 @@ class PracticePage extends ConsumerStatefulWidget {
 
 class _PracticePageState extends ConsumerState<PracticePage> {
   PracticeMode _mode = PracticeMode.word;
+  late PracticeScope _scope;
   final _textController = TextEditingController();
   final _focusNode = FocusNode();
   Timer? _ticker;
 
+  /// 模式与选词范围一起作为 provider 参数，切换任一都会重建练习。
+  String get _providerKey => practiceKey(_mode, _scope);
+
   @override
   void initState() {
     super.initState();
+    // 线上默认：有学习记录时 recent，否则 path。
+    _scope = defaultPracticeScope(ref.read(progressStoreProvider).progress);
     // 每秒刷新一次实时用时 / WPM。
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      final s = ref.read(practiceControllerProvider(_mode.name)).value;
+      final s = ref.read(practiceControllerProvider(_providerKey)).value;
       if (mounted && s != null && !s.finished) setState(() {});
     });
   }
@@ -46,8 +53,23 @@ class _PracticePageState extends ConsumerState<PracticePage> {
       _mode = mode;
       _textController.clear();
     });
-    ref.invalidate(practiceControllerProvider(mode.name));
+    ref.invalidate(practiceControllerProvider(_providerKey));
   }
+
+  void _switchScope(PracticeScope scope) {
+    setState(() {
+      _scope = scope;
+      _textController.clear();
+    });
+    ref.invalidate(practiceControllerProvider(_providerKey));
+  }
+
+  String _scopeLabel(PracticeScope scope) => switch (scope) {
+        PracticeScope.recent => t.practice.scopeRecent,
+        PracticeScope.mistakes => t.practice.scopeMistakes,
+        PracticeScope.saved => t.practice.scopeSaved,
+        PracticeScope.path => t.practice.scopePath,
+      };
 
   void _submit(PracticeController notifier) {
     notifier.submit();
@@ -57,8 +79,9 @@ class _PracticePageState extends ConsumerState<PracticePage> {
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
-    final provider = practiceControllerProvider(_mode.name);
+    final provider = practiceControllerProvider(_providerKey);
     final async = ref.watch(provider);
+    final notCountedNote = t.practice.notCounted;
 
     // 换题后同步输入框并保持焦点。
     ref.listen(provider.select((a) => a.value?.index), (prev, next) {
@@ -88,10 +111,36 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                   selected: {_mode},
                   onSelectionChanged: (v) => _switch(v.first),
                 ),
+                const SizedBox(height: 12),
+                Text(
+                  notCountedNote,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final scope in PracticeScope.values)
+                      ChoiceChip(
+                        label: Text(_scopeLabel(scope)),
+                        selected: _scope == scope,
+                        onSelected: (_) => _switchScope(scope),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 _progressRow(s),
                 const SizedBox(height: 16),
-                if (s.finished)
+                if (!s.hasItems)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Text(
+                      t.practice.empty,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  )
+                else if (s.finished)
                   _summary(context, t, s)
                 else ...[
                   _questionCard(context, s),
@@ -251,7 +300,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: () => ref.invalidate(practiceControllerProvider(_mode.name)),
+              onPressed: () => ref.invalidate(practiceControllerProvider(_providerKey)),
               icon: const Icon(Icons.refresh),
               label: const Text('再来一轮'),
             ),
