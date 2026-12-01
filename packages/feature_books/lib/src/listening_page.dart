@@ -29,8 +29,12 @@ class ListeningPage extends ConsumerStatefulWidget {
 
 class _ListeningPageState extends ConsumerState<ListeningPage> {
   late final ReadingEngine _engine = ReadingEngine(
-    audioUrlOf: (pid, {zh = false}) =>
-        appLocator<BooksSource>().audioUrl(widget.bookId, widget.chapter, pid, zh: zh),
+    audioUrlOf: (pid, {zh = false}) => appLocator<BooksSource>().audioUrl(
+      widget.bookId,
+      widget.chapter,
+      pid,
+      zh: zh,
+    ),
   );
 
   bool _opened = false;
@@ -106,26 +110,30 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
         .firstOrNull;
 
     return Scaffold(
-      body: Focus(
-        autofocus: true,
-        onKeyEvent: _onKeyEvent,
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[AppColors.night, Color(0xFF141C36)],
+      body: Semantics(
+        label: t.books.listenLabel,
+        container: true,
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: _onKeyEvent,
+          child: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[AppColors.night, Color(0xFF141C36)],
+              ),
             ),
-          ),
-          child: SafeArea(
-            child: ListenableBuilder(
-              listenable: _engine,
-              builder: (context, _) => Column(
-                children: [
-                  _topBar(book?.titleZh),
-                  Expanded(child: _body(reduceMotion)),
-                  _controls(),
-                ],
+            child: SafeArea(
+              child: ListenableBuilder(
+                listenable: _engine,
+                builder: (context, _) => Column(
+                  children: [
+                    _topBar(book?.titleZh),
+                    Expanded(child: _body(reduceMotion)),
+                    _controls(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -162,7 +170,10 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
                 ),
               Text(
                 t.books.chapterN.replaceAll('{n}', '${widget.chapter}'),
-                style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.6)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.6),
+                ),
               ),
             ],
           ),
@@ -188,7 +199,9 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
     }
     final sentence = _engine.current!;
     final para = _engine.paragraphOf(sentence.pid);
-    final paraQueue = _engine.queue.where((s) => s.pid == sentence.pid).toList();
+    final paraQueue = _engine.queue
+        .where((s) => s.pid == sentence.pid)
+        .toList();
     final translation = sentence.isZh ? null : para?.zh;
 
     return Center(
@@ -277,11 +290,10 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
             color: active
                 ? AppColors.gold
                 : spoken
-                    ? Colors.white.withValues(alpha: 0.92)
-                    : Colors.white.withValues(alpha: 0.45),
+                ? Colors.white.withValues(alpha: 0.92)
+                : Colors.white.withValues(alpha: 0.45),
             background: active && !reduceMotion
-                ? (Paint()
-                  ..color = AppColors.gold.withValues(alpha: 0.22))
+                ? (Paint()..color = AppColors.gold.withValues(alpha: 0.22))
                 : null,
           ),
         ),
@@ -292,7 +304,11 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
 
     return RichText(
       text: TextSpan(
-        style: const TextStyle(fontSize: 26, height: 1.6, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: 26,
+          height: 1.6,
+          fontWeight: FontWeight.w600,
+        ),
         children: spans,
       ),
     );
@@ -333,35 +349,56 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
               ),
             ),
           const SizedBox(height: 8),
-          Text(
-            length == 0 ? '' : '${_engine.index + 1} / $length · ${_engine.speed}×',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.55),
+          Semantics(
+            label: length == 0
+                ? ''
+                : '${t.books.sentenceProgress.replaceAll('{i}', '${_engine.index + 1}').replaceAll('{n}', '$length')} · ${_engine.speed}×',
+            liveRegion: true,
+            excludeSemantics: true,
+            child: Text(
+              length == 0
+                  ? ''
+                  : '${_engine.index + 1} / $length · ${_engine.speed}×',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.55),
+              ),
             ),
           ),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 8,
             children: [
-              IconButton(
-                tooltip: t.books.prev,
-                icon: const Icon(Icons.skip_previous, color: Colors.white),
-                onPressed: _engine.previous,
-              ),
-              IconButton(
-                tooltip: playing ? t.books.pause : t.books.play,
-                icon: Icon(
-                  playing ? Icons.pause_circle : Icons.play_circle,
-                  color: AppColors.gold,
-                  size: 44,
+              Semantics(
+                button: true,
+                label: t.books.prev,
+                child: IconButton(
+                  tooltip: t.books.prev,
+                  icon: const Icon(Icons.skip_previous, color: Colors.white),
+                  onPressed: _engine.previous,
                 ),
-                onPressed: _engine.toggle,
               ),
-              IconButton(
-                tooltip: t.books.next,
-                icon: const Icon(Icons.skip_next, color: Colors.white),
-                onPressed: _engine.next,
+              Semantics(
+                button: true,
+                label: playing ? t.books.pause : t.books.play,
+                child: IconButton(
+                  tooltip: playing ? t.books.pause : t.books.play,
+                  icon: Icon(
+                    playing ? Icons.pause_circle : Icons.play_circle,
+                    color: AppColors.gold,
+                    size: 44,
+                  ),
+                  onPressed: _engine.toggle,
+                ),
+              ),
+              Semantics(
+                button: true,
+                label: t.books.next,
+                child: IconButton(
+                  tooltip: t.books.next,
+                  icon: const Icon(Icons.skip_next, color: Colors.white),
+                  onPressed: _engine.next,
+                ),
               ),
               TextButton(
                 onPressed: _engine.cycleSpeed,

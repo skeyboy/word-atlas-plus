@@ -29,7 +29,9 @@ class BookChaptersPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(booksControllerProvider);
-    final current = book ?? async.value?.index.books.where((b) => b.id == bookId).firstOrNull;
+    final current =
+        book ??
+        async.value?.index.books.where((b) => b.id == bookId).firstOrNull;
     final chapters = current?.chapters ?? const <ChapterMeta>[];
     final progress = async.value?.progress;
     final pos = progress?.pos[bookId];
@@ -48,9 +50,9 @@ class BookChaptersPage extends ConsumerWidget {
               Text(
                 current.title,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontStyle: FontStyle.italic,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -128,7 +130,10 @@ class BookChaptersPage extends ConsumerWidget {
                 ),
                 child: Text(
                   t.books.read,
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF7A5B18)),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF7A5B18),
+                  ),
                 ),
               )
             : const Icon(Icons.chevron_right),
@@ -147,11 +152,8 @@ class BookChaptersPage extends ConsumerWidget {
   ) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChapterPage(
-          bookId: bookId,
-          chapter: chapter,
-          titleZh: titleZh,
-        ),
+        builder: (_) =>
+            ChapterPage(bookId: bookId, chapter: chapter, titleZh: titleZh),
       ),
     );
   }
@@ -178,8 +180,12 @@ class ChapterPage extends ConsumerStatefulWidget {
 class _ChapterPageState extends ConsumerState<ChapterPage>
     with WidgetsBindingObserver {
   late final ReadingEngine _engine = ReadingEngine(
-    audioUrlOf: (pid, {zh = false}) =>
-        appLocator<BooksSource>().audioUrl(widget.bookId, widget.chapter, pid, zh: zh),
+    audioUrlOf: (pid, {zh = false}) => appLocator<BooksSource>().audioUrl(
+      widget.bookId,
+      widget.chapter,
+      pid,
+      zh: zh,
+    ),
   );
 
   final ScrollController _scroll = ScrollController();
@@ -202,7 +208,8 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
 
   double get _speed => ReadingEngine.speeds[_rate.clamp(0, 2)];
 
-  int get _rate => ref.read(booksControllerProvider).value?.progress.prefs.rate ?? 1;
+  int get _rate =>
+      ref.read(booksControllerProvider).value?.progress.prefs.rate ?? 1;
 
   @override
   void initState() {
@@ -254,7 +261,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       _vocab = buildChapterVocab(value.paras);
       _paraKeys
         ..clear()
-        ..addAll(List<GlobalKey>.generate(value.paras.length, (_) => GlobalKey()));
+        ..addAll(
+          List<GlobalKey>.generate(value.paras.length, (_) => GlobalKey()),
+        );
       _pidIndex
         ..clear()
         ..addEntries(
@@ -280,7 +289,8 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     ref.listen(
       booksControllerProvider.select((s) => s.value?.progress.prefs.rate),
       (_, next) {
-        if (next != null) _engine.setSpeed(ReadingEngine.speeds[next.clamp(0, 2)]);
+        if (next != null)
+          _engine.setSpeed(ReadingEngine.speeds[next.clamp(0, 2)]);
       },
     );
     ref.listen(
@@ -326,11 +336,15 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('$e', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                    Text(
+                      '$e',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton(
-                      onPressed: () =>
-                          ref.invalidate(bookChapterProvider(widget.bookId, widget.chapter)),
+                      onPressed: () => ref.invalidate(
+                        bookChapterProvider(widget.bookId, widget.chapter),
+                      ),
                       child: const Text('重试'),
                     ),
                   ],
@@ -340,61 +354,70 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                 children: [
                   NotificationListener<ScrollNotification>(
                     onNotification: (n) {
-                      if (n is ScrollUpdateNotification && n.dragDetails != null) {
+                      if (n is ScrollUpdateNotification &&
+                          n.dragDetails != null) {
                         _lastUserScroll = DateTime.now();
                       }
                       return false;
                     },
-                    child: ContentWidth(
-                      maxWidth: 760,
-                      child: ListView(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
-                        children: [
-                          Focus(
-                            autofocus: true,
-                            onKeyEvent: _onKeyEvent,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Center(
-                                  child: Text(
-                                    value.labelZh,
-                                    style: TextStyle(
-                                      fontSize: fontSize + 6,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                if (value.titleZh != null)
+                    child: Semantics(
+                      label: t.books.readerLabel,
+                      container: true,
+                      child: ContentWidth(
+                        maxWidth: 760,
+                        child: ListView(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+                          children: [
+                            Focus(
+                              autofocus: true,
+                              onKeyEvent: _onKeyEvent,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                   Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Text(
-                                        value.titleZh!,
-                                        style: TextStyle(fontSize: fontSize + 2),
+                                    child: Text(
+                                      value.labelZh,
+                                      style: TextStyle(
+                                        fontSize: fontSize + 6,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                   ),
-                                const SizedBox(height: 20),
-                                for (var i = 0; i < value.paras.length; i++)
-                                  KeyedSubtree(
-                                    key: i < _paraKeys.length ? _paraKeys[i] : null,
-                                    child: _paragraph(
-                                      value.paras[i],
-                                      prefs.mode,
-                                      prefs.highlight,
-                                      fontSize,
-                                      lineHeight,
+                                  if (value.titleZh != null)
+                                    Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          value.titleZh!,
+                                          style: TextStyle(
+                                            fontSize: fontSize + 2,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                const SizedBox(height: 28),
-                                ..._vocabSection(value),
-                                ..._endNav(booksAsync),
-                              ],
+                                  const SizedBox(height: 20),
+                                  for (var i = 0; i < value.paras.length; i++)
+                                    KeyedSubtree(
+                                      key: i < _paraKeys.length
+                                          ? _paraKeys[i]
+                                          : null,
+                                      child: _paragraph(
+                                        value.paras[i],
+                                        prefs.mode,
+                                        prefs.highlight,
+                                        fontSize,
+                                        lineHeight,
+                                      ),
+                                    ),
+                                  const SizedBox(height: 28),
+                                  ..._vocabSection(value),
+                                  ..._endNav(booksAsync),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -419,7 +442,11 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.cloud_done_outlined, size: 14, color: scheme.onSecondaryContainer),
+          Icon(
+            Icons.cloud_done_outlined,
+            size: 14,
+            color: scheme.onSecondaryContainer,
+          ),
           const SizedBox(width: 6),
           Text(
             t.books.offlineReady,
@@ -441,10 +468,13 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     final key = '${sentence.pid}:${sentence.index}';
     if (key == _lastSpeakKey) return;
     _lastSpeakKey = key;
-    if (DateTime.now().difference(_lastUserScroll) < const Duration(seconds: 4)) {
+    if (DateTime.now().difference(_lastUserScroll) <
+        const Duration(seconds: 4)) {
       return;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureSentenceVisible());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _ensureSentenceVisible(),
+    );
   }
 
   /// 系统中断只提示一次；用户恢复播放后复位。
@@ -504,10 +534,12 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     if (i == null || i >= _paraKeys.length) return;
     final ctx = _paraKeys[i].currentContext;
     if (ctx == null) return;
+    // 减弱动态效果时不做滚动动画，直接跳到当前句。
+    final animate = !MediaQuery.disableAnimationsOf(context);
     Scrollable.ensureVisible(
       ctx,
       alignment: 0.1,
-      duration: const Duration(milliseconds: 300),
+      duration: animate ? const Duration(milliseconds: 300) : Duration.zero,
       curve: Curves.easeOut,
     );
   }
@@ -543,18 +575,17 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     final m = _scroll.position.maxScrollExtent;
     final pct = m <= 0 ? 0.0 : (_scroll.offset / m).clamp(0.0, 1.0);
     if (pct <= 0) return;
-    ref.read(booksControllerProvider.notifier).savePosition(
-          widget.bookId,
-          widget.chapter,
-          _currentParaIndex(),
-          pct,
-        );
+    ref
+        .read(booksControllerProvider.notifier)
+        .savePosition(widget.bookId, widget.chapter, _currentParaIndex(), pct);
   }
 
   void _markRead() {
     if (_markedRead) return;
     _markedRead = true;
-    ref.read(booksControllerProvider.notifier).markRead(widget.bookId, widget.chapter);
+    ref
+        .read(booksControllerProvider.notifier)
+        .markRead(widget.bookId, widget.chapter);
   }
 
   void _restore(BookPos? pos) {
@@ -603,8 +634,10 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     double lineHeight,
   ) {
     final sentence = _engine.current;
-    final speakingEn = sentence != null && sentence.pid == para.id && !sentence.isZh;
-    final speakingZh = sentence != null && sentence.pid == para.id && sentence.isZh;
+    final speakingEn =
+        sentence != null && sentence.pid == para.id && !sentence.isZh;
+    final speakingZh =
+        sentence != null && sentence.pid == para.id && sentence.isZh;
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -640,9 +673,8 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       if (a > cursor) {
         spans.add(TextSpan(text: para.en.substring(cursor, a), style: base));
       }
-      final isSpeaking = speaking &&
-          current != null &&
-          current.index == para.sents.indexOf(s);
+      final isSpeaking =
+          speaking && current != null && current.index == para.sents.indexOf(s);
       spans.addAll(
         _tokensInRange(para.en, para.words, a, b, highlight, base, isSpeaking),
       );
@@ -710,7 +742,12 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     return out;
   }
 
-  Widget _zh(Paragraph para, double fontSize, double lineHeight, bool speaking) {
+  Widget _zh(
+    Paragraph para,
+    double fontSize,
+    double lineHeight,
+    bool speaking,
+  ) {
     final base = TextStyle(
       fontSize: fontSize,
       height: lineHeight,
@@ -730,9 +767,10 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     for (final s in para.zhSents!) {
       final a = s.a.clamp(cursor, para.zh.length);
       final b = s.b.clamp(a, para.zh.length);
-      if (a > cursor) spans.add(TextSpan(text: para.zh.substring(cursor, a), style: base));
-      final isSpeaking = current != null &&
-          current.index == para.zhSents!.indexOf(s);
+      if (a > cursor)
+        spans.add(TextSpan(text: para.zh.substring(cursor, a), style: base));
+      final isSpeaking =
+          current != null && current.index == para.zhSents!.indexOf(s);
       spans.add(
         TextSpan(
           text: para.zh.substring(a, b),
@@ -744,7 +782,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     if (cursor < para.zh.length) {
       spans.add(TextSpan(text: para.zh.substring(cursor), style: base));
     }
-    return RichText(text: TextSpan(style: base, children: spans));
+    return RichText(
+      text: TextSpan(style: base, children: spans),
+    );
   }
 
   // —— 底部播放器 ——
@@ -757,81 +797,114 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
         final unavailable = _engine.status == ReadingStatus.unavailable;
         final playing = _engine.status == ReadingStatus.playing;
         final controller = ref.read(booksControllerProvider.notifier);
-        return Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: unavailable
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            t.books.audioUnavailable,
-                            style: TextStyle(fontSize: 12, color: AppColors.muted),
+        return Semantics(
+          container: true,
+          label: t.books.playerLabel,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              border: Border(
+                top: BorderSide(color: Theme.of(context).dividerColor),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: unavailable
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              t.books.audioUnavailable,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: _engine.play,
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    )
-                  : Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 2,
-                      runSpacing: 0,
-                      children: [
-                        IconButton(
-                          tooltip: t.books.prev,
-                          icon: const Icon(Icons.skip_previous),
-                          onPressed: _engine.previous,
-                        ),
-                        IconButton(
-                          tooltip: playing ? t.books.pause : t.books.play,
-                          icon: Icon(
-                            _engine.status == ReadingStatus.loading
-                                ? Icons.hourglass_top
-                                : playing
+                          TextButton(
+                            onPressed: _engine.play,
+                            child: const Text('重试'),
+                          ),
+                        ],
+                      )
+                    : Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 2,
+                        runSpacing: 0,
+                        children: [
+                          Semantics(
+                            button: true,
+                            label: t.books.prev,
+                            child: IconButton(
+                              tooltip: t.books.prev,
+                              icon: const Icon(Icons.skip_previous),
+                              onPressed: _engine.previous,
+                            ),
+                          ),
+                          Semantics(
+                            button: true,
+                            label: playing ? t.books.pause : t.books.play,
+                            child: IconButton(
+                              tooltip: playing ? t.books.pause : t.books.play,
+                              icon: Icon(
+                                _engine.status == ReadingStatus.loading
+                                    ? Icons.hourglass_top
+                                    : playing
                                     ? Icons.pause_circle
                                     : Icons.play_circle,
+                              ),
+                              color: AppColors.gold,
+                              onPressed: _engine.toggle,
+                            ),
                           ),
-                          color: AppColors.gold,
-                          onPressed: _engine.toggle,
-                        ),
-                        IconButton(
-                          tooltip: t.books.next,
-                          icon: const Icon(Icons.skip_next),
-                          onPressed: _engine.next,
-                        ),
-                        Text(
-                          '${_engine.index + 1} / ${_engine.queue.length}',
-                          style: TextStyle(fontSize: 12, color: AppColors.muted),
-                        ),
-                        TextButton(
-                          onPressed: _engine.cycleSpeed,
-                          child: Text('${_engine.speed}×'),
-                        ),
-                        TextButton(
-                          onPressed: () => controller.setLang(
-                            _engine.lang == 'en' ? 'zh' : 'en',
+                          Semantics(
+                            button: true,
+                            label: t.books.next,
+                            child: IconButton(
+                              tooltip: t.books.next,
+                              icon: const Icon(Icons.skip_next),
+                              onPressed: _engine.next,
+                            ),
                           ),
-                          child: Text(
-                            _engine.lang == 'en' ? t.books.langEn : t.books.langZh,
+                          Semantics(
+                            label: t.books.sentenceProgress
+                                .replaceAll('{i}', '${_engine.index + 1}')
+                                .replaceAll('{n}', '${_engine.queue.length}'),
+                            liveRegion: true,
+                            excludeSemantics: true,
+                            child: Text(
+                              '${_engine.index + 1} / ${_engine.queue.length}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: t.books.listenFull,
-                          icon: const Icon(Icons.headphones_outlined),
-                          onPressed: _openListening,
-                        ),
-                      ],
-                    ),
+                          TextButton(
+                            onPressed: _engine.cycleSpeed,
+                            child: Text('${_engine.speed}×'),
+                          ),
+                          TextButton(
+                            onPressed: () => controller.setLang(
+                              _engine.lang == 'en' ? 'zh' : 'en',
+                            ),
+                            child: Text(
+                              _engine.lang == 'en'
+                                  ? t.books.langEn
+                                  : t.books.langZh,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: t.books.listenFull,
+                            icon: const Icon(Icons.headphones_outlined),
+                            onPressed: _openListening,
+                          ),
+                        ],
+                      ),
+              ),
             ),
           ),
         );
@@ -862,9 +935,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
         if (sentence == null) return const SizedBox.shrink();
         final active =
             _engine.status == ReadingStatus.paused ||
-                (_engine.status == ReadingStatus.playing &&
-                    DateTime.now().difference(_lastUserScroll) <
-                        const Duration(seconds: 4));
+            (_engine.status == ReadingStatus.playing &&
+                DateTime.now().difference(_lastUserScroll) <
+                    const Duration(seconds: 4));
         if (!active) return const SizedBox.shrink();
         return Positioned(
           right: 16,
@@ -875,7 +948,10 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
               _ensureSentenceVisible();
             },
             icon: const Icon(Icons.center_focus_strong, size: 16),
-            label: Text(t.books.backToReading, style: const TextStyle(fontSize: 12)),
+            label: Text(
+              t.books.backToReading,
+              style: const TextStyle(fontSize: 12),
+            ),
           ),
         );
       },
@@ -891,7 +967,8 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
   ) {
     final platform = Theme.of(context).platform;
     final width = MediaQuery.sizeOf(context).width;
-    final isMobile = platform == TargetPlatform.iOS ||
+    final isMobile =
+        platform == TargetPlatform.iOS ||
         platform == TargetPlatform.android ||
         width < 700;
     final panel = _ReadingSettingsPanel(
@@ -971,7 +1048,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       const Divider(),
       Text(
         t.books.vocab,
-        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
       ),
       const SizedBox(height: 2),
       Text(
@@ -988,9 +1067,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: [
-            for (final token in _vocab) _vocabChip(token, theme),
-          ],
+          children: [for (final token in _vocab) _vocabChip(token, theme)],
         ),
       const SizedBox(height: 24),
     ];
@@ -1150,7 +1227,8 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
   @override
   Widget build(BuildContext context) {
     final current =
-        ref.watch(booksControllerProvider).value?.progress.prefs ?? widget.fallback;
+        ref.watch(booksControllerProvider).value?.progress.prefs ??
+        widget.fallback;
     final controller = widget.controller;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1158,9 +1236,9 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
       children: [
         Text(
           t.books.settings,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 16),
         _fieldLabel(t.books.readMode),
@@ -1280,6 +1358,6 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
 }
 
 Widget _fieldLabel(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 8, top: 4),
-      child: Text(text, style: const TextStyle(fontSize: 13)),
-    );
+  padding: const EdgeInsets.only(bottom: 8, top: 4),
+  child: Text(text, style: const TextStyle(fontSize: 13)),
+);

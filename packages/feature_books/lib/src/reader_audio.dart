@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
 
 import 'audio_session_config.dart';
+import 'background_audio.dart';
 
 /// 一句待朗读的句子：来自段落的 sents/zhSents 与对应音频 URL。
 class ReadingSentence {
@@ -116,6 +117,7 @@ class ReadingEngine extends ChangeNotifier {
   bool _advancing = false;
   bool _disposed = false;
   bool _interrupted = false;
+  bool _backgroundBound = false;
 
   bool get hasAudio => _queue.isNotEmpty;
 
@@ -153,6 +155,7 @@ class ReadingEngine extends ChangeNotifier {
 
   Future<void> play() async {
     if (_queue.isEmpty || _disposed) return;
+    _ensureBackgroundBound();
     if (_status == ReadingStatus.finished) _index = 0;
     _interrupted = false;
     final gen = ++_generation;
@@ -167,20 +170,20 @@ class ReadingEngine extends ChangeNotifier {
       final from = (pos < sentence.t0 || pos >= sentence.t1)
           ? sentence.t0
           : pos;
-      await _player.seek(
-        Duration(milliseconds: (from * 1000).round()),
-      );
+      await _player.seek(Duration(milliseconds: (from * 1000).round()));
       if (gen != _generation || _disposed) return;
       await _player.setSpeed(_speed);
       await _player.play();
       if (gen != _generation || _disposed) return;
       _status = ReadingStatus.playing;
       notifyListeners();
+      _publish();
     } on Object {
       if (gen != _generation || _disposed) return;
       _loadedUrl = null;
       _status = ReadingStatus.unavailable;
       notifyListeners();
+      _publish();
     }
   }
 
@@ -195,6 +198,7 @@ class ReadingEngine extends ChangeNotifier {
       _status = ReadingStatus.paused;
     }
     notifyListeners();
+    _publish();
   }
 
   Future<void> toggle() async {
@@ -227,6 +231,7 @@ class ReadingEngine extends ChangeNotifier {
       _status = ReadingStatus.finished;
       await _player.pause();
       notifyListeners();
+      _publish();
       return;
     }
     _index = nextIndex;
@@ -302,6 +307,7 @@ class ReadingEngine extends ChangeNotifier {
     if (_index + 1 >= _queue.length) {
       _status = ReadingStatus.finished;
       notifyListeners();
+      _publish();
     } else {
       _index++;
       notifyListeners();
@@ -344,8 +350,8 @@ class ReadingEngine extends ChangeNotifier {
       return;
     }
     _interrupted = true;
-    final active = _status == ReadingStatus.playing ||
-        _status == ReadingStatus.loading;
+    final active =
+        _status == ReadingStatus.playing || _status == ReadingStatus.loading;
     if (active) {
       unawaited(pause());
     } else {
@@ -353,10 +359,66 @@ class ReadingEngine extends ChangeNotifier {
     }
   }
 
+  /// 首次播放前注册媒体通知控制回调（BK-19 后台播放）。
+  void _ensureBackgroundBound() {
+    if (_backgroundBound) return;
+    _backgroundBound = true;
+    BooksBackgroundAudio.instance.bind(
+      BooksAudioHandlerCallbacks(
+        onPlay: () => unawaited(play()),
+        onPause: () => unawaited(pause()),
+        onNext: () => unawaited(next()),
+        onPrev: () => unawaited(previous()),
+        onSeek: (d) => unawaited(_seekToPosition(d)),
+      ),
+    );
+  }
+
+  /// 通知栏拖动进度条：按目标时间定位到所在句后从该位置续播。
+  Future<void> _seekToPosition(Duration d) async {
+    if (_queue.isEmpty || _disposed) return;
+    final sec = d.inMilliseconds / 1000.0;
+    var i = _index;
+    var found = false;
+    for (var k = 0; k < _queue.length; k++) {
+      if (_queue[k].containsTime(sec)) {
+        i = k;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      i = sec < _queue.first.t0 ? 0 : _queue.length - 1;
+    }
+    if (i != _index) {
+      _index = i;
+      _word = null;
+      notifyListeners();
+    }
+    await play();
+  }
+
+  /// 把播放状态镜像到系统媒体通知（不可用时 no-op）。
+  void _publish() {
+    if (_disposed) return;
+    final chapter = _chapter;
+    final sentence = current;
+    BooksBackgroundAudio.instance.publish(
+      id: '${chapter?.book ?? ''}:${chapter?.n ?? 0}',
+      title: chapter?.titleZh ?? '第 ${chapter?.n ?? 0} 章',
+      subtitle: sentence?.text ?? '',
+      playing: _status == ReadingStatus.playing,
+      position: _player.position,
+      duration: _player.duration ?? Duration.zero,
+    );
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _generation++;
+    unawaited(BooksBackgroundAudio.instance.idle());
+    BooksBackgroundAudio.instance.unbind();
     AudioSessionCoordinator.instance.removeListener(_onSystemInterrupt);
     _player.dispose();
     super.dispose();
