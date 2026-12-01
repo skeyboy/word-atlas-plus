@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui show Image, ImageByteFormat;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -9,11 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'constellation_panel.dart';
+import 'constellation_poster.dart';
 import 'galaxy_controller.dart';
 import 'galaxy_gesture.dart';
 import 'galaxy_hud_logic.dart';
@@ -50,6 +51,22 @@ class GalaxyView extends ConsumerStatefulWidget {
 }
 
 class _GalaxyViewState extends ConsumerState<GalaxyView> {
+  /// 星座面板展开态：只存在本页，不持久化。
+  bool _constellationExpanded = false;
+
+  /// HUD 星座入口点击后的短暂高亮。
+  bool _panelHighlighted = false;
+  Timer? _panelHighlightTimer;
+
+  /// 海报分享进行中，防止重复触发。
+  bool _posterSharing = false;
+
+  @override
+  void dispose() {
+    _panelHighlightTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
@@ -57,42 +74,44 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
-      data: (s) => Column(
-        children: [
-          if (widget.showStats) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: ContentWidth(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: StatCard(
-                        value: '${s.learned}',
-                        label: t.me.learned,
-                        color: AppColors.gold,
+      data: (s) {
+        final constellations = constellationsFromState(s);
+        return Column(
+          children: [
+            if (widget.showStats) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ContentWidth(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: StatCard(
+                          value: '${s.learned}',
+                          label: t.me.learned,
+                          color: AppColors.gold,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: StatCard(
-                        value: '${s.mastered}',
-                        label: t.me.mastered,
-                        color: AppColors.success,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: StatCard(
+                          value: '${s.mastered}',
+                          label: t.me.mastered,
+                          color: AppColors.success,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: StatCard(
-                        value: '${(s.masteryRate * 100).round()}%',
-                        label: t.me.accuracy,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: StatCard(
+                          value: '${(s.masteryRate * 100).round()}%',
+                          label: t.me.accuracy,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
           Expanded(
             child: _GalaxyCanvas(
               state: s,
@@ -102,6 +121,27 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
               onStarTap: widget.onWordTap == null
                   ? null
                   : (star) => widget.onWordTap!(star.id),
+              onConstellationTap: () => _revealConstellationPanel(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: ContentWidth(
+              child: ConstellationPanel(
+                constellations: constellations,
+                expanded: _constellationExpanded,
+                highlighted: _panelHighlighted,
+                onToggle: _toggleConstellationPanel,
+                onShare: _posterSharing
+                    ? null
+                    : (c) => _shareConstellationPoster(
+                          context,
+                          s,
+                          constellations,
+                          c,
+                          t,
+                        ),
+              ),
             ),
           ),
           if (widget.showStats) ...[
@@ -124,8 +164,113 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
             ),
           ],
         ],
-      ),
+        );
+      },
     );
+  }
+
+  // ---------------- 星座面板（GAL-04） ----------------
+
+  void _toggleConstellationPanel() {
+    setState(() => _constellationExpanded = !_constellationExpanded);
+  }
+
+  /// HUD 入口：展开面板并短暂高亮。
+  void _revealConstellationPanel() {
+    setState(() {
+      _constellationExpanded = true;
+      _panelHighlighted = true;
+    });
+    _panelHighlightTimer?.cancel();
+    _panelHighlightTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _panelHighlighted = false);
+    });
+  }
+
+  /// 渲染星座海报（1080×1350 PNG）并调起跨平台分享。
+  Future<void> _shareConstellationPoster(
+    BuildContext context,
+    GalaxyState state,
+    List<Constellation> constellations,
+    Constellation c,
+    Translations t,
+  ) async {
+    if (_posterSharing) return;
+    final theme = Theme.of(context);
+    setState(() => _posterSharing = true);
+    try {
+      final index = constellations.indexOf(c);
+      final layout = posterLayout(
+        total: c.total,
+        learned: c.learned,
+        stars: posterStarsForTopic(state, c.topic),
+      );
+      final bytes = await renderConstellationPoster(
+        layout: layout,
+        title: t.galaxy.posterTitle,
+        subtitle: t.galaxy.posterSubtitle
+            .replaceAll('{i}', '${index + 1}')
+            .replaceAll('{n}', '${constellations.length}'),
+        name: c.name,
+        progressLabel:
+            t.galaxy.posterProgress.replaceAll('{p}', '${layout.progressPercent}'),
+        footer: t.galaxy.constellationHint,
+        brand: '词光 Word Atlas',
+        accent: theme.colorScheme.primary,
+        brandStyle: theme.textTheme.titleMedium,
+      );
+      await _sharePngBytes(
+        bytes,
+        slug: _slugOf(c.name),
+        text: t.galaxy.constellationShare.replaceAll('{name}', c.name),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(t.galaxy.shareDone)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(t.galaxy.shareFailed)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _posterSharing = false);
+    }
+  }
+
+  // ---------------- 跨平台分享（GAL-04） ----------------
+
+  /// 统一走 [XFile.fromData] 内存分享，不写临时文件（Web 也可用）。
+  Future<void> _sharePngBytes(
+    Uint8List bytes, {
+    required String slug,
+    required String text,
+  }) async {
+    final now = DateTime.now();
+    String p2(int v) => v.toString().padLeft(2, '0');
+    final stamp =
+        '${now.year}${p2(now.month)}${p2(now.day)}-${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
+    await SharePlus.instance.share(ShareParams(
+      text: text,
+      files: [
+        XFile.fromData(
+          bytes,
+          mimeType: 'image/png',
+          name: 'word-atlas-$slug-$stamp.png',
+        ),
+      ],
+    ));
+  }
+
+  /// 文件名 slug：仅保留字母数字，中文等退化为连字符；全失效用 constellation。
+  String _slugOf(String name) {
+    final s = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return s.isEmpty ? 'constellation' : s;
   }
 
   /// 点击星座：展示该话题统计与词条，并可把未学词交给外部「送入学习」。
@@ -257,6 +402,7 @@ class _GalaxyCanvas extends StatefulWidget {
     required this.state,
     required this.onTopicTap,
     required this.showHud,
+    required this.onConstellationTap,
     this.onStarTap,
     this.focusIds,
   });
@@ -268,6 +414,9 @@ class _GalaxyCanvas extends StatefulWidget {
 
   /// 是否叠加 HUD 控件。
   final bool showHud;
+
+  /// HUD「话题星座」入口点击。
+  final VoidCallback onConstellationTap;
 
   @override
   State<_GalaxyCanvas> createState() => _GalaxyCanvasState();
@@ -516,6 +665,20 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       label: t.galaxy.share,
       onPressed: _sharing ? null : _shareCanvas,
     );
+    // 第 6 按钮：话题星座点亮进度，点击展开并高亮面板。
+    final constellations = constellationsFromState(widget.state);
+    final lit = litCountOf(constellations);
+    final constellation = _hudButton(
+      context,
+      icon: constellations.isEmpty
+          ? Icons.auto_awesome_outlined
+          : Icons.auto_awesome,
+      label: t.galaxy.constellationProgress
+          .replaceAll('{x}', '$lit')
+          .replaceAll('{n}', '${constellations.length}'),
+      onPressed:
+          constellations.isEmpty ? null : widget.onConstellationTap,
+    );
 
     Widget content;
     if (narrow) {
@@ -528,7 +691,11 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
           Container(
             padding: const EdgeInsets.all(4),
             decoration: _hudDecoration(theme),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [random, share]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              random,
+              share,
+              constellation,
+            ]),
           ),
         ],
       );
@@ -543,6 +710,12 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
             padding: const EdgeInsets.all(4),
             decoration: _hudDecoration(theme),
             child: random,
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: _hudDecoration(theme),
+            child: constellation,
           ),
           const SizedBox(height: 8),
           Container(
@@ -664,6 +837,7 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
   // ---------------- 分享导出 ----------------
 
   /// 截取画布为 PNG 并调起系统分享；HUD 不在 RepaintBoundary 内，不会入图。
+  /// 统一走 XFile.fromData 内存分享，不写临时文件（Web 也可用）。
   Future<void> _shareCanvas() async {
     if (_sharing) return;
     final boundary = _canvasKey.currentContext?.findRenderObject();
@@ -675,16 +849,20 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       image = await boundary.toImage(pixelRatio: 2.0);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) throw StateError('empty png data');
+      final bytes = data.buffer.asUint8List();
       final now = DateTime.now();
       String p2(int v) => v.toString().padLeft(2, '0');
       final stamp =
           '${now.year}${p2(now.month)}${p2(now.day)}-${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/word-atlas-galaxy-$stamp.png');
-      await file.writeAsBytes(data.buffer.asUint8List());
       await SharePlus.instance.share(ShareParams(
         text: t.galaxy.shareText.replaceAll('{n}', '${widget.state.learned}'),
-        files: [XFile(file.path)],
+        files: [
+          XFile.fromData(
+            bytes,
+            mimeType: 'image/png',
+            name: 'word-atlas-galaxy-$stamp.png',
+          ),
+        ],
       ));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
