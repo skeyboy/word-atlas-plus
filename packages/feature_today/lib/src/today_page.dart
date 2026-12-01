@@ -47,44 +47,44 @@ class _TodayPageState extends ConsumerState<TodayPage> {
           // 数据就绪后 post-frame 预热今日词缩略图（仅一次，错误静默）。
           _warmThumbnails(s);
           return ContentWidth(
-          child: RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(todayControllerProvider);
-              // 路线面板按级别双进度消费一次性 progressStream，需同步失效。
-              ref.invalidate(progressStreamProvider);
-              try {
-                await ref.read(todayControllerProvider.future);
-              } catch (_) {
-                // 拉取失败时错误视图由 async.when 呈现。
-              }
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-              children: [
-                const GreetingHeader(),
-                const SizedBox(height: 18),
-                JourneyCard(
-                  state: s,
-                  onAction: (action) => _onAction(context, ref, s, action),
-                ),
-                const SizedBox(height: 16),
-                const ExamBanner(),
-                const SizedBox(height: 16),
-                RoutePlanCard(cefrLabels: s.info.cefr),
-                const SizedBox(height: 16),
-                StreakPanel(state: s),
-                if (s.wordOfDay != null) ...[
-                  const SizedBox(height: 16),
-                  WordOfDayCard(
-                    word: s.wordOfDay!,
-                    chunkSize: max(1, s.info.chunk),
-                    onTap: () => _openAtlas(context),
+            child: RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(todayControllerProvider);
+                // 路线面板按级别双进度消费一次性 progressStream，需同步失效。
+                ref.invalidate(progressStreamProvider);
+                try {
+                  await ref.read(todayControllerProvider.future);
+                } catch (_) {
+                  // 拉取失败时错误视图由 async.when 呈现。
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+                children: [
+                  const GreetingHeader(),
+                  const SizedBox(height: 18),
+                  JourneyCard(
+                    state: s,
+                    onAction: (action) => _onAction(context, ref, s, action),
                   ),
+                  const SizedBox(height: 16),
+                  const ExamBanner(),
+                  const SizedBox(height: 16),
+                  RoutePlanCard(cefrLabels: s.info.cefr),
+                  const SizedBox(height: 16),
+                  StreakPanel(state: s),
+                  if (s.wordOfDay != null) ...[
+                    const SizedBox(height: 16),
+                    WordOfDayCard(
+                      word: s.wordOfDay!,
+                      chunkSize: max(1, s.info.chunk),
+                      onTap: () => _openAtlas(context),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
           );
         },
       ),
