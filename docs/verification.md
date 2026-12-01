@@ -241,3 +241,56 @@ dart test test/atlas_flow_test.dart
 - 备份仍只导出当前词库进度；导入另一词库的备份会写入其 datasetId 键，但不自动切换 `settings.dataset`。
 - morph 未做 widget 级动画断言（纯几何单测）；点亮动画与 `SystemSound` 需真机确认。
 - 词库选择仍仅 `kDebugMode` 可见（导入入口对调试构建开放），正式发布前需产品确认是否上线自定义词库。
+
+---
+
+### 7. P5 批次（同日，话题 / teaser / 开场 / 词库工具）
+
+#### 7.1 功能验收
+
+| 工作流 | 任务 | 验收结论 |
+| --- | --- | --- |
+| Today | TL-21 话题磁贴 | 逐话题统计 seen/mastered 与图鉴同口径（`isMasteredCard`）；磁贴点击 `/atlas?topic=<key>&view=grid`，Atlas `?topic=` 一次性应用且 key 必须命中 `info.topics`；顺带修复 level 深链在 provider 已缓存时不触发的回归；星图入口卡跳 `/atlas?view=galaxy` |
+| Today | TL-25 缩略图 | ≤5 张今日新词 56×56 缩略图，`errorBuilder` 降级金底 + 词首字母，`loadingBuilder` 占位；空计划整块隐藏 |
+| Today | TL-27 | `TodayState.recentMistakes` 删除，无死代码 |
+| ui_kit | TL-26 星光开场 | 每日一次（`splashDate` 落盘 + 幂等保护）；星点确定性布局、界内、两两 ≥24；2.2s 逐颗点亮；hover 高亮、点星弹「★ n」并回调宿主；点任意处 / 跳过 / 动画结束三路关闭；reduce-motion 静止全亮但不自动关闭；`settings.splash` 关闭即不出现；Today 接入 `onStarTap` 按今日计划词序打开词卡 |
+| 词库 | 模板 / 校验 | `wordbookTemplate()` 导出 3 条示例（含缺 id 演示）且自身通过校验；`validateWordbook` 根因 + 逐词问题（≤10 条，超出合并），Me 导入前先校验并展示「{n} 个词，{t} 个话题」或问题清单 |
+| 备份 | 分组导出/导入 | `exportAllBackups` 导出 `kind:grouped` + 两词库 `progresses`；`importBackup` 自动识别单库/分组并逐键写回，当前词库进度随之切换显示；分组导入后 `importedDatasetCount` 供 UI 显示「已导入 n 个词库的进度」 |
+
+#### 7.2 测试矩阵（`DART_HOOKS_DISABLED=1 flutter test --no-pub`）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 59 | +10 词库校验（模板自校验、根因、逐词问题、重复单词、issues 合并） |
+| packages/network | 13 | — |
+| packages/storage | 26 | +7 分组备份（往返、单库兼容、缺键、未知 datasetId、计数） |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 54 | +8 话题磁贴统计（口径/空话题/越界/顺序） |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 2 | — |
+| packages/feature_galaxy | 53 | — |
+| packages/feature_atlas | 24 | +6 话题深链纯函数（key 命中/去空白/与当前相同/显示名不可作 key） |
+| packages/ui_kit | 34 | +15 开场逻辑（三态/日期键/星点数量截断/界内/间距/确定性/退化画布） |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **298** | P4 的 252 → 298 |
+
+#### 7.3 本批次关键约束
+
+1. **每日一次的判定必须幂等**：`shouldShowSplash` 只依赖 `settings.splash` 与 `splashDate != todayKey`，关闭路径统一走「写日期 + invalidate」，连点/快速重启都不会二次弹出。
+2. **深链一次性应用**：`?topic=` 与 `?level=` 同模式（post-frame + applied 标记），并修复了 provider 已缓存时 listen 不触发导致深链失效的问题。
+3. **缩略图降级不破版**：失败/加载中都有兜底视觉，私有词库无图与断网表现一致。
+4. **分组备份向后兼容**：旧单库格式导入行为不变；未知 datasetId 键也写回（不丢用户数据），但导出端只包含已知两词库。
+
+#### 7.4 构建与遗留
+
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `word_atlas_desktop.app` |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（61.6MB，39s） |
+
+遗留：
+- 星光开场星点尚未接词库数据（hover 只显示序号，点星走今日计划词序），完整联动（hover 显示词形）列入下批。
+- 分组备份文件名未与单库区分，旧版本 App 读到分组备份会失败；需在导出文件名或 UI 提示上区分。
+- 开场夜空背景为固定深色（浅色主题下刻意压暗），主题化需另加调色板映射。
+- 动画类功能（morph / 点亮 / 开场）均为纯逻辑单测 + 临时 widget 冒烟，需真机确认观感。

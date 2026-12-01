@@ -206,4 +206,17 @@ P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI �
 
 > P4 验收：全仓 analyze 无问题；12 个包/宿主共 252 条测试通过；双端构建见 verification.md。
 
-**下一批候选**：TL-21 话题磁贴、TL-25 今日新词缩略图、TL-26 starlight 开场、Android 前台服务常驻时长优化、Poster 字体内嵌、私有词库导入模板与校验报告、备份按词库分组导出。
+### P5 批次（同日，话题 / teaser / 开场 / 词库工具）
+
+| 工作流 | 任务 | 状态 | 交付要点 |
+| --- | --- | --- | --- |
+| Today | TL-21 话题磁贴 + 星图入口 | ✅ 已完成 | `topic_tiles.dart` 纯函数按 `info.topics` 逐话题统计 seen/mastered（复用 `isMasteredCard` 口径）；`TopicTilesCard` Wrap 磁贴 + 星图入口卡；磁贴 `/atlas?topic=<key>&view=grid` 深链，Atlas 新增 `?topic=` 一次性应用（并修复 level 深链在 provider 已缓存时不触发） |
+| Today | TL-25 今日新词缩略图 | ✅ 已完成 | `TeaserStrip` ≤5 张 56×56 缩略图，失败降级金色底 + 词首字母，空计划整块隐藏；配合 P4 预取命中 ImageCache |
+| Today | TL-27 清理死字段 | ✅ 已完成 | 移除 `TodayState.recentMistakes`（全仓无消费方） |
+| ui_kit | TL-26 星光开场 | ✅ 已完成 | `starlight_splash_logic.dart`（`shouldShowSplash` / `todaySplashKey` / `splashStarPositions` 拒绝采样、界内、最小间距 24、确定性）+ `StarlightSplashGate`（每日一次、2.2s 逐颗点亮、hover/点星回调、三路关闭并落盘 `AppSettings.splashDate`、reduce-motion 静止全亮）；`settings.splash` 关闭后不出现；Today body 接入，点星按今日计划词序打开词卡 |
+| 词库 | 导入模板 / 校验报告 | ✅ 已完成 | core `validateWordbook` 逐条校验（根因 + 逐词问题 ≤10 条合并）与 `wordbookTemplate` 模板导出；Me 导入本地词库先校验，通过即显示「{n} 个词，{t} 个话题」与问题摘要 |
+| 备份 | 分组备份 | ✅ 已完成 | `exportAllBackups`（`kind:grouped` + `progresses` 按词库分键）、`importBackup` 兼容单库/分组两种格式、`importedDatasetCount` 计数；Me 新增「导出全部词库」，恢复分组备份后刷新数据源与进度 provider |
+
+> P5 验收：全仓 analyze 无问题；12 个包/宿主共 298 条测试通过；双端构建见 verification.md。
+
+**下一批候选**：TL-26 星点接词库完整联动（hover 显示词形）、TL-23 学习偏好弹层收敛、Android 前台服务常驻时长优化、Poster 字体内嵌、分组备份文件名区分（旧版本兼容提示）。

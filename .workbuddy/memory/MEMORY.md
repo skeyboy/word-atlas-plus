@@ -39,3 +39,8 @@
 - 词库：`settings.dataset` 真实生效——core `dataset.dart`/`wordbook.dart`、storage 进度键 `word-atlas:v2:<datasetId>` 与 `switchDataset`、network `LocalAtlasSource`、Me 导入/即时切换（私有库空则拒绝）。备份仍只含当前词库。
 - 验收基线：252 条测试（analyze 0 issue）；文档 `docs/verification.md` §6。
 
+## 已落地能力（2026-12-01 P5 追加）
+- Today：话题磁贴（`topic_tiles.dart` + Atlas `?topic=` 深链）、`TeaserStrip` 今日新词缩略图、`TodayState.recentMistakes` 已删。
+- ui_kit：`StarlightSplashGate` 星光开场（`AppSettings.splashDate` 每日一次；`splashStarPositions` 确定性布局），Today 点星按计划词序开词卡。
+- 词库：`validateWordbook`/`wordbookTemplate` 校验报告与模板；`exportAllBackups` 分组备份（单库/分组双格式导入兼容）。
+- 验收基线：298 条测试；文档 `docs/verification.md` §7。
