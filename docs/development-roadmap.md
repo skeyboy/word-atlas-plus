@@ -220,3 +220,17 @@ P0 已全部落地并通过验收（analyze 0 issue、core/network/reading/DI �
 > P5 验收：全仓 analyze 无问题；12 个包/宿主共 298 条测试通过；双端构建见 verification.md。
 
 **下一批候选**：TL-26 星点接词库完整联动（hover 显示词形）、TL-23 学习偏好弹层收敛、Android 前台服务常驻时长优化、Poster 字体内嵌、分组备份文件名区分（旧版本兼容提示）。
+
+### §8 P6 批次（2026-12-01，hover 词形 / 偏好弹层 / 海报字体 / 前台服务）
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Today | TL-26 星点接词形 | ✅ 已完成 | `starlight_splash_logic.dart` 新增 `starLabel`（词形优先、★ n 回落），hover 与点击气泡显示词形（TextPainter 自适应宽、超长省略）、Semantics 读词形；Today 按 plan 序循环补齐 `starLabels`，hover 所见即点开之词 |
+| Today | TL-23 学习偏好弹层 | ✅ 已完成 | `learning_prefs.dart` 纯逻辑（起点六档 planAuto 锁低档、路线两项、话题列表、`applyLearningPrefs` 归一化）+ `learning_prefs_sheet.dart`（ChoiceChip 弹层，保存走 `persistExamSettings` 立即重算今日计划）；入口在路线卡右上 tune 按钮 |
+| Galaxy | 海报词字体 | ✅ 已完成 | `posterWordStyle(wordFont)` 委托 `AppFonts.wordStyle`，星座名主词/副词/品牌词应用 `settings.wordFont`（sans/serif/classic），null 时与旧行为逐字节一致 |
+| Me | 分组备份提示 | ✅ 已完成 | 「导出全部词库」tile 副文案 `backupAllHint`（分组格式，旧版本不可导入） |
+| Books | Android 前台服务加固 | ✅ 已完成 | 核验发现 audio_service 0.18.19 插件 manifest 为空、宿主此前缺服务/权限声明（媒体会话一直静默降级）；补 `WAKE_LOCK`/`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_MEDIA_PLAYBACK` + AudioService/MediaButtonReceiver 声明，`MainActivity` 继承 `AudioServiceActivity`；`idle()` 经 `shouldReleaseForeground` 置 idle 退出前台，`onTaskRemoved` 暂停+清通知；压测方案见 verification.md §8 |
+
+> P6 验收：全仓 analyze 无问题；12 个包/宿主共 333 条测试通过；双端构建见 verification.md。
+
+**下一批候选**：按压测方案实机执行 §8 五场景；TL-30 学习统计页深化（错词重练入口）；iOS 后台音频实测；书架封面缓存与离线包预生成。

@@ -294,3 +294,155 @@ dart test test/atlas_flow_test.dart
 - 分组备份文件名未与单库区分，旧版本 App 读到分组备份会失败；需在导出文件名或 UI 提示上区分。
 - 开场夜空背景为固定深色（浅色主题下刻意压暗），主题化需另加调色板映射。
 - 动画类功能（morph / 点亮 / 开场）均为纯逻辑单测 + 临时 widget 冒烟，需真机确认观感。
+
+---
+
+### 8. Android 前台服务压测方案
+
+目标：验证书房朗读在 Android 12+（重点 14/15，targetSdk ≥ 34）下的前台服务常驻、暂停释放与任务移除清理，覆盖 `docs` 遗留的「前台服务常驻时长未压测」。
+
+前置条件：
+
+- 真机优先（至少一台 Android 14+），安装 release/profile 包：`flutter run --release` 或 `adb install -r build/app/outputs/flutter-apk/app-release.apk`。
+- 已按 audio_service 要求声明 `WAKE_LOCK`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`，以及 `foregroundServiceType="mediaPlayback"` 的 `AudioService` 与 `MediaButtonReceiver`（见 `apps/mobile/android/app/src/main/AndroidManifest.xml`）。
+- 统一变量与观察命令：
+
+```bash
+PKG=com.example.word_atlas_mobile
+# 前台服务状态：重点看 isForeground / foregroundServiceType / startRequested
+adb shell dumpsys activity services $PKG | grep -i -A12 audioservice
+# 媒体会话状态：重点看 state=PlaybackState {state=3(PLAYING)/2(PAUSED)}
+adb shell dumpsys media_session | grep -i -A12 wordatlas
+# 唤醒锁：确认播放时有 audio_service 的 wakelock，暂停后释放
+adb shell dumpsys power | grep -i -E "wake|audio"
+# 实时日志：onTaskRemoved / 服务启停 / 异常
+adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
+```
+
+#### 8.1 场景一：30 分钟后台连续朗读（锁屏）
+
+1. 进入书房 → 章节 → 开始朗读，确认通知栏出现「书房朗读」且进度随句更新。
+2. 按电源键锁屏，保持不插电、不操作，计时 30 分钟。
+3. 每 10 分钟执行一次 `dumpsys activity services` 与 `dumpsys media_session`，并记录通知栏进度。
+
+预期：
+
+- 30 分钟内通知不消失、锁屏媒体卡片持续显示当前章节/句子，进度持续推进，无跳句/卡死。
+- `dumpsys activity services` 中 `AudioService` 始终 `isForeground=true` 且 `foregroundServiceType=mediaPlayback`。
+- `dumpsys media_session` 中状态为 `PLAYING`，position 单调递增。
+- `dumpsys power` 中仅存在一条 audio_service 持有的 wakelock；30 分钟耗电无异常飙升（对照同机型纯待机基线，允许 OEM 差异）。
+
+#### 8.2 场景二：暂停 1 小时后前台服务释放
+
+1. 播放中通过通知栏「暂停」。
+2. 锁屏静置 1 小时，期间不打开 App、不点击通知。
+3. 1 小时后执行检查命令。
+
+预期：
+
+- `androidStopForegroundOnPause: true` 生效：通知仍可作为普通通知存在（可被划掉），但服务已退出前台。
+- `dumpsys activity services` 中不再出现 `isForeground=true`（服务可能仍被进程绑定，**以是否前台为准**，不以服务条目消失为准）。
+- `dumpsys power` 中 audio_service 的 wakelock 已释放；`dumpsys media_session` 状态为 `PAUSED`。
+- 恢复播放可正常重新进入前台，不抛 `ForegroundServiceStartNotAllowedException`。
+
+判定：若 1 小时后仍是 `isForeground=true`，说明暂停未释放前台，需回查 `androidStopForegroundOnPause` 与 playbackState 是否真的变为暂停态。
+
+#### 8.3 场景三：划掉最近任务
+
+1. 播放中按 Home 回到桌面，打开最近任务列表。
+2. 将 App 卡片向上划掉。
+3. 2 秒内观察通知栏与声音，执行 `dumpsys activity services`。
+
+预期：
+
+- 朗读立即停止，媒体通知消失；重新打开 App 不会自动续播。
+- `logcat` 可见 `onTaskRemoved` 相关调用；`dumpsys activity services` 中服务不再处于前台，随后被系统回收。
+- 若系统直接杀进程，音频与通知同样消失，视为通过。
+
+说明：audio_service 0.18.19 的 `AudioService.onTaskRemoved` 只回调 Dart 层；本仓库已在 `BooksAudioHandler.onTaskRemoved` 中暂停朗读并 `idle` 清理，不依赖系统 `stopWithTask` 属性。
+
+#### 8.4 场景四：耳机拔出（becoming noisy）
+
+1. 插入有线耳机或连接蓝牙耳机，开始朗读。
+2. 播放中拔出耳机 / 断开蓝牙。
+
+预期：
+
+- 1 秒内自动暂停（`AudioSessionCoordinator` 监听 `becomingNoisyEventStream`），通知切换为「播放」按钮。
+- 声音不会外放；`dumpsys media_session` 状态变为 `PAUSED`，前台服务按 8.2 的规则释放。
+
+#### 8.5 场景五：低电量模式 / 省电模式
+
+1. 打开系统「省电模式」（或 `adb shell settings put global low_power 1`）。
+2. 锁屏播放 10 分钟，期间每 3 分钟检查通知与进度。
+3. 结束后恢复：`adb shell settings put global low_power 0`。
+
+预期：
+
+- 播放不中断、通知不消失、进度正常推进；`dumpsys activity services` 仍为 `isForeground=true`。
+- 部分 OEM 可能限制后台网络导致缓冲变慢，允许短暂 `BUFFERING`，但不得出现服务被回收或通知被移除。
+
+#### 8.6 判定汇总
+
+| 场景 | 通过标准 | 关键命令 |
+| --- | --- | --- |
+| 30 分钟锁屏播放 | 通知/进度存续，服务持续前台，wakelock 单条 | `dumpsys activity services`、`dumpsys media_session`、`dumpsys power` |
+| 暂停 1 小时 | 退出前台、wakelock 释放、通知可划掉 | `dumpsys activity services`、`dumpsys power` |
+| 划掉最近任务 | 声音停、通知消失、无自动续播 | `logcat`、`dumpsys activity services` |
+| 拔耳机 | 1 秒内暂停且不外放 | `dumpsys media_session` |
+| 省电模式 | 10 分钟播放不中断、服务不回收 | `dumpsys activity services` |
+
+记录要求：每个场景记录机型、Android 版本、构建类型、开始/结束时间、`dumpsys` 关键片段与耗电百分比，附在测试报告中。
+
+---
+
+### 9. P6 批次（同日，hover 词形 / 偏好弹层 / 海报字体 / 前台服务）
+
+#### 9.1 功能验收
+
+| 工作流 | 任务 | 验收结论 |
+| --- | --- | --- |
+| Today | TL-26 星点接词形 | `starLabel` 词形优先 / `★ n` 回落；hover 深色胶囊 + 点击主题气泡同位不跳动，TextPainter 实测宽度（64–200、画布内 clamp、单行省略）；Semantics 读词形；Today `starLabels` 按 plan 序循环补齐到星点数上限，hover 所见即点击所开 |
+| Today | TL-23 学习偏好弹层 | 起点 0–5 六档（planAuto 时低档禁用并提示）、路线 sequential/topic、话题列表（首项「不限」）+ `applyLearningPrefs`（sequential 强制清 routeTopic、clamp 越界）；保存走 `persistExamSettings` 立即重算今日计划；入口为路线卡右上 tune 按钮 |
+| Galaxy | 海报词字体 | `posterWordStyle` 委托 `AppFonts.wordStyle`，主词/副词/品牌词按 `settings.wordFont` 渲染；`wordFont=null` 与旧行为一致；classic letterSpacing 0.6 其余 -0.2 由 AppFonts 决定 |
+| Me | 分组备份提示 | 「导出全部词库」副文案说明分组格式与旧版本不兼容；单库/分组两个入口用途可区分 |
+| Books | Android 前台服务 | 发现并修复历史缺陷：audio_service 0.18.19 插件 manifest 为空，宿主缺服务/权限声明导致 Android 媒体会话始终静默降级；补三项权限 + AudioService(`foregroundServiceType="mediaPlayback"`)/MediaButtonReceiver，`MainActivity` 继承 `AudioServiceActivity`；`idle()` 经 `shouldReleaseForeground` 置 idle 退出前台，`onTaskRemoved` 暂停+清通知+迟到 publish 抑制；人工压测方案见 §8 |
+
+#### 9.2 测试矩阵（`DART_HOOKS_DISABLED=1 flutter test --no-pub`）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 59 | — |
+| packages/network | 13 | — |
+| packages/storage | 26 | — |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 70 | +16 学习偏好（起点档位/planAuto 锁定/路线/话题列表/归一化 clamp 与清 routeTopic） |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 8 | +6 前台释放判定（播放中不释放 / idle 释放 / 不可用 / 保守未知态 / ready 等 / playing 优先） |
+| packages/feature_galaxy | 60 | +7 海报字体（字体族映射 / fontSize 保留 / color / letterSpacing / merge 链） |
+| packages/feature_atlas | 24 | — |
+| packages/ui_kit | 40 | +6 starLabel（null / 越界 / 命中 / 空串 / 空白 / 序号） |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **333** | P5 的 298 → 333 |
+
+#### 9.3 本批次关键约束
+
+1. **hover 所见即所得**：星点标签与 `onStarTap` 用同一 plan 序（循环补齐规则一致），不允许「显示 A 打开 B」。
+2. **偏好归一化只在一处**：`applyLearningPrefs` 是唯一写回点，sequential 清 routeTopic、clamp 起点越界，保证 session 取词口径不漂移。
+3. **纯逻辑层不 import slang**：`starLabel`/偏好选项的文案由调用方传入或回落 `★ n`，保证纯 Dart 可测。
+4. **前台服务声明必须宿主自备**：audio_service 0.18.19 不合并任何 manifest 内容，宿主缺声明 = 媒体会话静默降级（本次修复的历史缺陷）。
+5. **释放判定保守**：`shouldReleaseForeground` 只在显式 idle 释放，未知/中间态一律不释放；暂停态交给 `androidStopForegroundOnPause`。
+
+#### 9.4 构建与遗留
+
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `word_atlas_desktop.app` |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（61.8MB，49s） |
+
+遗留：
+- §8 五个压测场景需真机执行并记录（方案已就绪，未实机跑）。
+- planAuto 与手动起点：目前允许上调（低档锁定）；若产品要完全锁定需调整 `startLevelOptions` enabled 规则。
+- classic 海报字体在缺字形 Android 设备回落系统衬线，观感差异可接受。
+- 超长词形气泡单行省略（200 逻辑像素封顶），如需完整显示可改两行。
