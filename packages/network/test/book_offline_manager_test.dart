@@ -1,0 +1,204 @@
+import 'dart:io';
+
+import 'package:test/test.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_network/src/impl/book_offline_manager.dart';
+import 'package:word_atlas_network/src/impl/books_asset_cache.dart';
+import 'package:word_atlas_storage/src/books_cache.dart';
+
+Chapter _chapter(String book, int n) => Chapter(
+      book: book,
+      n: n,
+      label: 'Chapter $n',
+      labelZh: '第 $n 章',
+      paras: const <Paragraph>[],
+    );
+
+Book _book(String id, int chapters) => Book(
+      id: id,
+      title: 'T',
+      titleZh: '书',
+      author: 'A',
+      authorZh: '作者',
+      year: 2000,
+      accent: 'uk',
+      level: 'B1',
+      chapterCount: chapters,
+      cover: 'books/$id/cover.webp',
+      coverSmall: 'books/$id/cover-480.webp',
+      chapters: [
+        for (var i = 1; i <= chapters; i++)
+          ChapterMeta(
+            n: i,
+            label: 'Chapter $i',
+            labelZh: '第 $i 章',
+            words: 100,
+            minutes: 5,
+            audio: false,
+            plate: i == 1 ? 'books/$id/plates/1.webp' : null,
+          ),
+      ],
+      firstLine: 'x',
+      firstLineZh: 'x',
+      blurbZh: '',
+      tone: 'warm',
+    );
+
+/// 可断网、可记录调用次数的假数据源。
+class _FakeSource implements BooksSource {
+  _FakeSource();
+
+  bool online = true;
+  int chapterLoads = 0;
+
+  @override
+  Future<BooksIndex> loadIndex() async => const BooksIndex(books: <Book>[]);
+
+  @override
+  Future<Chapter> loadChapter(String bookId, int chapter) async {
+    chapterLoads++;
+    if (!online) throw StateError('offline');
+    return _chapter(bookId, chapter);
+  }
+
+  @override
+  Future<void> prefetch(String bookId, int chapter) async {}
+
+  @override
+  Future<BooksCacheInfo> cacheInfo() async => BooksCacheInfo.empty;
+
+  @override
+  Future<void> clearCache() async {}
+
+  @override
+  String coverUrl(String bookId, {bool thumb = false}) => 'cover://$bookId';
+
+  @override
+  String? audioUrl(String bookId, int chapter, String pid, {bool zh = false}) =>
+      null;
+}
+
+void main() {
+  late Directory temp;
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('book-offline-test-');
+  });
+
+  tearDown(() {
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  });
+
+  Directory cacheRoot() =>
+      Directory('${temp.path}${Platform.pathSeparator}books-cache');
+
+  BookOfflineManager buildManager(
+    BooksSource source, {
+    Future<List<int>> Function(String path)? fetch,
+  }) =>
+      BookOfflineManager(
+        source,
+        BooksAssetCache(
+          fetch ??
+              (path) async => switch (path) {
+                    _ => <int>[1, 2],
+                  },
+          cacheDirectory: () async => temp,
+        ),
+        cacheDirectory: () async => temp,
+      );
+
+  test('全部成功：写离线标记，status 变为就绪', () async {
+    final source = _FakeSource();
+    final manager = buildManager(source);
+
+    expect(await manager.status('b1').then((s) => s.ready), isFalse);
+
+    final result = await manager.prepare(_book('b1', 3));
+    expect(result.success, isTrue);
+    expect(result.done, 3);
+    expect(source.chapterLoads, 3);
+
+    final status = await manager.status('b1');
+    expect(status.ready, isTrue);
+    expect(status.chapters, 3);
+    expect(status.assets, 3, reason: '2 封面 + 1 插画');
+    expect(status.at, isNotNull);
+  });
+
+  test('进度回调逐章上报', () async {
+    final manager = buildManager(_FakeSource());
+    final progress = <int>[];
+    await manager.prepare(_book('b1', 3), onProgress: (d, t) => progress.add(d));
+    expect(progress, <int>[1, 2, 3]);
+  });
+
+  test('章节下载失败：返回失败且不写标记', () async {
+    final source = _FakeSource()..online = false;
+    final manager = buildManager(source);
+
+    final result = await manager.prepare(_book('b1', 3));
+    expect(result.success, isFalse);
+    expect(result.error, isNotNull);
+    expect(
+      await manager.status('b1').then((s) => s.ready),
+      isFalse,
+      reason: '失败不应写离线标记',
+    );
+  });
+
+  test('资产下载失败：返回失败且不写标记', () async {
+    final manager = buildManager(
+      _FakeSource(),
+      fetch: (path) async {
+        // ignore: avoid_print
+        print('FETCH $path');
+        if (path.endsWith('plates/1.webp')) throw StateError('404');
+        return <int>[1];
+      },
+    );
+
+    final result = await manager.prepare(_book('b1', 2));
+    // ignore: avoid_print
+    print('DBG success=${result.success} error=${result.error}');
+    expect(result.success, isFalse);
+    expect(result.error, isA<BooksOfflineAssetException>());
+    expect(await manager.status('b1').then((s) => s.ready), isFalse);
+  });
+
+  test('非法 bookId 不写标记、状态恒为未就绪', () async {
+    final manager = buildManager(_FakeSource());
+    expect(await manager.status('../evil').then((s) => s.ready), isFalse);
+    expect(cacheRoot().existsSync(), isFalse, reason: '非法 id 不应创建目录');
+  });
+
+  test('集成：CachedBooksSource 已缓存整书后断网，prepare 仍成功（磁盘回退）', () async {
+    final inner = _FakeSource();
+    final cached = CachedBooksSource(
+      inner,
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 12,
+    );
+    final manager = BookOfflineManager(
+      cached,
+      BooksAssetCache((path) async => <int>[1], cacheDirectory: () async => temp),
+      cacheDirectory: () async => temp,
+    );
+
+    // 先在线预热全部章节并落盘。
+    inner.online = true;
+    final online = await manager.prepare(_book('b1', 5));
+    expect(online.success, isTrue);
+
+    // 断网：清掉标记后重新 prepare，章节走磁盘副本，仍应成功。
+    final marker =
+        File('${cacheRoot().path}${Platform.pathSeparator}offline'
+        '${Platform.pathSeparator}b1.json');
+    marker.deleteSync();
+    inner.online = false;
+    final offline = await manager.prepare(_book('b1', 5));
+    expect(offline.success, isTrue, reason: '已缓存章节离线可读，prepare 应成功');
+    expect(await manager.status('b1').then((s) => s.ready), isTrue);
+  });
+}

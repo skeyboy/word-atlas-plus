@@ -8,4 +8,6 @@ export 'src/impl/local_atlas_source.dart';
 export 'src/impl/remote_atlas_source.dart';
 export 'src/impl/remote_books_source.dart';
 export 'src/impl/remote_reading_source.dart';
+export 'src/impl/book_offline_manager.dart';
+export 'src/impl/books_asset_cache.dart';
 export 'src/di/network_module.dart';

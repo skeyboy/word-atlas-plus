@@ -5,6 +5,8 @@ import 'package:word_atlas_core/core.dart';
 import '../api/atlas_api.dart';
 import '../api/books_api.dart';
 import '../api/reading_api.dart';
+import '../impl/book_offline_manager.dart';
+import '../impl/books_asset_cache.dart';
 import '../impl/remote_books_source.dart';
 import '../impl/remote_reading_source.dart';
 
@@ -33,4 +35,25 @@ abstract class NetworkModule {
 
   @lazySingleton
   ReadingSource readingSource(ReadingApi api) => RemoteReadingSource(api);
+
+  /// Books 资产（封面 / 插画）磁盘缓存；宿主可传入 path_provider 的
+  /// 应用支持目录（booksCacheSupportDirectory）以替换系统临时目录兜底。
+  @lazySingleton
+  BooksAssetCache booksAssetCache(Dio dio) => BooksAssetCache(
+        (path) async {
+          final res = await dio.get<List<int>>(
+            path,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          return res.data ?? const <int>[];
+        },
+      );
+
+  /// 整书离线包预生成；宿主应传入 booksCacheSupportDirectory 保持目录一致。
+  @lazySingleton
+  BookOfflineManager bookOfflineManager(
+    BooksSource source,
+    BooksAssetCache assets,
+  ) =>
+      BookOfflineManager(source, assets);
 }
