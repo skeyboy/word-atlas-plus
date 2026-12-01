@@ -158,7 +158,8 @@ abstract class AppSettings with _$AppSettings {
     @Default(false) bool planAuto,
     /// 学习路线：sequential 按难度顺序 / topic 按话题成组。
     @Default('sequential') String route,
-    /// 学习路线选中的话题（route=topic 时生效，空串表示不限）。
+    /// 学习路线选中的话题索引（`AtlasInfo.topics` 下标字符串，
+    /// 与 `WordRef.topic` 同一套索引；`route=topic` 时生效，空串表示不限）。
     @Default('') String routeTopic,
     /// 复习时先回想：先隐藏图片/释义/例句，作答后展开。
     @Default(true) bool recall,
