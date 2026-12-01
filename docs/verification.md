@@ -567,3 +567,60 @@ adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
 | **合计** | **376** | 批次 1 的 360 → 376 |
 
 > 终验：全仓 `flutter analyze --no-pub` No issues；12 包/宿主 376 条测试全绿；i18n 回填后 feature_books/learn/today analyze 复验通过。
+
+---
+
+## 12. 2026-12-01 批次 3 验证（X1–X4：learn 测试 / Practice 对齐 / 离线容量 / APK 诊断）
+
+#### 12.1 X1 feature_learn 测试基建
+
+- `pubspec.yaml` dev_dependencies 新增 `flutter_test` + `test`；新增 `test/learn_controller_exempt_test.dart` 4 条：
+  exempt=true 评分不写 cards / r-c-n=0 而 t=5 / mistakes 保留 / 完成分支不回写；exempt=false 对照组 FSRS 正常推进；答错两组都保留错词本但仅普通会话写 cards；SessionIntent.progressExempt 透传落盘 + JSON 往返 + 意图一次性消费 + 冷启动恢复保持 exempt。
+- 零可测性重构：controller 依赖全部可 override（ProviderContainer + FakeProgressStore/FakeAtlasSource）。
+- 结果：feature_learn analyze No issues、test 4/4（原 0）。
+
+#### 12.2 X2 Practice 模块线上对齐
+
+- P3b：`kTypingHistoryLimit=500` + 纯函数 `appendTypingRound`（新成绩插最前、裁到最近 500），`Progress.typing` 为列表无需 schema 迁移；页面副标题明示「练习成绩单独记录，不计入单词复习进度」。
+- P1：`PracticeScope`（recent/mistakes/saved/path）+ `practicePoolIds`/`pickPracticeIds`（recent 按 CardState.last 降序、mistakes 取 progress.mistakes、saved 取 bookmarks、path 取 CEFR ≥ startLevel 前 400；过滤词库外 id）；默认有学习记录→recent，否则→path；provider 参数改 `practiceKey(mode,scope)` 编码串避免 family 签名变更。
+- P2：`practice_judge.dart` 归一（中文标点/弯引号/全角/空白/小写）+ 编辑距离 DP 对齐（ok/wrong/extra/missed + variant/near/merged）+ score/bestRun + 六档反馈。**纯函数已交付并单测，未接 UI**。
+- i18n：`practice.scope*`、`practice.notCounted`、`practice.empty`、`practice.judge.*` 已落地（zh/en），practice_page UI 全量消费 t。
+- 结果：feature_practice analyze No issues、test 24/24（原 0）。
+- 未做（明确）：每轮 10 题、完整英美变体表、P3 句集/模式/逐词着色、P4 雅思专项、P2 judge 接线。
+
+#### 12.3 X3 离线包专用容量策略
+
+- storage `CachedBooksSource.ensureOfflinePackCapacity({chapters})`：只增不减、幂等，至少 64 章/24MiB（384 KiB/章），章节数 >64 同比放大；默认 12 章/3MiB 不变。
+- network `BookOfflineManager` 新增 `configureCapacity` 回调（宿主把 storage 扩容能力注入，network 仍不依赖 storage）；未注入保持旧行为。新增 `BooksOfflineCapacityException` + hint：容量不足快速失败零下载；注入回调时 prepare 追加落盘章节二次校验。
+- feature_books：容量说明常驻缓存面板、容量不足专项 SnackBar；i18n `books.offlineCapacityCaption/offlineDownloadFailed` 等已落地（UI 层消费 t，纯逻辑保留中文基线）。
+- 两宿主 di.dart 已接线 `configureCapacity`（`appLocator<BooksSource>() is CachedBooksSource` → `ensureOfflinePackCapacity`）。
+- 结果：storage 31（+3）、network 36（+4）、feature_books 19（+2）。
+- 取舍：扩容只增不减，下载过整书离线包后实例 LRU 长期保持 64 章/24MiB。
+
+#### 12.4 X4 Android APK 构建诊断（结论）
+
+- 根目录直调 `flutter build apk` 报 `Target file "lib/main.dart" not found`——需在 apps/mobile 子目录执行。
+- apps/mobile 在 Parallels 共享盘（UNC `\Mac\PSSD\...`）构建报 `Execution failed for task ':app:compileFlutterBuildRelease' > UNC path is missing hostname: \`：**Flutter Gradle 不支持 UNC 路径**，属环境限制非代码缺陷。
+- 复制到本地 NTFS（`C:\Users\lee\wa-build-test`）后构建首次遇 X2 中间态 `PracticeScope` 编译失败；代码稳定后复验进行中，结论见交付消息。
+
+#### 12.5 测试矩阵（批次 3 终验）
+
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 62 | — |
+| packages/network | 36 | +4 容量配置 / 快速失败 / 二次校验 |
+| packages/storage | 31 | +3 扩容幂等 / 只增不减 / 超限放大 |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 80 | — |
+| packages/feature_learn | 4 | +4 新测试基建 |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 19 | +2 容量说明 / 失败提示 |
+| packages/feature_galaxy | 60 | — |
+| packages/feature_atlas | 24 | — |
+| packages/feature_practice | 24 | +24 新测试基建（500 条 / 选词 / judge） |
+| packages/ui_kit | 40 | — |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **413** | 批次 2 的 376 → 413 |
+
+> 终验：全仓 `flutter analyze --no-pub` No issues；14 包/宿主 413 条测试全绿。

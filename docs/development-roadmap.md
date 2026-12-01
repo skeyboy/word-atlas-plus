@@ -262,3 +262,16 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 2 验收：analyze 0 issue；376 条测试全绿（360 → 376）。明细见 verification.md §11。
 
 **下一批候选**：Android APK 构建失败诊断与修复（阻断级）；feature_learn 测试基建补齐；离线包 LRU 专用容量策略；status() 二值统一三态；真机压测（需设备）。
+
+### §11 批次 3（2026-12-01，learn 测试 / Practice 对齐 / 离线容量 / APK 诊断）
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| feature_learn | X1 测试基建 | ✅ | dev_deps 补 flutter_test/test；4 条 exempt 记账集成测试；零可测性重构 |
+| feature_practice | X2 线上对齐 | ✅ | typing 500 条 + 四档选词范围 + judge 词级判定纯函数（未接 UI）；24 条测试 |
+| storage/network/books | X3 离线专用容量 | ✅ | 64 章/24MiB 只增不减扩容 + configureCapacity 回调 + 容量不足快速失败；两宿主 DI 接线 |
+| 构建 | X4 APK 诊断 | ⚠ | 根因：UNC 路径不被 Flutter Gradle 支持（非代码缺陷）；本地 NTFS 副本复验中 |
+
+> 批次 3 验收：analyze 0 issue；413 条测试全绿（376 → 413）。明细见 verification.md §12。
+
+**下一批候选**：Practice P2 judge 纯函数接 UI + P3 句集/模式；英美变体表补全（需业务数据）；Android APK 在 NTFS 本地路径的最终构建确认；iOS 真机压测 / 后台音频（需 macOS+设备）；离线包 LRU 容量长期占用的退出策略。
