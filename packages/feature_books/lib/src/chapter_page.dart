@@ -1393,12 +1393,12 @@ class _OfflinePackButton extends ConsumerWidget {
       final messenger = ScaffoldMessenger.of(context);
       if (result.success) {
         messenger.showSnackBar(
-          SnackBar(content: const Text('离线包已就绪，无网络也可阅读本书。')),
+          SnackBar(content: Text(t.books.offlineDone)),
         );
       } else {
-        messenger.showSnackBar(
-          SnackBar(content: const Text('离线包下载失败，请检查网络后重试。')),
-        );
+        // X3：容量不足给出专项提示，不再笼统归因为网络问题。
+        final hint = offlineFailureHint(result) ?? t.books.offlineDownloadFailed;
+        messenger.showSnackBar(SnackBar(content: Text(hint)));
       }
     });
 
@@ -1458,24 +1458,34 @@ class _OfflinePackSummary extends ConsumerWidget {
     final offline = ref.watch(offlinePackStateProvider(bookId)).value;
     final progress = ref.watch(offlinePackDownloaderProvider(bookId)).progress;
     final muted = TextStyle(fontSize: 12, color: AppColors.muted);
+    final Widget status;
     if (progress != null) {
-      return Text(
+      status = Text(
         t.books.offlineDownloading
             .replaceAll('{done}', '${progress.$1}')
             .replaceAll('{total}', '${progress.$2}'),
         style: TextStyle(fontSize: 12, color: AppColors.gold),
       );
-    }
-    if (offline == null) {
-      return Text(
+    } else if (offline == null) {
+      status = Text(
         t.books.offlinePackSummary
             .replaceAll('{status}', t.books.offlineNotDownloaded),
         style: muted,
       );
+    } else {
+      status = Text(
+        t.books.offlinePackSummary.replaceAll('{status}', offline.i18nLabel),
+        style: muted,
+      );
     }
-    return Text(
-      t.books.offlinePackSummary.replaceAll('{status}', offline.i18nLabel),
-      style: muted,
+    // X3：容量说明常驻缓存面板，避免用户对「部分缓存」误判为网络故障。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        status,
+        const SizedBox(height: 4),
+        Text(offlineCapacityCaptionI18n(), style: muted),
+      ],
     );
   }
 }

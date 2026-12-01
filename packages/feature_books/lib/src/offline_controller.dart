@@ -91,6 +91,34 @@ Future<OfflinePackState> offlinePackState(Ref ref, String bookId) async {
   return OfflinePackState.fromCoverage(coverage);
 }
 
+/// 缓存面板展示的离线专用容量说明（X3，内联中文过渡，待 i18n 回填）。
+///
+/// 数值与 network/storage 的离线容量基线保持一致；宿主注入扩容回调后，
+/// 下载整书离线包时会自动把磁盘 LRU 扩容到该量级。
+String offlineCapacityCaption() =>
+    '离线专用容量：最多 ${BookOfflineManager.offlinePackDiskLimitChapters} 章 / '
+    '${BookOfflineManager.offlinePackDiskLimitBytes ~/ (1024 * 1024)} MiB'
+    '（下载整书离线包时自动扩容）';
+
+/// UI 层本地化容量说明（纯逻辑 [offlineCapacityCaption] 保留中文基线供单测）。
+String offlineCapacityCaptionI18n() => t.books.offlineCapacityCaption
+    .replaceAll('{chapters}', '${BookOfflineManager.offlinePackDiskLimitChapters}')
+    .replaceAll(
+      '{mb}',
+      '${BookOfflineManager.offlinePackDiskLimitBytes ~/ (1024 * 1024)}',
+    );
+
+/// 续传 / 下载失败时给 UI 的明确提示（X3，纯逻辑便于单测）。
+///
+/// 容量不足返回专项文案（而非笼统的「检查网络」），其余失败返回 null
+/// 让调用方沿用既有网络失败提示。
+String? offlineFailureHint(BookOfflineResult? result) {
+  if (result == null || result.success) return null;
+  final error = result.error;
+  if (error is BooksOfflineCapacityException) return error.hint;
+  return null;
+}
+
 /// 单本书离线包的下载状态：进行中进度与最近一次结果。
 class OfflinePackUi {
   const OfflinePackUi({this.progress, this.result});

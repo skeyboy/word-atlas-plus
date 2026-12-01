@@ -79,6 +79,13 @@ class _FakeSource implements BooksSource {
       null;
 }
 
+/// 只暴露磁盘章节容量（鸭子类型）的假源，用于验证容量不足快速失败。
+class _FakeSourceWithCapacity extends _FakeSource {
+  _FakeSourceWithCapacity(this.diskLimitChapters);
+
+  final int diskLimitChapters;
+}
+
 void main() {
   late Directory temp;
 
@@ -331,6 +338,105 @@ void main() {
     expect(coverage.marked, isTrue);
     expect(coverage.cachedChapters, isEmpty);
     expect(coverage.complete, isFalse);
+  });
+
+  BookOfflineManager buildExpandedManager(
+    CachedBooksSource cached, {
+    Future<void> Function(int, int)? configureCapacity,
+  }) =>
+      BookOfflineManager(
+        cached,
+        BooksAssetCache((path) async => <int>[1, 2], cacheDirectory: () async => temp),
+        cacheDirectory: () async => temp,
+        configureCapacity: configureCapacity,
+      );
+
+  test('X3：注入扩容回调后 27 章整书 prepare 成功且覆盖完整', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+      diskLimitBytes: 1024,
+    );
+    final capacityCalls = <(int, int)>[];
+    final manager = buildExpandedManager(
+      cached,
+      configureCapacity: (chapters, bytes) async {
+        capacityCalls.add((chapters, bytes));
+        cached.ensureOfflinePackCapacity(chapters: chapters);
+      },
+    );
+
+    final result = await manager.prepare(_book('b1', 27));
+    expect(result.success, isTrue, reason: '${result.error}');
+    expect(result.done, 27);
+    expect(capacityCalls, <(int, int)>[(27, 27 * 384 * 1024)]);
+    final coverage = await manager.offlineCoverage('b1');
+    expect(coverage.complete, isTrue);
+    expect(coverage.cachedCount, 27);
+  });
+
+  test('X3：注入扩容回调后 refreshOfflinePack 续传恢复整书', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+      diskLimitBytes: 1024,
+    );
+    // 先用未注入回调的 manager 生成（此时 LRU 只留 2 章，标记仍为 3 章）。
+    final seed = buildExpandedManager(cached);
+    final book = _book('b1', 3);
+    expect((await seed.prepare(book)).success, isTrue);
+    expect((await seed.offlineCoverage('b1')).partial, isTrue);
+
+    final manager = buildExpandedManager(
+      cached,
+      configureCapacity: (chapters, bytes) async {
+        cached.ensureOfflinePackCapacity(chapters: chapters);
+      },
+    );
+    final result = await manager.refreshOfflinePack('b1', book: book);
+    expect(result.success, isTrue, reason: '${result.error}');
+    expect((await manager.offlineCoverage('b1')).complete, isTrue);
+  });
+
+  test('X3：扩容回调失败时 prepare 明确报容量不足且不下载章节', () async {
+    final source = _FakeSource();
+    final manager = buildExpandedManager(
+      CachedBooksSource(source, cacheDirectory: () async => temp),
+      configureCapacity: (_, __) async => throw StateError('no disk'),
+    );
+
+    final result = await manager.prepare(_book('b1', 3));
+    expect(result.success, isFalse);
+    expect(result.error, isA<BooksOfflineCapacityException>());
+    final error = result.error! as BooksOfflineCapacityException;
+    expect(error.reason, contains('no disk'));
+    expect(error.hint, contains('离线专用容量配置失败'));
+    expect(source.chapterLoads, 0, reason: '容量失败应在下载前返回');
+  });
+
+  test('X3：扩容后容量仍不足时 prepare 快速失败并给出可用章数', () async {
+    // 鸭子类型暴露 diskLimitChapters 但扩容回调未真正扩容。
+    final source = _FakeSourceWithCapacity(2);
+    final manager = BookOfflineManager(
+      source,
+      BooksAssetCache((path) async => <int>[1], cacheDirectory: () async => temp),
+      cacheDirectory: () async => temp,
+      configureCapacity: (_, __) async {},
+    );
+
+    final result = await manager.prepare(_book('b1', 3));
+    expect(result.success, isFalse);
+    expect(source.chapterLoads, 0);
+    final error = result.error;
+    expect(error, isA<BooksOfflineCapacityException>());
+    final capacity = error! as BooksOfflineCapacityException;
+    expect(capacity.required, 3);
+    expect(capacity.available, 2);
+    expect(capacity.hint, contains('最多 2 章，本书 3 章'));
   });
 
   test('集成：CachedBooksSource 已缓存整书后断网，prepare 仍成功（磁盘回退）', () async {

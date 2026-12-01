@@ -44,14 +44,25 @@ class _DiskEntry {
 /// - [loadChapter]：内存 → 磁盘 → 网络；网络失败但有磁盘副本时返回缓存（离线可读）。
 /// - [prefetch]：只落磁盘、不占内存、不抛异常，同章并发去重。
 /// - 磁盘淘汰按最近最少使用（[index.json] 记录 lastUsed）。
+/// - [ensureOfflinePackCapacity]：整书离线包场景临时扩容磁盘 LRU（只增不减），
+///   默认容量与行为保持不变，旧测试与调用方无需修改。
 class CachedBooksSource implements BooksSource {
   CachedBooksSource(
     this._inner, {
     Future<Directory> Function()? cacheDirectory,
     this.memoryLimit = 4,
-    this.diskLimitChapters = 12,
-    this.diskLimitBytes = 3 * 1024 * 1024,
-  }) : _cacheDirectory = cacheDirectory ?? _fallbackCacheDirectory;
+    int diskLimitChapters = 12,
+    int diskLimitBytes = 3 * 1024 * 1024,
+  })  : _diskLimitChapters = diskLimitChapters,
+        _diskLimitBytes = diskLimitBytes,
+        _cacheDirectory = cacheDirectory ?? _fallbackCacheDirectory;
+
+  /// 整书离线包专用容量基线：64 章 / 24 MiB。
+  ///
+  /// 依据：现有书目最长约 27 章（《小王子》），单章 JSON 实测远小于 1 MiB，
+  /// 64 章留 2 倍以上章节余量，24 MiB 按 384 KiB/章折算留同等字节余量。
+  static const int offlinePackDiskLimitChapters = 64;
+  static const int offlinePackDiskLimitBytes = 24 * 1024 * 1024;
 
   final BooksSource _inner;
   final Future<Directory> Function() _cacheDirectory;
@@ -59,11 +70,42 @@ class CachedBooksSource implements BooksSource {
   /// 内存中最多保留的章节数。
   final int memoryLimit;
 
-  /// 磁盘最多保留的章节数。
-  final int diskLimitChapters;
+  int _diskLimitChapters;
+  int _diskLimitBytes;
 
-  /// 磁盘最多占用的字节数。
-  final int diskLimitBytes;
+  /// 磁盘最多保留的章节数（可被 [ensureOfflinePackCapacity] 上调）。
+  int get diskLimitChapters => _diskLimitChapters;
+
+  /// 磁盘最多占用的字节数（可被 [ensureOfflinePackCapacity] 上调）。
+  int get diskLimitBytes => _diskLimitBytes;
+
+  /// 为整书离线包扩容磁盘 LRU：只增不减、幂等，不改变默认容量。
+  ///
+  /// [chapters] 为待打包书籍章节数；扩容后至少可容纳该章数，
+  /// 且不低于 [offlinePackDiskLimitChapters]/[offlinePackDiskLimitBytes]。
+  /// 字节上限按 384 KiB/章同比放大，避免章节数多时字节上限先触发淘汰。
+  /// 返回是否发生了真实上调。
+  bool ensureOfflinePackCapacity({required int chapters}) {
+    if (chapters <= 0) return false;
+    final targetChapters = chapters > offlinePackDiskLimitChapters
+        ? chapters
+        : offlinePackDiskLimitChapters;
+    final scaledBytes =
+        (offlinePackDiskLimitBytes / offlinePackDiskLimitChapters * targetChapters)
+            .round();
+    final targetBytes = scaledBytes > offlinePackDiskLimitBytes
+        ? scaledBytes
+        : offlinePackDiskLimitBytes;
+    final expanded = targetChapters > _diskLimitChapters ||
+        targetBytes > _diskLimitBytes;
+    if (targetChapters > _diskLimitChapters) {
+      _diskLimitChapters = targetChapters;
+    }
+    if (targetBytes > _diskLimitBytes) {
+      _diskLimitBytes = targetBytes;
+    }
+    return expanded;
+  }
 
   /// 访问顺序 LRU：最近访问的 key 在末尾。
   final LinkedHashMap<String, Chapter> _memory = LinkedHashMap<String, Chapter>();

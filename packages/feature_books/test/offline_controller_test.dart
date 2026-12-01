@@ -281,6 +281,28 @@ void main() {
     expect(state.phase, OfflinePackPhase.partial);
   });
 
+  test('X3：offlineCapacityCaption 展示离线专用容量基线', () {
+    final caption = offlineCapacityCaption();
+    expect(caption, contains('64 章'));
+    expect(caption, contains('24 MiB'));
+    expect(caption, contains('自动扩容'));
+  });
+
+  test('X3：offlineFailureHint 容量不足给专项提示，其他失败保持 null', () {
+    final capacity = BookOfflineResult.failure(
+      done: 2,
+      total: 3,
+      error: const BooksOfflineCapacityException(required: 3, available: 2),
+    );
+    expect(offlineFailureHint(capacity), contains('最多 2 章，本书 3 章'));
+    expect(
+      offlineFailureHint(BookOfflineResult.failure(done: 0, total: 3, error: StateError('offline'))),
+      isNull,
+    );
+    expect(offlineFailureHint(BookOfflineResult.success(done: 3, total: 3)), isNull);
+    expect(offlineFailureHint(null), isNull);
+  });
+
   test('网络失败：下载结果为失败且状态未就绪', () async {
     final container = containerWith(buildManager(_FakeSource()..online = false));
     addTearDown(container.dispose);

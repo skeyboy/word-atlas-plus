@@ -99,12 +99,31 @@ class BookOfflineResult {
 /// CachedBooksSource 的磁盘 LRU（默认 12 章 / 3 MiB）可能淘汰部分章节，
 /// 因此 [offlineCoverage] 以磁盘实际章节为准，[refreshOfflinePack] 负责续传。
 class BookOfflineManager {
-  BookOfflineManager(this._source, this._assets, {Future<Directory> Function()? cacheDirectory})
-    : _cacheDirectory = cacheDirectory ?? BooksAssetCache.fallbackCacheDirectory;
+  BookOfflineManager(
+    this._source,
+    this._assets, {
+    Future<Directory> Function()? cacheDirectory,
+
+    /// 整书离线包预生成 / 续传前的容量扩容钩子（X3）。
+    ///
+    /// network 不依赖 storage：由宿主把 [BooksSource] 的离线专用容量能力
+    /// （如 CachedBooksSource.ensureOfflinePackCapacity）绑定到本回调。
+    /// 两个参数分别为「本书章节数」与「建议字节上限」；未注入时保持旧行为。
+    Future<void> Function(int chapters, int bytes)? configureCapacity,
+  })  : _cacheDirectory = cacheDirectory ?? BooksAssetCache.fallbackCacheDirectory,
+        _configureCapacity = configureCapacity;
 
   final BooksSource _source;
   final BooksAssetCache _assets;
   final Future<Directory> Function() _cacheDirectory;
+  final Future<void> Function(int chapters, int bytes)? _configureCapacity;
+
+  /// 离线专用容量基线（与 storage CachedBooksSource 保持一致）。
+  static const int offlinePackDiskLimitChapters = 64;
+  static const int offlinePackDiskLimitBytes = 24 * 1024 * 1024;
+
+  /// 传给 [configureCapacity] 的单章字节预算：24 MiB / 64 章 = 384 KiB。
+  static const int offlinePackBytesPerChapter = 384 * 1024;
 
   /// 资产缓存（封面 / 插画），供 UI 单独使用。
   BooksAssetCache get assets => _assets;
@@ -170,6 +189,8 @@ class BookOfflineManager {
       );
     }
     final total = coverage.totalChapters;
+    final capacityFailure = await _prepareCapacity(total);
+    if (capacityFailure != null) return capacityFailure;
     final cached = coverage.cachedChapters.toSet();
     var done = 0;
     try {
@@ -188,12 +209,16 @@ class BookOfflineManager {
       // 二次校验：确保章节确实落盘（内存命中但磁盘缺失时不会误报成功）。
       final verified = await offlineCoverage(bookId);
       if (!verified.complete) {
+        final available = _capacityChapters();
+        final Object error = available != null && available < total
+            ? BooksOfflineCapacityException(required: total, available: available)
+            : BooksOfflineRefreshException(
+                '修复后仍有 ${verified.cachedCount}/$total 章在磁盘，请重试',
+              );
         return BookOfflineResult.failure(
           done: done,
           total: total,
-          error: BooksOfflineRefreshException(
-            '修复后仍有 ${verified.cachedCount}/$total 章在磁盘，请重试',
-          ),
+          error: error,
         );
       }
       await _writeMarker(
@@ -221,12 +246,31 @@ class BookOfflineManager {
     void Function(int done, int total)? onProgress,
   }) async {
     final total = book.chapterCount;
+    final capacityFailure = await _prepareCapacity(total);
+    if (capacityFailure != null) return capacityFailure;
     var done = 0;
     try {
       for (var n = 1; n <= total; n++) {
         await _source.loadChapter(book.id, n);
         done = n;
         onProgress?.call(n, total);
+      }
+      // 注入扩容钩子时二次校验真实落盘章节，避免磁盘 LRU 淘汰后误报成功。
+      if (_configureCapacity != null) {
+        final verified = await _queriedChapters(book.id);
+        if (verified != null && verified.length < total) {
+          final available = _capacityChapters();
+          final Object error = available != null && available < total
+              ? BooksOfflineCapacityException(required: total, available: available)
+              : BooksOfflineRefreshException(
+                  '预生成后仍有 ${verified.length}/$total 章在磁盘，请重试',
+                );
+          return BookOfflineResult.failure(
+            done: done,
+            total: total,
+            error: error,
+          );
+        }
       }
       final assetPaths = await _assetPaths(book.id, book: book);
       for (final path in assetPaths) {
@@ -261,7 +305,11 @@ class BookOfflineManager {
 
   /// network 不依赖 storage 包：宿主注入的 CachedBooksSource 提供按书查询时
   /// 用鸭子类型读取真实磁盘章节，其余数据源按无缓存处理。
-  Future<List<int>> _cachedChapters(String bookId) async {
+  Future<List<int>> _cachedChapters(String bookId) async =>
+      await _queriedChapters(bookId) ?? const <int>[];
+
+  /// 与 [_cachedChapters] 同源，但区分「不支持查询」（null）与「查询为空」。
+  Future<List<int>?> _queriedChapters(String bookId) async {
     final dynamic source = _source;
     try {
       final value = await source.cachedChapterKeysFor(bookId);
@@ -273,7 +321,46 @@ class BookOfflineManager {
     } on Object {
       // 查询失败按空覆盖处理，避免误报就绪。
     }
-    return const <int>[];
+    return null;
+  }
+
+  /// 预生成 / 续传前调用宿主注入的扩容钩子；未注入时保持旧行为。
+  /// 返回非 null 表示应直接以容量失败结束，不再下载章节。
+  Future<BookOfflineResult?> _prepareCapacity(int total) async {
+    final configure = _configureCapacity;
+    if (configure == null) return null;
+    try {
+      await configure(total, total * offlinePackBytesPerChapter);
+    } on Object catch (e) {
+      return BookOfflineResult.failure(
+        done: 0,
+        total: total,
+        error: BooksOfflineCapacityException(required: total, reason: '$e'),
+      );
+    }
+    final available = _capacityChapters();
+    if (available != null && available < total) {
+      return BookOfflineResult.failure(
+        done: 0,
+        total: total,
+        error: BooksOfflineCapacityException(required: total, available: available),
+      );
+    }
+    return null;
+  }
+
+  /// 鸭子类型读取数据源的磁盘章节容量；非缓存数据源返回 null。
+  int? _capacityChapters() {
+    final dynamic source = _source;
+    try {
+      final value = source.diskLimitChapters;
+      if (value is int) return value;
+    } on NoSuchMethodError {
+      // 非 CachedBooksSource 无磁盘容量概念。
+    } on Object {
+      // 容量读取失败按未知处理。
+    }
+    return null;
   }
 
   /// 修复所需资产路径：优先用 [book] 元数据，其次标记中记录的路径，
@@ -365,4 +452,32 @@ class BooksOfflineRefreshException implements Exception {
 
   @override
   String toString() => '离线包修复失败：$message';
+}
+
+/// 离线包磁盘容量不足（扩容钩子失败或扩容后仍装不下整书，X3）。
+class BooksOfflineCapacityException implements Exception {
+  const BooksOfflineCapacityException({
+    required this.required,
+    this.available,
+    this.reason,
+  });
+
+  /// 本书需要的章节数。
+  final int required;
+
+  /// 数据源当前最多可容纳的章节数；未知时为 null。
+  final int? available;
+
+  /// 扩容钩子自身失败的原因（可选）。
+  final String? reason;
+
+  /// 供 UI 直接显示的中文提示（内联过渡，待 i18n 回填）。
+  String get hint => reason != null
+      ? '离线专用容量配置失败：$reason，请重试或联系管理员'
+      : '磁盘容量不足（最多 ${available ?? '未知'} 章，本书 $required 章），'
+          '请开启离线专用容量后重试';
+
+  @override
+  String toString() =>
+      '离线包磁盘容量不足：需要 $required 章，当前 ${available ?? '未知'} 章';
 }

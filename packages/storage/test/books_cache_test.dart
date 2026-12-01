@@ -253,4 +253,62 @@ void main() {
     expect(chapterFile('b1', 1).existsSync(), isFalse);
     expect(cache.lastLoadServedFromCache, isFalse);
   });
+
+  test('ensureOfflinePackCapacity：默认容量保持 12/3MiB，扩容后只增不减且幂等', () {
+    final cache = build(_FakeSource());
+    expect(cache.diskLimitChapters, 12);
+    expect(cache.diskLimitBytes, 3 * 1024 * 1024);
+
+    expect(cache.ensureOfflinePackCapacity(chapters: 27), isTrue);
+    expect(
+      cache.diskLimitChapters,
+      CachedBooksSource.offlinePackDiskLimitChapters,
+    );
+    expect(cache.diskLimitBytes, CachedBooksSource.offlinePackDiskLimitBytes);
+
+    // 已扩容时重复调用不再上调；传入更小章节数也不会缩容。
+    expect(cache.ensureOfflinePackCapacity(chapters: 27), isFalse);
+    expect(cache.ensureOfflinePackCapacity(chapters: 1), isFalse);
+    expect(cache.diskLimitChapters, 64);
+    expect(cache.diskLimitBytes, 24 * 1024 * 1024);
+
+    // 章节数超过基线时继续放大，字节上限同比放大。
+    final large = build(_FakeSource(), diskLimitChapters: 2, diskLimitBytes: 1024);
+    expect(large.ensureOfflinePackCapacity(chapters: 100), isTrue);
+    expect(large.diskLimitChapters, 100);
+    expect(large.diskLimitBytes, greaterThan(24 * 1024 * 1024));
+  });
+
+  test('ensureOfflinePackCapacity：小容量下 27 章整书可全部落盘', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2, diskLimitBytes: 1024);
+    for (var n = 1; n <= 27; n++) {
+      await cache.prefetch('little-prince', n);
+    }
+    expect(
+      await cache.cachedChapterKeysFor('little-prince'),
+      hasLength(2),
+      reason: '默认小容量只能留下 2 章',
+    );
+
+    expect(cache.ensureOfflinePackCapacity(chapters: 27), isTrue);
+    for (var n = 1; n <= 27; n++) {
+      await cache.prefetch('little-prince', n);
+    }
+    expect(
+      await cache.cachedChapterKeysFor('little-prince'),
+      List<int>.generate(27, (i) => i + 1),
+      reason: '扩容后整书 27 章应全部可达',
+    );
+    for (var n = 1; n <= 27; n++) {
+      expect(chapterFile('little-prince', n).existsSync(), isTrue);
+    }
+  });
+
+  test('ensureOfflinePackCapacity：非法章数不改变容量', () {
+    final cache = build(_FakeSource(), diskLimitChapters: 2, diskLimitBytes: 1024);
+    expect(cache.ensureOfflinePackCapacity(chapters: 0), isFalse);
+    expect(cache.ensureOfflinePackCapacity(chapters: -3), isFalse);
+    expect(cache.diskLimitChapters, 2);
+    expect(cache.diskLimitBytes, 1024);
+  });
 }
