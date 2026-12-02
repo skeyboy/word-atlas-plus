@@ -1,8 +1,7 @@
-gradle-wrapper.jar
+# Gradle wrapper 需入库，CI 才能在新 checkout 上直接构建 release APK。
+# local.properties / GeneratedPluginRegistrant.java 仍由本机或 Flutter 工具生成。
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/
