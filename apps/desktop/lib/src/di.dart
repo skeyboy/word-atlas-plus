@@ -106,6 +106,12 @@ Future<void> configureDependencies() async {
             s.ensureOfflinePackCapacity(chapters: chapters);
           }
         },
+        releaseOfflineCapacity: () async {
+          final s = appLocator<BooksSource>();
+          if (s is CachedBooksSource) {
+            await s.restoreDefaultCapacity(deleteOverflow: true);
+          }
+        },
       ),
     );
   }
