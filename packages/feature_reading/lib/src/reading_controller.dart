@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'reading_quiz_logic.dart';
@@ -9,6 +10,13 @@ part 'reading_controller.g.dart';
 /// 短文数据源由宿主 DI 容器提供。
 @riverpod
 ReadingSource readingSource(Ref ref) => appLocator<ReadingSource>();
+
+/// Reading 离线包管理器由宿主 DI 提供；未注册时列表隐藏离线入口。
+@riverpod
+ReadingOfflineManager? readingOfflineManager(Ref ref) =>
+    appLocator.isRegistered<ReadingOfflineManager>()
+        ? appLocator<ReadingOfflineManager>()
+        : null;
 
 class ReadingState {
   const ReadingState({
@@ -20,6 +28,9 @@ class ReadingState {
     this.answers = const <int, QuizAnswer>{},
     this.round = 1,
     this.result,
+    this.offlineIds = const <String>{},
+    this.offlineProgress,
+    this.offlineResult,
   });
 
   final List<ReadingMeta> items;
@@ -37,6 +48,15 @@ class ReadingState {
   /// 本轮作答结果；全部有效题答完后写入。
   final ReadingResult? result;
 
+  /// 已缓存（可离线阅读）的文章 id。
+  final Set<String> offlineIds;
+
+  /// 离线包批量下载进度 (done, total)；null 表示未在下载。
+  final (int, int)? offlineProgress;
+
+  /// 最近一次离线包批量下载结果。
+  final ReadingOfflinePackResult? offlineResult;
+
   ReadingState copyWith({
     List<ReadingMeta>? items,
     ReadingDetail? detail,
@@ -50,6 +70,11 @@ class ReadingState {
     int? round,
     ReadingResult? result,
     bool clearResult = false,
+    Set<String>? offlineIds,
+    (int, int)? offlineProgress,
+    bool clearOfflineProgress = false,
+    ReadingOfflinePackResult? offlineResult,
+    bool clearOfflineResult = false,
   }) =>
       ReadingState(
         items: items ?? this.items,
@@ -60,6 +85,12 @@ class ReadingState {
         answers: clearAnswers ? const <int, QuizAnswer>{} : (answers ?? this.answers),
         round: round ?? this.round,
         result: clearResult ? null : (result ?? this.result),
+        offlineIds: offlineIds ?? this.offlineIds,
+        offlineProgress: clearOfflineProgress
+            ? null
+            : (offlineProgress ?? this.offlineProgress),
+        offlineResult:
+            clearOfflineResult ? null : (offlineResult ?? this.offlineResult),
       );
 }
 
@@ -70,11 +101,69 @@ class ReadingController extends _$ReadingController {
     final store = ref.read(progressStoreProvider);
     final settings = store.settings;
     final items = await ref.watch(readingSourceProvider).loadReadingIndex();
+    // 离线角标属于增强信息：磁盘扫描（在共享盘上可能很慢）不得阻塞列表首屏。
+    // 先返回列表，再在后台补齐缓存 id；失败或卸载时静默忽略。
     return ReadingState(
       items: items,
       bilingual: settings.readingBilingual,
       size: settings.readingFontIndex.clamp(0, 4),
     );
+  }
+
+  /// 后台补齐离线角标；不进入 build 的等待链，避免共享盘磁盘扫描拖慢首屏。
+  Future<void> loadOfflineIds() async {
+    final manager = ref.read(readingOfflineManagerProvider);
+    if (manager == null) return;
+    try {
+      final ids = (await manager.cachedIds()).toSet();
+      if (ref.mounted) _patch((s) => s.copyWith(offlineIds: ids));
+    } on Object {
+      // 缓存目录不可读时保留空角标，不影响阅读。
+    }
+  }
+
+  /// 批量预下载当前列表文章；进度与失败篇数写回 state 供列表展示。
+  Future<void> downloadOfflinePack(List<String> ids) async {
+    final manager = ref.read(readingOfflineManagerProvider);
+    if (manager == null || ids.isEmpty) return;
+    if (state.value?.offlineProgress != null) return;
+
+    _patch(
+      (s) => s.copyWith(
+        offlineProgress: (0, ids.length),
+        clearOfflineResult: true,
+      ),
+    );
+    try {
+      final result = await manager.ensureOfflinePack(
+        ids,
+        onProgress: (done, total) {
+          if (ref.mounted) {
+            _patch((s) => s.copyWith(offlineProgress: (done, total)));
+          }
+        },
+      );
+      final cached = await manager.cachedIds();
+      if (!ref.mounted) return;
+      _patch(
+        (s) => s.copyWith(
+          offlineIds: cached.toSet(),
+          clearOfflineProgress: true,
+          offlineResult: result,
+        ),
+      );
+    } on Object catch (_) {
+      if (!ref.mounted) return;
+      _patch(
+        (s) => s.copyWith(
+          clearOfflineProgress: true,
+          offlineResult: ReadingOfflinePackResult(
+            failed: ids,
+            errors: <String, String>{for (final id in ids) id: '下载失败'},
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> loadDetail(String id) async {

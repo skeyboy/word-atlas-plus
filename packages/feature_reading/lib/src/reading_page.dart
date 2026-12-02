@@ -20,6 +20,23 @@ String _cefrLabel(Translations t, int cefr) => switch (cefr) {
       _ => 'CEFR $cefr',
     };
 
+// 离线包文案：slang 为纯字符串 getter，占位符用 replaceAll 回填。
+String readingOfflinePackLabelI18n(Translations t, int cached, int total) =>
+    t.reading.offlinePackLabel
+        .replaceAll('{cached}', '$cached')
+        .replaceAll('{total}', '$total');
+
+String readingOfflineBadgeI18n(Translations t) => t.reading.offlineBadge;
+
+String readingOfflineProgressI18n(Translations t, int done, int total) =>
+    t.reading.offlineProgress
+        .replaceAll('{done}', '$done')
+        .replaceAll('{total}', '$total');
+
+String? readingOfflineFailureI18n(Translations t, int failed) => failed == 0
+    ? null
+    : t.reading.offlineFailed.replaceAll('{n}', '$failed');
+
 @RoutePage()
 class ReadingPage extends ConsumerWidget {
   const ReadingPage({super.key});
@@ -62,6 +79,15 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
   int? _cefrFilter;
   int _visibleCount = readingPageSize;
 
+  @override
+  void initState() {
+    super.initState();
+    // 离线角标异步补齐，不进入 controller.build 的等待链。
+    Future<void>.microtask(
+      () => ref.read(readingControllerProvider.notifier).loadOfflineIds(),
+    );
+  }
+
   void _selectCefr(int? cefr) {
     if (_cefrFilter == cefr) return;
     setState(() {
@@ -74,6 +100,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final async = ref.watch(readingControllerProvider);
+    final manager = ref.watch(readingOfflineManagerProvider);
     final progress = ref.watch(progressStreamProvider).value ?? const Progress();
     final refs = ref.watch(atlasControllerProvider).value?.refs;
     final orderMap = <String, int>{
@@ -131,6 +158,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
         final visible = visibleReadings(ranked, _visibleCount);
         final remaining = ranked.length - visible.length;
         final practiced = practicedReadingCount(state.items, progress.drills);
+        final offlineProgress = state.offlineProgress;
 
         return ContentWidth(
           maxWidth: 900,
@@ -158,6 +186,65 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                           .replaceAll('{m}', '$practiced'),
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
+                    if (manager != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: offlineProgress != null
+                                ? null
+                                : () => ref
+                                    .read(readingControllerProvider.notifier)
+                                    .downloadOfflinePack(
+                                      state.items.map((e) => e.id).toList(),
+                                    ),
+                            icon: const Icon(Icons.download_outlined, size: 16),
+                            label: Text(
+                              readingOfflinePackLabelI18n(
+                                t,
+                                state.offlineIds.length,
+                                state.items.length,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              offlineProgress != null
+                                  ? readingOfflineProgressI18n(
+                                      t,
+                                      offlineProgress.$1,
+                                      offlineProgress.$2,
+                                    )
+                                  : readingOfflineFailureI18n(
+                                        t,
+                                        state.offlineResult?.failed.length ?? 0,
+                                      ) ??
+                                      '',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: offlineProgress != null
+                                    ? AppColors.gold
+                                    : AppColors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (offlineProgress != null) ...[
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: offlineProgress.$2 == 0
+                              ? null
+                              : (offlineProgress.$1 / offlineProgress.$2)
+                                  .clamp(0.0, 1.0)
+                                  .toDouble(),
+                          minHeight: 4,
+                          color: AppColors.gold,
+                          backgroundColor: AppColors.border,
+                        ),
+                      ],
+                    ],
                     if (kinds.length > 1) ...[
                       const SizedBox(height: 14),
                       Text(
@@ -231,6 +318,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                         item.id,
                       ),
                       current: state.detail?.id == item.id,
+                      offline: state.offlineIds.contains(item.id),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => ArticlePage(id: item.id),
@@ -255,6 +343,7 @@ class _ReadingCard extends StatelessWidget {
     required this.total,
     required this.practiced,
     required this.current,
+    required this.offline,
     required this.onTap,
   });
 
@@ -263,6 +352,7 @@ class _ReadingCard extends StatelessWidget {
   final int total;
   final bool practiced;
   final bool current;
+  final bool offline;
   final VoidCallback onTap;
 
   @override
@@ -325,6 +415,19 @@ class _ReadingCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (offline) ...[
+                          Chip(
+                            avatar: const Icon(Icons.offline_bolt, size: 13),
+                            label: Text(
+                              readingOfflineBadgeI18n(t),
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),

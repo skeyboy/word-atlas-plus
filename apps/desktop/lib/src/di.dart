@@ -116,9 +116,34 @@ Future<void> configureDependencies() async {
       ),
     );
   }
+  if (!appLocator.isRegistered<ReadingAssetCache>()) {
+    appLocator.registerLazySingleton<ReadingAssetCache>(
+      () => ReadingAssetCache(
+        (path) async {
+          final res = await appLocator<Dio>().get<List<int>>(
+            path,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          return res.data ?? const <int>[];
+        },
+        cacheDirectory: booksCacheSupportDirectory,
+      ),
+    );
+  }
+  if (!appLocator.isRegistered<ReadingOfflineManager>()) {
+    appLocator.registerLazySingleton<ReadingOfflineManager>(
+      () => ReadingOfflineManager(
+        appLocator<ReadingAssetCache>(),
+        appLocator<ReadingSource>(),
+      ),
+    );
+  }
   if (!appLocator.isRegistered<ReadingSource>()) {
     appLocator.registerLazySingleton<ReadingSource>(
-      () => RemoteReadingSource(appLocator<ReadingApi>()),
+      () => RemoteReadingSource(
+            appLocator<ReadingApi>(),
+            appLocator<ReadingAssetCache>(),
+          ),
     );
   }
 }

@@ -321,3 +321,17 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | Practice | `ref.listen` 位置修复 | ✅ | `practice_page.dart` 的偏好监听从 `initState` 移入 `build`（Riverpod 3 只允许 build 内 listen），避免首次挂载断言异常 |
 
 > 批次 6 验收：TBD。明细见 verification.md §16。
+
+### §15 批次 7（2026-12-02，Android release 权限修复 / Reading 离线包 / 阅读活跃度 / git submodule）
+
+承接 §14 遗留与 §13 候选：真机压测仍受设备/权限阻塞，本批处理不依赖设备的三项开发任务，并把参考仓库登记为 git submodule、规范 `.gitignore` 后提交。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Android | release manifest 补 `INTERNET` | ✅ | `apps/mobile/android/app/src/main/AndroidManifest.xml` 补权限（debug/profile 已有，release 缺失导致正式包无法加载内容）；本地 NTFS 快照重建 release APK 59.7MB，`aapt dump badging` 确认 `INTERNET` 且去重后 1 次；报告 `docs/qa/android-release-internet-2026-12-02.md` |
+| Reading | 离线短文包 | ✅ | network `ReadingAssetCache`（纯 Dart 磁盘缓存、路径白名单、并发去重）+ `ReadingOfflineManager`（批量预下载、进度/结果、coverage/删除）；`RemoteReadingSource` 在线失败时本地 JSON 回退，两宿主 DI 接通；列表「离线包」入口、进度条、离线角标；11 条新测试 |
+| Me | 阅读活跃度统计 | ✅ | core/study `computeReadingStats`（练习篇数/轮数/全对率/近 7 天活跃/连续活跃/分档，脏数据过滤、除零安全）；Me 页统计卡复用 StatCard/RingProgress；16 条新测试；`t.me.reading*` 14 条中英文案 |
+| i18n | 文案回填 | ✅ | `t.reading.offline*` 4 条 + `t.me.reading*` 14 条中英词条，slang 生成后两个页面统一走 `Translations`，无内联中文基线 |
+| 仓库 | git submodule 与 `.gitignore` | ✅ | `reference/word-atlas` 登记为 submodule，固定 commit `c7bc4eef9fd93a09e84be584044ec441bac0b47b`（与 docs 记录一致）；根 `.gitignore` 移除 `reference/` 整目录忽略、仅精确忽略 `reference/.DS_Store`，并说明生成文件/锁文件跨副本重建策略；configuration/README/licensing 补 submodule 约定 |
+
+> 批次 7 验收：全仓 analyze No issues；逐包测试明细见 verification.md §17。真机类场景（Android §8 五场景、iOS §13 六场景）仍按未完成如实标注。

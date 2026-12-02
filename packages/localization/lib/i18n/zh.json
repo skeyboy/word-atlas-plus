@@ -448,7 +448,21 @@
     "datasetReportIssues": "{n} 处问题：{issues}",
     "exportAll": "导出全部词库",
     "datasetImportedAll": "已导入 {n} 个词库的进度",
-    "backupAllHint": "分组格式：一次导出全部词库进度；旧版本 App 无法导入。"
+    "backupAllHint": "分组格式：一次导出全部词库进度；旧版本 App 无法导入。",
+    "readingActivity": "阅读活跃度",
+    "readingArticles": "已练习短文",
+    "readingRounds": "累计练习轮数",
+    "readingPerfectRounds": "全对轮数",
+    "readingPerfectRate": "全对率",
+    "readingActiveDays7": "近 7 天活跃",
+    "readingStreak": "连续活跃",
+    "readingLastPractice": "最近练习",
+    "readingLevel": "活跃档位",
+    "readingLevelNone": "尚未开读",
+    "readingLevelLight": "初读",
+    "readingLevelSteady": "常读",
+    "readingLevelAvid": "深耕",
+    "readingLevelHint": "按已练习短文数分档：0 / 1–2 / 3–5 / 6+ 篇"
   },
   "theme": {
     "system": "跟随系统",
@@ -552,6 +566,10 @@
     "cefr4": "高级",
     "cefr5": "熟练",
     "booksWipTitle": "书房建设中",
-    "booksWipBody": "原版书已独立为书架入口，稍后接入阅读页。"
+    "booksWipBody": "原版书已独立为书架入口，稍后接入阅读页。",
+    "offlinePackLabel": "离线包（{cached}/{total}）",
+    "offlineBadge": "离线",
+    "offlineProgress": "下载中 {done}/{total}",
+    "offlineFailed": "{n} 篇下载失败，请重试"
   }
 }

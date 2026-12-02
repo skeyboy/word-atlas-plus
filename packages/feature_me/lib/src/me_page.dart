@@ -5,6 +5,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'me_controller.dart';
+import 'reading_activity_section.dart';
 import 'settings/appearance_section.dart';
 import 'settings/data_section.dart';
 import 'settings/exam_section.dart';
@@ -99,6 +100,8 @@ class MePage extends ConsumerWidget {
             ),
             const SizedBox(height: 20),
             _forecastCard(context, t, stats, maxF, today),
+            const SizedBox(height: 20),
+            const ReadingActivitySection(),
             const SizedBox(height: 20),
             AppearanceSection(),
             const SizedBox(height: 8),

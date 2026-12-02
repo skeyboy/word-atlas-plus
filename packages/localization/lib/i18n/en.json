@@ -448,7 +448,21 @@
     "datasetReportIssues": "{n} issue(s): {issues}",
     "exportAll": "Export all word lists",
     "datasetImportedAll": "Imported progress for {n} word list(s)",
-    "backupAllHint": "Grouped format: exports progress for all word lists; older app versions cannot import it."
+    "backupAllHint": "Grouped format: exports progress for all word lists; older app versions cannot import it.",
+    "readingActivity": "Reading activity",
+    "readingArticles": "Articles practised",
+    "readingRounds": "Total rounds",
+    "readingPerfectRounds": "Perfect rounds",
+    "readingPerfectRate": "Perfect rate",
+    "readingActiveDays7": "Active in 7 days",
+    "readingStreak": "Day streak",
+    "readingLastPractice": "Last practised",
+    "readingLevel": "Activity level",
+    "readingLevelNone": "Not started",
+    "readingLevelLight": "Getting started",
+    "readingLevelSteady": "Regular",
+    "readingLevelAvid": "Avid reader",
+    "readingLevelHint": "Based on articles practised: 0 / 1-2 / 3-5 / 6+"
   },
   "theme": {
     "system": "System",
@@ -552,6 +566,10 @@
     "cefr4": "Advanced",
     "cefr5": "Proficient",
     "booksWipTitle": "Library coming soon",
-    "booksWipBody": "Original books have their own shelf entry and will join this page later."
+    "booksWipBody": "Original books have their own shelf entry and will join this page later.",
+    "offlinePackLabel": "Offline pack ({cached}/{total})",
+    "offlineBadge": "Offline",
+    "offlineProgress": "Downloading {done}/{total}",
+    "offlineFailed": "{n} article(s) failed, please retry"
   }
 }

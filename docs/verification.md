@@ -882,3 +882,39 @@ TBD
 - 已完成：英美变体表补全、PC 对齐、Practice `ref.listen` 位置修复、iOS 静态核验与模拟器接入。
 - 待回填：Android §8 五场景真机报告；iOS 模拟器 GUI 场景（待 macOS 权限授权）；物理机锁屏解除后可重试真机场景。
 - 底线：所有未执行或部分执行的压测场景均如实标注，未写成通过。
+
+---
+
+## 17. 2026-12-02 批次 7 验证（Android release 权限 / Reading 离线包 / 阅读活跃度 / git submodule）
+
+#### 17.0 总览
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| Android release `INTERNET` | ✅ | `apps/mobile/android/app/src/main/AndroidManifest.xml` 补权限；`aapt dump badging` 输出 `uses-permission: name='android.permission.INTERNET'`；报告 [qa/android-release-internet-2026-12-02.md](qa/android-release-internet-2026-12-02.md) |
+| Reading 离线短文包 | ✅ | `packages/network/lib/src/impl/reading_asset_cache.dart`、`reading_offline_manager.dart`；`RemoteReadingSource` 本地回退；两宿主 DI 接通；11 条新测试 |
+| 阅读活跃度统计 | ✅ | `packages/core/lib/src/study/reading_stats.dart` + 16 条测试；`packages/feature_me/lib/src/reading_activity_section.dart` |
+| git submodule | ✅ | `.gitmodules` 指向 `https://github.com/designfuchen/word-atlas.git`；gitlink mode `160000`、commit `c7bc4eef9fd93a09e84be584044ec441bac0b47b`；`git submodule status` 与 docs 记录一致 |
+
+#### 17.1 Android release APK（本地 NTFS 快照法）
+- 缺陷：release manifest 缺 `INTERNET`，正式包无法加载 Books/Reading/Atlas 远程静态 JSON；debug/profile 已有该权限。
+- 构建：`git archive HEAD` 导出到本地 NTFS `C:\Users\lee\AppData\Local\Temp\wa-release-internet-2026-12-02`，补齐 35 个被 `.gitignore` 排除的生成文件与修复后的 manifest；`flutter pub get --offline`、`flutter analyze --no-pub` No issues；`flutter build apk --release --no-pub` 耗时 306s。
+- 产物：`app-release.apk` 62,647,856 字节（59.7MB）。`aapt dump badging`（build-tools 36.0.0）确认 `INTERNET` 权限存在且合并后仅 1 次。
+- 边界：未加入任何临时 harness 或正式导航；真机 §8 五场景仍待人工执行，未写成通过。
+
+#### 17.2 Reading 离线包 / 阅读活跃度
+- 缓存：`ReadingAssetCache` 纯 Dart，路径 `reading/<id>.json`，id 白名单 `^[a-z0-9][a-z0-9_-]*$` 且禁 `..`，下载失败静默返回 null，同 id 并发去重，`stats/delete/clear/cachedIds`。
+- 离线包：`ReadingOfflineManager.ensureOfflinePack(ids, onProgress)` 汇总成功/失败与字节数，单篇失败不整体抛出；`coverage/isCached/cachedIds/deletePack/clearAll`。
+- 回退：`RemoteReadingSource` 加可选 `ReadingAssetCache` 参数；在线失败时用 `ReadingDetailDto.fromJson` 读本地 JSON 命中则返回；内存缓存与 `invalidate` 语义不变。两宿主 DI 均传 `appLocator<ReadingAssetCache>()` 使其生效。
+- UI：短文列表「离线包」入口 + 下载进度条/失败提示，已缓存文章显示离线角标；`t.reading.offline*` 4 条中英词条。
+- 统计：`computeReadingStats` 忽略非 `read:` 前缀、`n<=0`、`last<=0` 的脏记录；`c` 夹到 `[0,n]`；活跃天按本地日历日去重；连续活跃今天未练但昨天练过不断签；未来时间戳不计入活跃/连续但计入累计；分档 0 / 1–2 / 3–5 / 6+ 篇。Me 页统计卡复用 `StatCard` / `RingProgress` / `SectionHeader`；`t.me.reading*` 14 条中英词条。
+
+#### 17.3 git submodule
+- 命令：`git submodule add https://github.com/designfuchen/word-atlas.git reference/word-atlas`。
+- 沙盒预演确认（隔离目录）：对已存在的子仓走 `Adding existing repo`，不联网 clone；生成 `.gitmodules`，gitlink mode `160000`；子仓 `.git` 仍为真实目录（未迁移到主仓 `.git/modules`）；提交后 `git status` 干净。
+- 真实仓库执行结果一致；固定 commit 与 `docs/configuration.md`、`docs/decisions/licensing.md` 记录一致。`.gitignore` 已移除 `reference/` 整目录忽略，只保留 `reference/.DS_Store`；其余生成文件/锁文件策略不变。
+
+#### 17.4 全仓回归
+- `flutter analyze --no-pub` → No issues found!
+- 逐包 `flutter test --no-pub <pkg>/test/` → 14 个测试目录全绿，合计 **510 条**（批次 6 的 482 → 510）：desktop 15、mobile 7、core 78、atlas 24、books 22、galaxy 60、learn 4、me 19、practice 48、reading 25、today 80、network 53、storage 35、ui_kit 40。
+- 新增回归测试 `apps/desktop/test/reading_offline_first_paint_test.dart`：离线角标磁盘扫描不得进入 `ReadingController.build` 等待链，否则共享盘上短文列表首屏一直停在加载态；已验证修复。
+- 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；Web 平台为产品决策；跨副本构建仍需按 `.gitignore` 注释顺序重建生成文件。
