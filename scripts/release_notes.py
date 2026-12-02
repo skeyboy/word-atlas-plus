@@ -23,7 +23,10 @@ VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[+-][0-9A-Za-z.-]+)?$")
 
 
 def git(*args: str) -> str:
-    return subprocess.check_output(["git", *args], text=True, encoding="utf-8").strip()
+    # 不能用 str.strip()：\x1e / \x1f 在 Python 中被视为空白，会剥掉 git log
+    # 自定义格式的首尾分隔符，导致区间内最早/最晚一条记录被误判为字段不完整。
+    raw = subprocess.check_output(["git", *args], text=True, encoding="utf-8")
+    return raw.rstrip("\n")
 
 
 def short_sha(sha: str) -> str:

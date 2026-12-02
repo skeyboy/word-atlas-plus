@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  release-tooling:
+    name: Release tooling self-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run release notes self-tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Validate workflow YAML
+        run: |
+          npx --yes js-yaml .github/workflows/release.yml > /dev/null
+          npx --yes js-yaml .github/workflows/ci.yml > /dev/null
+          npx --yes js-yaml .github/actions/wa-bootstrap/action.yml > /dev/null
+
+      - name: Check release workflow contract
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          text = Path('.github/workflows/release.yml').read_text(encoding='utf-8')
+          required = [
+              'workflow_dispatch',
+              'windows:',
+              'macos:',
+              'android:',
+              'release:',
+              'body_path: release_notes.md',
+              'SHA256SUMS.txt',
+          ]
+          missing = [item for item in required if item not in text]
+          if missing:
+              raise SystemExit('release.yml 缺少必需内容: ' + ', '.join(missing))
+
+          # Build delimiters at runtime so GitHub does not treat them as
+          # workflow expressions inside this run block.
+          opening = '$' + '{{'
+          closing = '}}'
+          opens = text.count(opening)
+          closes = text.count(closing)
+          if opens != closes:
+              raise SystemExit(
+                  f'release.yml 表达式分隔符不平衡: {opening} x{opens}, {closing} x{closes}'
+              )
+          print(f'release.yml 结构检查通过: {len(required)} 项, {opening} x{opens}')
+          PY
