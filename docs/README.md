@@ -3,7 +3,7 @@
 ## 文档索引
 
 - [architecture.md](architecture.md)：项目定位、分层与依赖图、各包职责、宿主路由/DI 聚合、feature_me 独立运行、数据流与技术选型落点。
-- [configuration.md](configuration.md)：FVM/SDK 版本（含 Windows 平台环境）、Melos 脚本、代码生成命令与版本锁定、`AppSettings` 全部开关、FSRS 参数、API 与数据源说明。
+- [configuration.md](configuration.md)：FVM/SDK 版本（含 Windows 平台环境）、Melos 脚本、代码生成命令与版本锁定、git submodule 与跨副本/跨平台工作副本约定、`AppSettings` 全部开关、FSRS 参数、API 与数据源说明。
 - [platform-adaptation.md](platform-adaptation.md)：参考 Web 的响应式发现、PC Sidebar / 移动 tabbar 的平台决策与理由、两端 shell 实现位置、断点/安全区/全屏学习/键盘与手势差异、平台特定操作清单。
 - [verification.md](verification.md)：跨包集成验证运行方式、2026-12-01 P1 批次测试矩阵、路由深链修复与授权闸门验证。
 - [licensing/README.md](licensing/README.md)：**版权授权链**——权利拆解、分发矩阵（内部/内测/上架/Web）、上线前检查清单；与 `ContentPolicy` 代码闸门对应。
@@ -20,6 +20,12 @@
 ## 快速上手
 
 以下命令均在仓库根目录执行。项目固定 Flutter 3.47.8 / Dart 3.13.7（`.fvmrc`），`melos.yaml` 脚本统一调用 PATH 上的 `flutter` / `dart`，跨平台通用：macOS 先 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`（本环境 `fvm` 包装命令不可用）；Windows PATH 直接可用。Windows 用法详见 [configuration.md](configuration.md#windows-平台)。
+
+**参考仓库**：线上开源参考仓库（React/Vite SPA）位于 `reference/word-atlas/`（git submodule，固定到指定 commit），路径保持不变、文档中的引用继续有效。首次克隆用 `git clone --recurse-submodules`；已有副本先初始化（详见 [configuration.md](configuration.md#git-submodule-与参考仓库)）：
+
+```bash
+git submodule update --init --recursive   # 初始化并拉取 submodule
+```
 
 ```bash
 melos run bootstrap        # = flutter pub get + melos run generate

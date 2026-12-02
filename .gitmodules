@@ -1,0 +1,3 @@
+[submodule "reference/word-atlas"]
+	path = reference/word-atlas
+	url = https://github.com/designfuchen/word-atlas.git

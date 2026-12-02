@@ -1,20 +1,94 @@
+# word-atlas-plus 根 .gitignore
+# 说明：以下规则多为无锚定（不含前导 /），对仓库任意层级生效；
+# apps/* 等子包另有自己的 .gitignore 作更细补充（就近规则优先）。
+
+# ---------------------------------------------------------------
+# 1. Dart / Flutter 工具缓存
+# pub / melos / build_runner 工作目录，由 pub get 重建。
+# .dart_tool/package_config.json 与 .dart_tool/ 重叠，保留以明确其不入库；
+# .packages 为 Dart 旧版依赖映射，保留兼容。
+# ---------------------------------------------------------------
 .dart_tool/
+.dart_tool/package_config.json
 .packages
-pubspec.lock
+.melos_tool/
+
+# ---------------------------------------------------------------
+# 2. 构建产物
+# build/ 无锚定，覆盖根、apps/*、packages/* 任意层级（含各子包 /build/）。
+# *-backup/ 针对临时构建备份目录：实例 apps/desktop/build/windows-arm64-backup/
+# 虽已被 build/ 覆盖，此条防止其被移出 build/ 之后漏忽略。
+# ---------------------------------------------------------------
 build/
+coverage/
+*.apk
+*.aab
+*.log
+*-backup/
+
+# ---------------------------------------------------------------
+# 3. 代码生成产物（策略：继续忽略，与既有历史一致）
+# 仓库 481 个 tracked 文件中生成文件为 0；磁盘上 34 个生成文件均带
+# GENERATED CODE / Generated file 标记（slang、freezed、json_serializable、
+# retrofit、injectable、riverpod 等产出），符合 Dart workspace 惯例，故不入库。
+# 代价：跨平台 / 跨工作副本切换后本地没有生成文件，必须按序重建，否则
+# flutter analyze --no-pub 会因缺 .dart_tool/package_config.json 与生成文件
+# 报大量 URI 解析错误：
+#   1) flutter pub get --offline                       # 重建 package_config.json
+#   2) 在 packages/localization 下：dart run slang    # 生成 strings*.g.dart
+#   3) 在各含 codegen 的包下逐个执行：
+#      dart run build_runner build --delete-conflicting-outputs
+# 注意：git archive HEAD 导出的快照不含生成文件；本机 NTFS 工作副本构建
+# APK 前必须先补齐生成文件，否则编译失败。
+# ---------------------------------------------------------------
 *.freezed.dart
 *.g.dart
 *.retrofit.dart
-*.config.dart
 *.injectable.dart
-.melos_tool/
-.DS_Store
+*.config.dart
+
+# ---------------------------------------------------------------
+# 4. IDE / 编辑器 / 操作系统垃圾
+# apps/* 子包 .gitignore 已有部分同名规则；此处补齐 packages/* 与根目录，
+# 避免 14 个包各自重复配置。
+# ---------------------------------------------------------------
 .idea/
 .vscode/
 *.iml
-.dart_tool/package_config.json
-coverage/
-reference/
+.DS_Store
+Thumbs.db
+*.swp
+*~
 
-# FVM Version Cache
+# ---------------------------------------------------------------
+# 5. 锁文件与版本管理
+# pubspec.lock（workspace 根锁）保持忽略：它由 flutter pub get 依据当前 SDK、
+# 平台与 pub 缓存解析生成；Windows / macOS 共享同一工作树且 Flutter 版本经
+# FVM 切换，提交易产生跨副本冲突与噪声 diff。跨工作副本用
+# `flutter pub get --offline` 重建即可（无锚定规则，各包内 lock 同样不入库）。
+# 取舍风险：依赖版本不再锁定，可复现性下降；发布构建应在受控环境重新生成
+# 并固定版本，必要时改为提交根锁。
+# .fvm/ 仅为 FVM 的 SDK 缓存；.fvmrc 是版本配置，有意跟踪、不忽略。
+# ---------------------------------------------------------------
+pubspec.lock
 .fvm/
+
+# ---------------------------------------------------------------
+# 6. 参考库（git submodule）
+# 原 `reference/` 整目录忽略已移除：reference/word-atlas 即将登记为
+# submodule（gitlink），被 ignore 的路径无法登记为 submodule。
+# 该子仓自带 .git / .gitignore，其内部文件（含 Node 侧 package-lock.json）
+# 由子仓自身管理，不属于主仓。登记完成前 git status 会短暂显示
+# `?? reference/word-atlas/`（嵌套仓库），属预期中间态，勿当作主仓普通文件 add。
+# 仅精确忽略该目录下的 macOS 垃圾（与全局 .DS_Store 规则重叠，此处显式
+# 声明边界，避免再退回整目录忽略）。
+# ---------------------------------------------------------------
+reference/.DS_Store
+
+# ---------------------------------------------------------------
+# 7. 其他：环境变量 / 密钥
+# 全层级忽略，避免凭据误提交；示例配置以反否定放行。
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example

@@ -66,6 +66,85 @@ dart run melos run build:mobile   # Android APK
 - Meta+1–5 / Meta+B 等快捷键被 Windows 系统快捷键拦截（平台限制），桌面端请用 Ctrl 组合键，详见 [verification.md §10.2](verification.md#102-windows-桌面构建与适配w1)。
 - Windows 下杀软可能短暂锁定刚读写的测试临时文件（已在 `storage` 测试中做重试处理，见 §10.1）。
 
+## git submodule 与参考仓库
+
+`reference/word-atlas/` 是线上开源参考仓库（React/Vite SPA），现以 **git submodule** 形式纳入主仓，固定在 `main` 分支的指定 commit：
+
+| 项 | 值 |
+| --- | --- |
+| submodule 路径 | `reference/word-atlas/` |
+| URL | `https://github.com/designfuchen/word-atlas.git` |
+| 固定分支 / commit | `main` / `c7bc4eef9fd93a09e84be584044ec441bac0b47b` |
+| 体积 | 约 1.4G（`public/` 654M、内部 `.git` 661M） |
+| 子模块自身忽略项 | `node_modules/`、`dist/`、`.env*`、`output/`、`*.zip` 等（子模块内 `.gitignore`） |
+
+此前该目录被根 `.gitignore` 的 `reference/` 整体忽略、从未纳入主仓版本管理；**submodule 化后路径保持不变**，因此 `docs/research/me-galaxy.md`、`docs/architecture.md`、`docs/platform-adaptation.md`、`docs/decisions/licensing.md` 中已有的 `reference/word-atlas/...` 引用继续有效，无需改写。
+
+### 初始化与查看
+
+```bash
+# 首次克隆：连同子模块一起拉取（<主仓地址> 按实际来源替换）
+git clone --recurse-submodules <主仓地址>
+
+# 已有工作副本（或克隆时未带 --recurse-submodules）：初始化并拉取
+git submodule update --init --recursive
+
+# 查看当前登记的 commit（无前缀表示该子模块已初始化且与登记 commit 一致）
+git submodule status
+```
+
+> 子模块约 1.4G 且含完整 Git 历史，`--recurse-submodules` 在共享盘/慢盘上耗时较长，首次克隆请预留时间。
+
+### 更新与改动约定
+
+- 主仓只记录一个 **gitlink**（`reference/word-atlas` 对应的 commit SHA），不跟踪子模块目录内的任何文件；URL 记录在根 `.gitmodules`，commit 记录在主仓索引的 gitlink 中。
+- 更新 submodule（切到新的上游 commit）后，必须在主仓**显式提交该 gitlink 变更**（`git diff` 会显示 `Subproject commit ...`），否则其他副本仍停留在旧 commit。
+- **不要在主仓直接修改 `reference/word-atlas/` 内的内容**：这类改动属于子模块自身仓库，主仓 `git status` 只会显示子模块 `-dirty` 或未跟踪提示，不会随主仓提交；需要改动应在子模块仓库内单独提交（或 fork 上游）。
+
+## 跨副本 / 跨平台工作副本
+
+项目在 Windows 本机、macOS 本机与 Parallels 共享盘之间多次切换工作副本，以下约定用于避免重复踩坑。
+
+### 生成文件不入库，新副本必须重建
+
+根 `.gitignore` 忽略全部生成文件（`*.g.dart` / `*.freezed.dart` / `di.config.dart` / `strings*.g.dart` 等，当前统计 **34 个**），`git ls-files` 中数量为 **0**。因此任何新工作副本、跨 Windows/macOS 切换后的副本，都必须**按顺序**先重建，再做分析/测试：
+
+```bash
+# 1) 重建 .dart_tool/package_config.json（离线，不联网）
+flutter pub get --offline
+
+# 2) localization 包：生成 strings*.g.dart（子 shell，不改变当前工作目录）
+(cd packages/localization && dart run slang)
+
+# 3) 各 codegen 包：生成 *.g.dart / *.freezed.dart / *.config.dart
+#    在对应包目录下执行（或用 melos exec 逐包下发）
+dart run build_runner build --delete-conflicting-outputs
+
+# 之后才做静态分析与测试
+dart run melos run analyze
+dart run melos run test
+```
+
+- 跳过第 1 步直接 `flutter analyze --no-pub` 会报 **8488 个 URI 解析错误**（`package_config.json` 缺失）。
+- `melos run generate` 的脚本顺序是先全包 build_runner、后 localization 的 slang，与上述三步顺序不同；日常增量生成可用它，跨副本首次重建请按上面顺序手动执行。
+- `git archive HEAD` 导出的快照**不含生成文件**；在本机 NTFS 路径构建 Android release APK 时需把生成文件随副本一并补齐（历史：批次 3 靠复制 32 个生成文件解决）。
+
+### 共享盘盘符、safe.directory 与 UNC 构建限制
+
+- **不要硬编码盘符**：Parallels 共享盘以 UNC 路径 `\\Mac\PSSD\own\word-atlas-plus` 为准，盘符可能被重映射（历史：`Q:` → `W:`），文档与脚本应按实际挂载点定位。
+- **git 安全目录**：共享盘属 UNC 路径，git 首次使用需登记两条 `safe.directory`（主仓 + 子模块各一条）：
+
+```bash
+git config --global --add safe.directory '%(prefix)///Mac/PSSD/own/word-atlas-plus'
+git config --global --add safe.directory '%(prefix)///Mac/PSSD/own/word-atlas-plus/reference/word-atlas'
+```
+
+- **Flutter Gradle 不支持 UNC**：直接在共享盘上构建 Android APK 会报 `UNC path is missing hostname`。Windows 本机构建 APK 的标准流程是：把副本（**连同生成文件**）导出到本地 NTFS 路径（如 `C:\Users\lee\wa-build2`），再在该目录内执行 `melos run build:mobile`。
+
+### 双平台 melos / PATH
+
+`melos.yaml` 已 PATH 化，脚本本身跨平台通用：Windows 直接用 PATH 中的 `flutter` / `dart`；macOS 需先 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`（详见上文「SDK 与版本」）。切换平台时只需保证 PATH 指向 3.47.8，无需改动 `melos.yaml`。
+
 ## 代码生成命令
 
 - 全量：`melos run generate`。

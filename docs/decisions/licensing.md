@@ -48,6 +48,14 @@
 
 **关键覆盖缺口**：开源仓库的 MIT/CC BY 4.0 授权**只覆盖词库**（`data/` + `public/atlas/`）。仓库内**不存在** readings 与 books 数据（已核实 `public/atlas/` 下无 extras、全仓库无 books 文件）。即第 5–8 项资产在仓库授权体系之外，线上也无任何许可声明。
 
+### 补充：submodule 化后的许可边界
+
+参考仓库现以 **git submodule** 形式纳入主仓，固定到 `https://github.com/designfuchen/word-atlas.git` 的 `main` 分支 commit `c7bc4eef9fd93a09e84be584044ec441bac0b47b`。submodule URL 记录在根 `.gitmodules`，固定 commit 记录在主仓的 **gitlink**（`reference/word-atlas` 条目，可用 `git submodule status` 查看）；两者仅是仓库引用信息，**不构成任何新的授权声明**。
+
+- **许可归属不变**：上表第 1–3 项（MIT 代码 / CC BY 4.0 词库 / sfx 仅「随应用一起提供」）与上述「关键覆盖缺口」结论继续适用；submodule 化只改变仓库的组织与引用方式，不扩大也不缩小授权范围。
+- **路径不变**：`reference/word-atlas/...` 引用（含本文证据位置列）继续有效。
+- **线上私有数据不在范围内**：线上站点 `https://0xlei.tech/words` 与开源仓库已独立迭代（上表第 9 项），**完整私有英美变体表等线上私有数据**不在该开源仓库内，也不属于 MIT / CC BY 4.0 许可范围；沿用 §2.3 与 §3 的风险分级，不得因 submodule 化而推定可用。
+
 ---
 
 ## 2. 关键事实核实（一手验证）
