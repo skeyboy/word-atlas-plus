@@ -307,3 +307,17 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 5 验收：全仓 analyze 无问题；14 包/宿主共 465 条测试通过（446 → 465）；macOS debug 与 Android release APK（62.6MB）构建成功。明细见 verification.md §15。
 
 **下一批候选**：英美变体表补全（需业务数据）；Android §8 / iOS §13 真机压测执行；Reading 离线短文包与阅读活跃度统计；Web 平台配置（产品决策）。
+
+### §14 批次 6（2026-12-02，变体表 / 两端真机压测）
+
+承接 §13 的候选清单：R4–R6 已在批次 5 交付，本批按「不依赖设备 → Android 物理机 → iOS 物理机」的优先级处理剩余三项；真机不可自动化的场景如实标记待人工，不伪造通过。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Practice | 英美变体表补全 | ✅ | 线上私有表 256 条全量抓取还原 + 规则补全 139 条，合计 395 条；feature_practice 48 条测试全绿 |
+| Android | §8 五场景真机压测 | TBD | 物理机 23113RKC6C / Android 16；报告生成后回填 |
+| iOS | §13 六场景真机压测 | ⚠️ 部分 | 物理机锁屏导致 DDI 失败；已改用 iPhone 17 Pro / iOS 27.2 模拟器，UI 自动化待 macOS 辅助功能/屏幕录制授权；报告 `docs/qa/ios-audio-stress-2026-12-02.md` |
+| Desktop | PC 与 mobile 对齐 | ✅ | 宿主层 `@InjectableInit(rootDir)` 对齐、desktop router/DI 契约与 widget 冒烟 14 条全过、macOS debug 构建成功；报告 `docs/qa/desktop-parity-2026-12-02.md` |
+| Practice | `ref.listen` 位置修复 | ✅ | `practice_page.dart` 的偏好监听从 `initState` 移入 `build`（Riverpod 3 只允许 build 内 listen），避免首次挂载断言异常 |
+
+> 批次 6 验收：TBD。明细见 verification.md §16。

@@ -834,3 +834,51 @@ grep -n INFOPLIST_FILE apps/mobile/ios/Runner.xcodeproj/project.pbxproj
 - 生成物 `*.g.dart` / `*.freezed.dart` 不入 Git；跨工作副本后需 `flutter pub get --offline` → `dart run slang`（localization）→ `dart run build_runner build --delete-conflicting-outputs`（core/feature_reading）再 analyze。
 - 英美变体表 197 条仍需业务数据补全；Android §8 / iOS §13 真机压测待执行；Web 平台属产品决策。
 - 短文正文仍走远程静态 JSON；离线短文包与阅读活跃度统计未纳入本批。
+
+---
+
+## 16. 2026-12-02 批次 6 验证（英美变体表 / 双端真机压测 / PC 对齐）
+
+#### 16.0 进度总览（含批次 5 回挂）
+| 任务 | 状态 | 证据 |
+| --- | --- | --- |
+| 批次 5 Reading R4–R9 | ✅ 已完成 | commit `cd7435c`；465 条测试、macOS/Android 构建通过；§15 |
+| 英美变体表补全 | ✅ 已完成 | 197 → 395 条（线上原表 256 + 规则补全 139）；feature_practice 48 条测试 |
+| Android §8 五场景 | 进行中 | 物理机 23113RKC6C / Android 16；报告生成后回填 §16.2 |
+| iOS §13 六场景 | 受阻/部分 | 物理机锁屏导致 DDI 挂载失败；已改用 iPhone 17 Pro / iOS 27.2 模拟器，UI 自动化待 macOS 辅助功能/屏幕录制授权；报告 `docs/qa/ios-audio-stress-2026-12-02.md` |
+| PC 端与 mobile 对齐 | ✅ 已完成 | desktop router/DI 契约 + widget 冒烟 14 条全过、macOS debug 构建成功；报告 `docs/qa/desktop-parity-2026-12-02.md` |
+| Practice `ref.listen` 位置修复 | ✅ 已完成 | `practice_page.dart` 偏好监听从 `initState` 移入 `build`，避免 Riverpod 3 debug 断言异常 |
+
+#### 16.1 英美变体表
+- 数据来源：线上 `https://0xlei.tech/words/assets/Practice-DM6qrVNA.js`（HTTP 200，38649 字节）中 `new Map(...)` 构造的私有映射；按 `英式/美式` 模板串 152 条 + 26 个词根的四种词形 104 条提取，去重后 **256 条线上原表**。详见 [research/practice-reading.md](research/practice-reading.md) §8。
+- `kPracticeVariantPairs` 从 197 条扩到 **395 条**：线上原表 256 条全量覆盖，另有 139 条为历史内置 + 规则补全（明确标注非线上原表）。跨表冲突 0、自映射 0、非小写 0、空串 0。
+- 双向归一：`colour/color`、`organise/organize`、`centre/center`、`travelling/traveling` 均归一到同一 key；整句判定 `I colour the picture` vs `I color the picture` 全对且变体词 `variant:true`，普通错词仍判 `wrong`。
+- `flutter analyze --no-pub packages/feature_practice/lib packages/feature_practice/test` → No issues；`flutter test --no-pub`（feature_practice）→ 48/48 全绿（44 → 48）。
+
+#### 16.2 Android 真机压测
+TBD
+
+#### 16.3 iOS 后台音频压测（模拟器，物理机受阻）
+- 物理机：iPhone 11 / iOS 27.2.1（无线连接、配对、开发者模式已开）。`flutter build ios --release --no-pub` 成功（`Runner.app` 21.6MB）。
+- 硬阻塞：设备锁屏（`passcodeRequired=true`）导致 Developer Disk Image 无法挂载（`CoreDeviceError 12040/10003`），`flutter install` / `flutter run` / 截图 / 日志均失败，必须人工解锁。
+- 已改用 iPhone 17 Pro / iOS 27.2 模拟器 `QA-iPhone17Pro-iOS272`（UDID `6A29CC5B-6AF5-4165-A9F8-8064818E6751`），Profile 不支持、改 debug 启动；截图可用。
+- 剩余阻塞：macOS 辅助功能/屏幕录制权限未授权，GUI 自动化（进入书房→章节→朗读、锁屏、前后台切换）暂未执行。
+- 静态基线复核通过：`UIBackgroundModes=audio`、`plutil` OK、`AudioPlayer(handleInterruptions:false)`、`AudioSessionCoordinator` 中断单一源、锁屏元数据与 seek 链路自洽。
+- 报告：[qa/ios-audio-stress-2026-12-02.md](qa/ios-audio-stress-2026-12-02.md)。**不把未执行的 GUI 场景写成通过**。
+
+#### 16.4 PC 端与 mobile 对齐
+- 宿主层：routes/router 逐行一致；shell 差异为预期（Sidebar vs tabbar）；`@InjectableInit(rootDir: '../..')` 已对齐，两端 `di.config.dart` 生成物一致。
+- 新增 `apps/desktop/test/router_paths_test.dart`，锁定 `/atlas?view=galaxy`、`/galaxy` 重定向、`/read|/me|/practice`、`/learn`、`/atlas?level=B1` 与 mobile 同契约。
+- `di_smoke_test.dart` 补齐 Dio/AtlasApi/BooksApi/ReadingApi 注册与 URL 构造校验；新增 `app_shell_smoke_test.dart` 覆盖 MainShell、书房短文列表/文章页、图鉴/我的、`/learn`、变体表 ≥395 条。
+- 结果：`flutter analyze --no-pub apps/desktop` No issues；desktop 测试 14/14 全绿；`flutter build macos --debug --no-pub` 成功。
+- 报告：[qa/desktop-parity-2026-12-02.md](qa/desktop-parity-2026-12-02.md)。业务数据仍为本机 SharedPreferences，不涉及跨设备同步。
+
+#### 16.5 当前全仓回归
+- `flutter analyze --no-pub` → No issues。
+- 14 包/宿主测试合计 **482 条全绿**（批次 5 的 465 → 482；feature_practice 48、apps/desktop 14）。
+- macOS debug 构建复验成功（`word_atlas_desktop.app`）；Android release APK 复验成功（62.6MB，47.3s）。
+
+#### 16.6 验收结论（当前批次进行中）
+- 已完成：英美变体表补全、PC 对齐、Practice `ref.listen` 位置修复、iOS 静态核验与模拟器接入。
+- 待回填：Android §8 五场景真机报告；iOS 模拟器 GUI 场景（待 macOS 权限授权）；物理机锁屏解除后可重试真机场景。
+- 底线：所有未执行或部分执行的压测场景均如实标注，未写成通过。
