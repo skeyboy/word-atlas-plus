@@ -49,11 +49,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     _scope = defaultPracticeScope(ref.read(progressStoreProvider).progress);
     final prefs = ref.read(dictationPrefsControllerProvider).value;
     if (prefs != null) _applyPrefs(prefs);
-    // 偏好异步加载完成后同步一次。
-    ref.listen(dictationPrefsControllerProvider, (prev, next) {
-      final value = next.value;
-      if (value != null) _applyPrefs(value);
-    });
+    // 偏好异步加载完成后同步一次；ref.listen 只能在 build 中使用。
     _player = AudioPlayer();
     _playerSub = _player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed && mounted) {
@@ -222,6 +218,12 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     final t = Translations.of(context);
     final provider = practiceControllerProvider(_providerKey);
     final async = ref.watch(provider);
+
+    // 偏好异步加载完成后同步一次；Riverpod 3 要求 ref.listen 只能在 build 中。
+    ref.listen(dictationPrefsControllerProvider, (prev, next) {
+      final value = next.value;
+      if (value != null) _applyPrefs(value);
+    });
 
     // 换题后同步输入框并保持焦点。
     ref.listen(provider.select((a) => a.value?.index), (prev, next) {
