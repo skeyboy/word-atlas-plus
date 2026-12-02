@@ -175,6 +175,10 @@ abstract class AppSettings with _$AppSettings {
     @Default(true) bool starLit,
     /// 星光开场动画最近一次展示日期（yyyy-MM-dd，空串表示从未展示）。
     @Default('') String splashDate,
+    /// 短文阅读字号档位：0..4 对应 [0.9, 1, 1.1, 1.22, 1.36]。
+    @Default(1) int readingFontIndex,
+    /// 短文阅读是否默认展开中英对照。
+    @Default(false) bool readingBilingual,
   }) = _AppSettings;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);

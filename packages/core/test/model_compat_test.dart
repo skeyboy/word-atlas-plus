@@ -36,6 +36,8 @@ void main() {
       final s = AppSettings.fromJson(oldJson);
       expect(s.view, 'grid');
       expect(s.expertRating, isFalse);
+      expect(s.readingFontIndex, 1);
+      expect(s.readingBilingual, isFalse);
     });
 
     test('旧 ActiveSession JSON 缺少 progressExempt 时按普通复习语义处理', () {
@@ -71,11 +73,18 @@ void main() {
     });
 
     test('AppSettings view/expertRating 往返一致', () {
-      final s = const AppSettings(view: 'galaxy', expertRating: true);
+      final s = const AppSettings(
+        view: 'galaxy',
+        expertRating: true,
+        readingFontIndex: 4,
+        readingBilingual: true,
+      );
       final decoded = AppSettings.fromJson(roundTrip(s.toJson()));
       expect(decoded, s);
       expect(decoded.view, 'galaxy');
       expect(decoded.expertRating, isTrue);
+      expect(decoded.readingFontIndex, 4);
+      expect(decoded.readingBilingual, isTrue);
     });
   });
 

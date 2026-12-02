@@ -787,3 +787,50 @@ grep -n INFOPLIST_FILE apps/mobile/ios/Runner.xcodeproj/project.pbxproj
 - 英美变体表当前 197 条（枚举于 `practice_judge.dart`），完整业务数据仍需产品/线上表注入。
 - 雅思专项入口仅占位 `Coming soon`；Web 平台仍未配置（产品决策）。
 - `.replaceAll` 占位符方案与 slang 参数形式不同；仓库已统一采用前者，勿混用。
+
+---
+
+## 15. 2026-12-02 批次 5 验证（Reading R4–R9 短文模块）
+
+生成物约定：`*.g.dart` / `*.freezed.dart` 不入 Git；切换工作副本后按序执行 `flutter pub get --offline`、`dart run slang`（localization）、`dart run build_runner build --delete-conflicting-outputs`（core/feature_reading）再 analyze。
+
+#### 15.1 功能验收
+| 工作流 | 验收结论 |
+| --- | --- |
+| R4 短文列表 | `reading_page.dart` 改为 `ConsumerStatefulWidget`：CEFR 种类 >1 才出筛选，`filterReadings → rankReadings → visibleReadings` 排序分页，12 篇起「再看 N 篇」；显示已学进度、已练习/未练习、当前项「正在读」；错误/空态统一 `_StatusView` |
+| R5 正文与设置持久化 | 文章头 chips（话题/CEFR/分钟/重点词）、token 已学金色实线/未学虚线、图例、中英对照与 0.9/1/1.1/1.22/1.36 五档字号；偏好写入 `AppSettings.readingFontIndex/readingBilingual`，旧 JSON 缺字段回落默认值 |
+| R6 查词弹层 | `reading_lookup_sheet.dart`：移动抽屉 / 桌面有界弹层，缩略图 + 词形 + IPA + `AudioBar` 发音 + 释义 + 已学态 + 查看词卡；ESC/点外部关闭，语义标签用词形而非 id |
+| R7–R8 判断题与记录 | `reading_quiz_view.dart` 单选锁定、正确/误选/其余三态与即时解析，三档结果文案 + 轮次 + 重练；`reading_quiz_logic.dart` 过滤无效题并只写 `drills["read:<id>"]`（n+1、c+全对 1/0、last），不写 cards/days/mistakes |
+| R9 本地化/空态/回归 | 新增 `t.reading.*` 中英词条并回填全部 UI 文案（仅 `字⁻/字⁺` 符号保留）；空态/错误态/重试/返回今日齐备；两端 ContentWidth + 约束长标题，无溢出；全仓 analyze 0 issue |
+
+#### 15.2 测试矩阵
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 62 | 既有兼容性用例补阅读设置默认值与往返断言 |
+| packages/network | 42 | — |
+| packages/storage | 35 | — |
+| packages/ui_kit | 40 | — |
+| packages/feature_today | 80 | — |
+| packages/feature_atlas | 24 | — |
+| packages/feature_learn | 4 | — |
+| packages/feature_practice | 44 | — |
+| packages/feature_galaxy | 60 | — |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 22 | — |
+| packages/feature_reading | 25 | +19 筛选/排序/分页/推荐/练习态 + 结果分档/drills/反馈 |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **465** | 批次 4 的 446 → 465 |
+
+> 终验：全仓 `flutter analyze --no-pub` No issues；14 包/宿主 465 条测试全绿。
+
+#### 15.3 构建与遗留
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `word_atlas_desktop.app`（链接阶段仅 Metal toolchain 路径 warning） |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（62.6MB，50.7s） |
+
+遗留：
+- 生成物 `*.g.dart` / `*.freezed.dart` 不入 Git；跨工作副本后需 `flutter pub get --offline` → `dart run slang`（localization）→ `dart run build_runner build --delete-conflicting-outputs`（core/feature_reading）再 analyze。
+- 英美变体表 197 条仍需业务数据补全；Android §8 / iOS §13 真机压测待执行；Web 平台属产品决策。
+- 短文正文仍走远程静态 JSON；离线短文包与阅读活跃度统计未纳入本批。

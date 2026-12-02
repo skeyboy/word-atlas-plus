@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   word_atlas_core:
     path: ../core
+  word_atlas_feature_atlas:
+    path: ../feature_atlas
   word_atlas_network:
     path: ../network
   word_atlas_storage:

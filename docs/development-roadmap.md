@@ -291,3 +291,19 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 4 验收：全仓 analyze 无问题；14 包/宿主共 446 条测试通过（413 → 446）；macOS debug 与 Android release AOK（62.3MB）构建成功。明细见 verification.md §14。
 
 **下一批候选**：英美变体表补全（需业务数据）；Android 前台服务 §8 与 iOS §13 真机压测执行；Reading R1–R9 短文模块；Web 平台配置（产品决策）。
+
+### §13 批次 5（2026-12-02，Reading R4–R9 短文模块深化）
+
+承接 §12 的候选清单：R1–R3 已有模型/数据源/路由骨架，本批补齐线上短文的列表、正文、查词、判断题闭环与本地化。英美变体表、两端真机压测、Web 平台仍受业务数据/设备/产品决策限制，本批不处理。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Reading | R4 短文列表 | ✅ | CEFR 筛选、12 篇分页、已学进度/已练习/正在读标记、空态与错误态；排序复用 `rankReadings` |
+| Reading | R5 正文与工具栏 | ✅ | 头部 chips、重点词区、token 已学/未学样式、图例、中英对照与五档字号；偏好下沉 `AppSettings.readingFontIndex/readingBilingual` 持久化 |
+| Reading | R6 查词弹层 | ✅ | 轻量预览 + 发音 + 查看词卡两段式；移动抽屉/桌面有界气泡，ESC 与外部点击关闭 |
+| Reading | R7–R8 判断题 | ✅ | T/F/NG 说明与单选锁定、即时解析、三档结果文案、重新练习轮次；只写 `drills["read:<id>"]`，不计入 FSRS |
+| Reading | R9 本地化与回归 | ✅ | 新增 `t.reading.*` 中英词条，全部内联文案回填；空态/错误态/骨架齐备，两端布局约束 |
+
+> 批次 5 验收：全仓 analyze 无问题；14 包/宿主共 465 条测试通过（446 → 465）；macOS debug 与 Android release APK（62.6MB）构建成功。明细见 verification.md §15。
+
+**下一批候选**：英美变体表补全（需业务数据）；Android §8 / iOS §13 真机压测执行；Reading 离线短文包与阅读活跃度统计；Web 平台配置（产品决策）。

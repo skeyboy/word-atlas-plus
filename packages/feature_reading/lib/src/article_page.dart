@@ -2,17 +2,15 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_feature_atlas/feature_atlas.dart';
+import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'reading_controller.dart';
+import 'reading_lookup_sheet.dart';
 import 'reading_parser.dart';
-
-const List<String> _cefrLabels = ['入门', '基础', '进阶', '中高级', '高级', '熟练'];
-const List<(QuizAnswer, String, String)> _options = [
-  (QuizAnswer.t, 'TRUE', '正确'),
-  (QuizAnswer.f, 'FALSE', '错误'),
-  (QuizAnswer.ng, 'NOT GIVEN', '未提及'),
-];
+import 'reading_quiz_view.dart';
+import 'reading_recommend.dart';
 
 @RoutePage()
 class ArticlePage extends ConsumerStatefulWidget {
@@ -25,63 +23,56 @@ class ArticlePage extends ConsumerStatefulWidget {
 }
 
 class _ArticlePageState extends ConsumerState<ArticlePage> {
-  final Map<int, QuizAnswer> _answers = <int, QuizAnswer>{};
-  bool _recorded = false;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(readingControllerProvider.notifier).loadDetail(widget.id);
-      }
+      if (mounted) _load(widget.id);
     });
   }
 
+  // 用 void 表达式体包装，兼容持久化后返回 Future<void> 的 controller 方法。
+  void _load(String id) =>
+      ref.read(readingControllerProvider.notifier).loadDetail(id);
+
+  void _setBilingual(bool value) =>
+      ref.read(readingControllerProvider.notifier).setBilingual(value);
+
+  void _setSize(int value) =>
+      ref.read(readingControllerProvider.notifier).setSize(value);
+
   @override
   Widget build(BuildContext context) {
+    final t = Translations.of(context);
     final async = ref.watch(readingControllerProvider);
     final state = async.value ?? const ReadingState();
     final detail = state.detail;
-    final cards = ref.watch(progressStreamProvider).value?.cards ?? const <String, CardState>{};
-    final fontSize = 15.0 + state.size * 1.5;
+    final progress = ref.watch(progressStreamProvider).value;
+    final cards = progress?.cards ?? const <String, CardState>{};
+    final reads = progress?.drills ?? const <String, DrillRecord>{};
+    final learned = cards.keys.toSet();
+    final refs = ref.watch(atlasControllerProvider).value?.refs ?? const <WordRef>[];
+    final words = <String, String>{
+      for (final wordRef in refs) wordRef.id: wordRef.word,
+    };
+    final order = <String, int>{
+      for (final wordRef in refs) wordRef.id: wordRef.order,
+    };
+    final sizeIndex = state.size < 0
+        ? 0
+        : (state.size >= readingFontScales.length
+            ? readingFontScales.length - 1
+            : state.size);
+    final fontSize = 16.0 * readingFontScales[sizeIndex];
+    final percent = (readingFontScales[sizeIndex] * 100).round();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('词光短文'),
+        title: Text(t.reading.articleBrand),
         centerTitle: false,
-        actions: [
-          IconButton(
-            tooltip: '缩小字号',
-            icon: const Icon(Icons.text_decrease),
-            onPressed: () => ref.read(readingControllerProvider.notifier).setSize(state.size - 1),
-          ),
-          IconButton(
-            tooltip: '放大字号',
-            icon: const Icon(Icons.text_increase),
-            onPressed: () => ref.read(readingControllerProvider.notifier).setSize(state.size + 1),
-          ),
-        ],
       ),
       body: (state.detailError != null || (async.hasError && detail == null))
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('未找到这篇短文'),
-                  const SizedBox(height: 8),
-                  Text(
-                    state.detailError ?? '${async.error}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: () => ref.read(readingControllerProvider.notifier).loadDetail(widget.id),
-                    child: const Text('重试'),
-                  ),
-                ],
-              ),
-            )
+          ? _error(context, t, state.detailError, async.error)
           : detail == null
               ? const Center(child: CircularProgressIndicator())
               : ContentWidth(
@@ -89,48 +80,15 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
                     children: [
-                      Text(
-                        '词光短文 · ${_cefrLabel(detail.cefr)}',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        detail.title,
-                        style: TextStyle(
-                          fontSize: fontSize + 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        detail.titleZh,
-                        style: TextStyle(fontSize: fontSize + 2, color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _chip(detail.topic),
-                          _chip(_cefrLabel(detail.cefr)),
-                          _chip('约 ${readingMinutes(detail.paras)} 分钟'),
-                          if (cards.containsKey(widget.id)) _chip('已学重点词'),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          const Text('中英对照', style: TextStyle(fontSize: 13)),
-                          Switch(
-                            value: state.bilingual,
-                            onChanged: ref.read(readingControllerProvider.notifier).setBilingual,
-                          ),
-                        ],
-                      ),
-                      const Divider(),
+                      _header(context, t, detail, state, cards, reads, words, fontSize),
+                      const SizedBox(height: 14),
+                      _toolbar(t, state, sizeIndex, percent),
+                      const Divider(height: 28),
                       for (var i = 0; i < detail.paras.length; i++) ...[
-                        _paragraph(detail.paras[i], cards, fontSize),
-                        if (state.bilingual && i < detail.zh.length && detail.zh[i].isNotEmpty)
+                        _paragraph(context, detail.paras[i], cards, fontSize),
+                        if (state.bilingual &&
+                            i < detail.zh.length &&
+                            detail.zh[i].isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 18),
                             child: Text(
@@ -143,62 +101,247 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
                             ),
                           ),
                       ],
-                      const SizedBox(height: 8),
-                      const Text(
-                        '金色实线 是你学过的词，虚线 是还没学的。点一下看释义。',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      const SizedBox(height: 4),
+                      Text(
+                        t.reading.legend,
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
-                      const SizedBox(height: 28),
-                      if (detail.quizzes.isNotEmpty) ...[
-                        const Divider(),
-                        Text(
-                          '判断题 · ${detail.quizzes.length} 道',
-                          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      // 题头、选项说明与结果区统一由 ReadingQuizView 呈现，避免重复 eyebrow。
+                      if (detail.quizzes.isNotEmpty)
+                        ReadingQuizView(
+                          articleId: widget.id,
+                          quizzes: detail.quizzes,
                         ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          '检查理解',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                      _nextCard(
+                        context,
+                        t,
+                        state.items,
+                        learned,
+                        reads,
+                        order,
+                      ),
+                      const SizedBox(height: 20),
+                      Center(
+                        child: Semantics(
+                          button: true,
+                          label: t.reading.backList,
+                          child: Tooltip(
+                            message: t.reading.backList,
+                            child: OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).maybePop(),
+                              icon: const Icon(Icons.arrow_back),
+                              label: Text(t.reading.backList),
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        for (var i = 0; i < detail.quizzes.length; i++)
-                          _quiz(context, i, detail.quizzes[i]),
-                        if (_answers.length == detail.quizzes.length) _result(detail),
-                      ],
+                      ),
                     ],
                   ),
                 ),
     );
   }
 
-  Widget _paragraph(String text, Map<String, CardState> cards, double fontSize) {
+  Widget _error(
+    BuildContext context,
+    Translations t,
+    String? detailError,
+    Object? asyncError,
+  ) =>
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                t.reading.detailErrorTitle,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t.reading.detailErrorBody,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+              if (detailError != null || asyncError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    detailError ?? '$asyncError',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: () => _load(widget.id),
+                child: Text(t.reading.retry),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _header(
+    BuildContext context,
+    Translations t,
+    ReadingDetail detail,
+    ReadingState state,
+    Map<String, CardState> cards,
+    Map<String, DrillRecord> reads,
+    Map<String, String> words,
+    double fontSize,
+  ) {
+    final position = state.items.indexWhere((item) => item.id == widget.id) + 1;
+    final learnedCount = detail.ids.where(cards.containsKey).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t.reading.articleEyebrow.replaceAll('{n}', '${position < 1 ? 1 : position}'),
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          detail.title,
+          style: TextStyle(fontSize: fontSize + 8, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail.titleZh,
+          style: TextStyle(fontSize: fontSize + 2, color: AppColors.muted),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _chip(detail.topic),
+            _chip(_cefrLabel(t, detail.cefr)),
+            _chip(
+              t.reading.minutes.replaceAll(
+                '{n}',
+                '${readingMinutes(detail.paras)}',
+              ),
+            ),
+            if (isReadingPracticed(reads, widget.id))
+              _chip(t.reading.practiced),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          t.reading.keyWords
+              .replaceAll('{a}', '$learnedCount')
+              .replaceAll('{m}', '${detail.ids.length}'),
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final id in detail.ids)
+              _chip(
+                words[id] ?? id,
+                onTap: () => showReadingLookup(
+                  context,
+                  id,
+                  word: words[id] ?? id,
+                  learned: cards.containsKey(id),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _toolbar(Translations t, ReadingState state, int sizeIndex, int percent) =>
+      Row(
+        children: [
+          Text(t.reading.bilingual, style: const TextStyle(fontSize: 13)),
+          Switch(
+            value: state.bilingual,
+            onChanged: (value) => _setBilingual(value),
+          ),
+          const Spacer(),
+          Text(t.reading.fontSize, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 6),
+          Semantics(
+            button: true,
+            label: t.reading.fontSize,
+            child: Tooltip(
+              message: t.reading.fontSize,
+              child: OutlinedButton(
+                onPressed: sizeIndex > 0 ? () => _setSize(sizeIndex - 1) : null,
+                child: const Text('字⁻'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(t.reading.fontPercent.replaceAll('{n}', '$percent')),
+          const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            label: t.reading.fontSize,
+            child: Tooltip(
+              message: t.reading.fontSize,
+              child: OutlinedButton(
+                onPressed: sizeIndex < readingFontScales.length - 1
+                    ? () => _setSize(sizeIndex + 1)
+                    : null,
+                child: const Text('字⁺'),
+              ),
+            ),
+          ),
+        ],
+      );
+
+  Widget _paragraph(
+    BuildContext context,
+    String text,
+    Map<String, CardState> cards,
+    double fontSize,
+  ) {
     final spans = <InlineSpan>[];
     for (final token in parseReadingTokens(text)) {
       switch (token) {
         case ReadingTokenText(:final String text):
-          spans.add(TextSpan(text: text, style: TextStyle(fontSize: fontSize, height: 1.65)));
+          spans.add(
+            TextSpan(
+              text: text,
+              style: TextStyle(fontSize: fontSize, height: 1.65),
+            ),
+          );
         case ReadingTokenWord(:final String id, :final String text):
           final learned = cards.containsKey(id);
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.baseline,
               baseline: TextBaseline.alphabetic,
-              child: GestureDetector(
-                onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('$text · ${learned ? '已学' : '未学'}')),
-                ),
-                child: Text(
-                  text,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    height: 1.65,
-                    color: learned ? AppColors.gold : null,
-                    fontWeight: learned ? FontWeight.w600 : null,
-                    decoration: TextDecoration.underline,
-                    decorationStyle: learned
-                        ? TextDecorationStyle.solid
-                        : TextDecorationStyle.dashed,
-                    decorationColor: learned ? AppColors.gold : AppColors.muted,
+              child: Semantics(
+                button: true,
+                label: text,
+                child: GestureDetector(
+                  onTap: () => showReadingLookup(
+                    context,
+                    id,
+                    word: text,
+                    learned: learned,
+                  ),
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      height: 1.65,
+                      color: learned ? AppColors.gold : null,
+                      fontWeight: learned ? FontWeight.w600 : null,
+                      decoration: TextDecoration.underline,
+                      decorationStyle: learned
+                          ? TextDecorationStyle.solid
+                          : TextDecorationStyle.dashed,
+                      decorationColor: learned ? AppColors.gold : AppColors.muted,
+                    ),
                   ),
                 ),
               ),
@@ -212,104 +355,90 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     );
   }
 
-  Widget _quiz(BuildContext context, int index, ReadingQuiz quiz) {
-    final picked = _answers[index];
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${index + 1}. ${quiz.statement}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final (answer, en, zh) in _options)
-                  ChoiceChip(
-                    label: Text('$en $zh'),
-                    selected: picked == answer,
-                    onSelected: picked == null
-                        ? (_) => _answer(index, quiz, answer)
-                        : null,
-                  ),
-              ],
-            ),
-            if (picked != null) ...[
-              const SizedBox(height: 10),
+  Widget _nextCard(
+    BuildContext context,
+    Translations t,
+    List<ReadingMeta> items,
+    Set<String> learned,
+    Map<String, DrillRecord> reads,
+    Map<String, int> order,
+  ) {
+    final next = pickNextReading(
+      items,
+      currentId: widget.id,
+      learned: learned,
+      reads: reads,
+      order: (id) => order[id] ?? -1,
+    );
+    if (next == null) return const SizedBox.shrink();
+    return Semantics(
+      button: true,
+      label: next.title,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                picked == quiz.answer
-                    ? '答对了。${quiz.why}'
-                    : '正确答案：${_answerLabel(quiz.answer)}。${quiz.why}',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: picked == quiz.answer ? AppColors.success : AppColors.danger,
+                t.reading.nextEyebrow,
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                next.title,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                next.titleZh,
+                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t.reading.nextWords
+                    .replaceAll('{a}', '${learnedWordCount(next, learned)}')
+                    .replaceAll('{m}', '${next.ids.length}'),
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _load(next.id),
+                  child: Text(next.title),
                 ),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Future<void> _answer(int index, ReadingQuiz quiz, QuizAnswer answer) async {
-    setState(() => _answers[index] = answer);
-    final detail = ref.read(readingControllerProvider).value?.detail;
-    if (detail == null || _answers.length != detail.quizzes.length || _recorded) return;
-    _recorded = true;
-    final allCorrect = detail.quizzes.asMap().entries.every(
-          (entry) => _answers[entry.key] == entry.value.answer,
-        );
-    await ref.read(readingControllerProvider.notifier).recordDrill(
-          widget.id,
-          correct: allCorrect ? 1 : 0,
-        );
-  }
-
-  Widget _result(ReadingDetail detail) {
-    final correct = detail.quizzes.asMap().entries.where(
-          (entry) => _answers[entry.key] == entry.value.answer,
-        ).length;
-    return Card(
-      color: AppColors.goldSoft.withValues(alpha: 0.35),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              correct == detail.quizzes.length ? '本轮全部答对。' : '本轮答对 $correct / ${detail.quizzes.length}。',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+  Widget _chip(String label, {VoidCallback? onTap}) => Semantics(
+        button: onTap != null,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.goldSoft,
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(height: 6),
-            const Text('阅读练习已记录，不计入单词复习进度。'),
-          ],
+            child: Text(label, style: const TextStyle(fontSize: 12)),
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _chip(String label) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.goldSoft,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(label, style: const TextStyle(fontSize: 12)),
       );
 
-  String _cefrLabel(int cefr) => cefr >= 0 && cefr < _cefrLabels.length
-      ? _cefrLabels[cefr]
-      : 'CEFR $cefr';
-
-  String _answerLabel(QuizAnswer answer) => switch (answer) {
-        QuizAnswer.t => '正确（TRUE）',
-        QuizAnswer.f => '错误（FALSE）',
-        QuizAnswer.ng => '未提及（NOT GIVEN）',
-      };
+  String _cefrLabel(Translations t, int cefr) {
+    final labels = [
+      t.reading.cefr0,
+      t.reading.cefr1,
+      t.reading.cefr2,
+      t.reading.cefr3,
+      t.reading.cefr4,
+      t.reading.cefr5,
+    ];
+    return cefr >= 0 && cefr < labels.length ? labels[cefr] : 'CEFR $cefr';
+  }
 }
