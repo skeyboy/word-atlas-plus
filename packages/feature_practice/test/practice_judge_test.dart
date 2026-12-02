@@ -104,4 +104,34 @@ void main() {
       expect(j.correct, 3);
     });
   });
+
+  group('英美变体表扩展与注入', () {
+    test('内置表超过 60 条且覆盖常见词族', () {
+      expect(kPracticeVariantPairs.length, greaterThanOrEqualTo(60));
+      expect(canonicalPracticeSpelling('organise'), 'organize');
+      expect(canonicalPracticeSpelling('flavour'), 'flavor');
+      expect(canonicalPracticeSpelling('paediatric'), 'pediatric');
+      expect(canonicalPracticeSpelling('tyre'), 'tire');
+      expect(canonicalPracticeSpelling('programme'), 'program');
+      expect(canonicalPracticeSpelling('sceptical'), 'skeptical');
+    });
+
+    test('judge 可注入私有变体表', () {
+      const custom = {'wcolour': 'wcolor'};
+      final j = judgePracticeWords(
+        'wcolour shape',
+        'wcolor shape',
+        variantPairs: custom,
+      );
+      expect(j.score, 1.0);
+      expect(j.ops.first.variant, isTrue);
+      // 注入表整体替换内置表：colour/color 不再算变体。
+      final other = judgePracticeWords(
+        'colour',
+        'color',
+        variantPairs: custom,
+      );
+      expect(other.score, 0.0);
+    });
+  });
 }

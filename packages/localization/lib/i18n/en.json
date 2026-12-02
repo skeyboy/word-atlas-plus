@@ -337,7 +337,10 @@
     "comingSoon": "Coming soon",
     "ieltsDrills": "IELTS drills",
     "synonymEntry": "Synonyms",
-    "confusableEntry": "Confusables"
+    "confusableEntry": "Confusables",
+    "progressItem": "Item {current}/{total}",
+    "synonymEntryDesc": "Find similar expressions in questions and passages.",
+    "confusableEntryDesc": "Compare meanings and examples to tell easily confused words apart."
   },
   "me": {
     "title": "My Galaxy",

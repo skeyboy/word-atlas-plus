@@ -337,7 +337,10 @@
     "comingSoon": "开发中",
     "ieltsDrills": "雅思专项",
     "synonymEntry": "同义替换",
-    "confusableEntry": "易混词辨析"
+    "confusableEntry": "易混词辨析",
+    "progressItem": "第 {current}/{total} 题",
+    "synonymEntryDesc": "在题目和原文中，找出意思相近的表达。",
+    "confusableEntryDesc": "对照词义和例句，练习区分容易混淆的词。"
   },
   "me": {
     "title": "我的星空",

@@ -2,15 +2,18 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'practice_judge.dart';
+import 'practice_metrics.dart';
 import 'practice_selection.dart';
+import 'practice_sets.dart';
 
 part 'practice_controller.g.dart';
 
 /// 练习模式：单词 / 例句 / 听写。
 enum PracticeMode { word, sentence, dictation }
 
-/// 每轮题目数量。
-const int kPracticeQuestions = 5;
+/// 每轮题目数量（线上对齐为 10；X2 原为 5）。
+const int kPracticeQuestions = kPracticeQuestionsPerRound;
 
 /// 线上对齐：practice 成绩保留最近 500 条（practice-reading.md §1.8）。
 const int kTypingHistoryLimit = 500;
@@ -34,6 +37,11 @@ class PracticeItem {
     required this.ipa,
     required this.media,
     required this.target,
+    this.source,
+    this.audioKind = 'ex',
+    this.accent = 'uk',
+    this.exampleZh = '',
+    this.audioAvailable = true,
   });
 
   final String id;
@@ -44,16 +52,28 @@ class PracticeItem {
   /// 媒体位标记（听写模式发音按钮用）。
   final int media;
   final String target;
+
+  /// 听写专用：句子来源（日常 / 雅思）、音频位、口音与中文提示。
+  final DictationSource? source;
+  final String audioKind;
+  final String accent;
+  final String exampleZh;
+  final bool audioAvailable;
 }
 
-/// 多题连续打字练习状态：题目队列、每题输入、逐字符正确数与累计用时。
+/// 多题连续练习状态：题目队列、每题输入、逐词判定与计时。
 class PracticeState {
   const PracticeState({
     required this.mode,
     required this.items,
+    this.set = DictationSet.daily,
     this.index = 0,
     this.inputs = const <String>[],
     this.frozenCorrect = const <int>[],
+    this.frozenTyped = const <int>[],
+    this.judgements = const <PracticeJudgement?>[],
+    this.playCounts = const <int>[],
+    this.checked = false,
     this.elapsedMs = 0,
     required this.currentStartMs,
     this.finished = false,
@@ -61,13 +81,26 @@ class PracticeState {
 
   final PracticeMode mode;
   final List<PracticeItem> items;
+  final DictationSet set;
   final int index;
 
   /// 每题的当前输入。
   final List<String> inputs;
 
-  /// 已提交题目的逐字符正确数（当前题实时计算）。
+  /// 已提交题目的逐字符正确数（打字模式）。
   final List<int> frozenCorrect;
+
+  /// 已提交题目的输入字符数（打字模式准确率分母）。
+  final List<int> frozenTyped;
+
+  /// 每题的词级判定（提交/检查答案时写入）。
+  final List<PracticeJudgement?> judgements;
+
+  /// 听写每题播放次数。
+  final List<int> playCounts;
+
+  /// 当前题已检查、等待进入下一题（听写模式）。
+  final bool checked;
 
   /// 已提交题目累计用时（毫秒）。
   final int elapsedMs;
@@ -82,6 +115,12 @@ class PracticeState {
 
   String get currentInput => index < inputs.length ? inputs[index] : '';
 
+  PracticeJudgement? get currentJudgement =>
+      index < judgements.length ? judgements[index] : null;
+
+  int get currentPlayCount =>
+      index < playCounts.length ? playCounts[index] : 0;
+
   /// 逐字符正确数（与目标文本按位对齐比较）。
   static int correctCharsOf(String input, String target) {
     var n = 0;
@@ -94,18 +133,24 @@ class PracticeState {
 
   int get liveCorrect {
     final item = current;
-    if (item == null) return 0;
+    if (item == null || checked) return 0;
     return correctCharsOf(currentInput, item.target);
   }
 
-  int get totalCorrect => frozenCorrect.fold(0, (a, b) => a + b) + liveCorrect;
+  /// 打字模式：正确字符数。
+  int get totalCorrectChars =>
+      frozenCorrect.fold(0, (a, b) => a + b) + liveCorrect;
 
-  /// 已尝试题目的目标文本总长度（已提交 + 当前题）。
-  int get totalChars {
-    var n = 0;
-    for (var i = 0; i <= index && i < items.length; i++) {
-      n += items[i].target.length;
-    }
+  /// 听写模式：所有已检查句子的正确词数（WPM 分子）。
+  int get totalCorrectWords => judgements.fold<int>(
+        0,
+        (sum, j) => sum + (j?.correct ?? 0),
+      );
+
+  /// 打字模式：已输入字符数（含当前题）。
+  int get typedChars {
+    var n = frozenTyped.fold(0, (a, b) => a + b);
+    if (!finished && current != null) n += currentInput.length;
     return n;
   }
 
@@ -115,43 +160,74 @@ class PracticeState {
 
   int get totalElapsedMs => elapsedMs + liveElapsedMs;
 
-  double get accuracy {
-    final chars = totalChars;
-    return chars == 0 ? 0 : totalCorrect / chars;
-  }
+  Iterable<PracticeJudgement> get checkedJudgements =>
+      judgements.whereType<PracticeJudgement>();
 
-  /// 整体 WPM：正确字符数 / 5 / 分钟。
-  double get wpm {
-    final minutes = totalElapsedMs / 60000.0;
-    if (minutes <= 0) return 0;
-    return (totalCorrect / 5) / minutes;
-  }
+  /// 打字按字符、听写按词级 score 平均；空值 100%。
+  double get accuracy => mode == PracticeMode.dictation
+      ? dictationAccuracy(checkedJudgements)
+      : practiceAccuracy(correct: totalCorrectChars, total: typedChars);
+
+  /// 打字 / 听写 WPM（听写上限 400，用时 <1s 归零）。
+  double get wpm => mode == PracticeMode.dictation
+      ? dictationWpm(
+          correctWords: totalCorrectWords,
+          elapsedMs: totalElapsedMs,
+        )
+      : practiceWpm(units: totalCorrectChars, elapsedMs: totalElapsedMs);
+
+  /// 最长连续正确词数。
+  int get bestRun => checkedJudgements.fold<int>(
+        0,
+        (best, j) => j.bestRun > best ? j.bestRun : best,
+      );
+
+  /// 词语全部正确的句子数（含多写时原词全对）。
+  int get perfectSentences => checkedJudgements
+      .where((j) => j.score == 1.0 && j.total > 0)
+      .length;
 
   PracticeState copyWith({
     int? index,
     List<String>? inputs,
     List<int>? frozenCorrect,
+    List<int>? frozenTyped,
+    List<PracticeJudgement?>? judgements,
+    List<int>? playCounts,
+    bool? checked,
     int? elapsedMs,
     int? currentStartMs,
     bool? finished,
+    DictationSet? set,
   }) =>
       PracticeState(
         mode: mode,
         items: items,
+        set: set ?? this.set,
         index: index ?? this.index,
         inputs: inputs ?? this.inputs,
         frozenCorrect: frozenCorrect ?? this.frozenCorrect,
+        frozenTyped: frozenTyped ?? this.frozenTyped,
+        judgements: judgements ?? this.judgements,
+        playCounts: playCounts ?? this.playCounts,
+        checked: checked ?? this.checked,
         elapsedMs: elapsedMs ?? this.elapsedMs,
         currentStartMs: currentStartMs ?? this.currentStartMs,
         finished: finished ?? this.finished,
       );
 }
 
-/// 把模式与选词范围编码进 provider 参数，避免改动生成的 family 签名。
-String practiceKey(PracticeMode mode, PracticeScope scope) =>
-    '${mode.name}:${scope.name}';
+/// 把模式、选词范围与听写句集编码进 provider 参数，避免改动生成的 family 签名。
+String practiceKey(
+  PracticeMode mode,
+  PracticeScope scope, [
+  DictationSet set = DictationSet.daily,
+]) =>
+    '${mode.name}:${scope.name}:${set.name}';
 
-({PracticeMode mode, PracticeScope scope}) parsePracticeKey(String key) {
+({PracticeMode mode, PracticeScope scope, DictationSet set}) parsePracticeKey(
+  String key,
+) {
   final parts = key.split(':');
   final mode = PracticeMode.values.firstWhere(
     (m) => m.name == parts.first,
@@ -163,7 +239,35 @@ String practiceKey(PracticeMode mode, PracticeScope scope) =>
           orElse: () => PracticeScope.recent,
         )
       : PracticeScope.recent;
-  return (mode: mode, scope: scope);
+  final set = parts.length > 2
+      ? DictationSet.values.firstWhere(
+          (d) => d.name == parts[2],
+          orElse: () => DictationSet.daily,
+        )
+      : DictationSet.daily;
+  return (mode: mode, scope: scope, set: set);
+}
+
+/// 按 order 加载词条并按 id 建索引。
+Future<Map<String, WordEntry>> _loadEntries(
+  AtlasSource source,
+  Iterable<WordRef> picks,
+) async {
+  final info = await source.loadIndex();
+  final chunkSize = info.chunk <= 0 ? 100 : info.chunk;
+  final cache = <int, List<WordEntry>>{};
+  final byId = <String, WordEntry>{};
+  for (final r in picks) {
+    final list = cache[r.order ~/ chunkSize] ??=
+        await source.loadChunk(r.order ~/ chunkSize);
+    for (final e in list) {
+      if (e.id == r.id) {
+        byId[r.id] = e;
+        break;
+      }
+    }
+  }
+  return byId;
 }
 
 @riverpod
@@ -186,26 +290,57 @@ class PracticeController extends _$PracticeController {
       DateTime.now().millisecondsSinceEpoch,
       kPracticeQuestions,
     );
-    final byId = {for (final r in refs) r.id: r};
-    final picks = [for (final id in ids) byId[id]].whereType<WordRef>().toList();
+    final byRef = {for (final r in refs) r.id: r};
+    final picks = [for (final id in ids) byRef[id]].whereType<WordRef>().toList();
+    final byEntry = await _loadEntries(source, picks);
 
     final items = <PracticeItem>[];
-    if (mode == PracticeMode.sentence) {
-      final info = await source.loadIndex();
-      final chunkSize = info.chunk <= 0 ? 100 : info.chunk;
-      final cache = <int, List<WordEntry>>{};
+    if (mode == PracticeMode.dictation) {
+      final candidates = <DictationCandidate>[];
       for (final r in picks) {
-        final list = cache[r.order ~/ chunkSize] ??=
-            await source.loadChunk(r.order ~/ chunkSize);
-        WordEntry? entry;
-        for (final e in list) {
-          if (e.id == r.id) {
-            entry = e;
-            break;
-          }
-        }
-        final target =
-            entry != null && entry.ex.isNotEmpty ? entry.ex.first.en : r.word;
+        final e = byEntry[r.id];
+        if (e == null) continue;
+        candidates.add(DictationCandidate(
+          id: r.id,
+          word: r.word,
+          zh: r.zh,
+          ipa: r.ipa,
+          media: r.media,
+          dailyText: e.ex.isNotEmpty ? e.ex.first.en : '',
+          dailyZh: e.ex.isNotEmpty ? e.ex.first.zh : r.zh,
+          ieltsText: e.ex.length > 1 ? e.ex[1].en : '',
+          ieltsZh: e.ex.length > 1 ? e.ex[1].zh : r.zh,
+          hasDailyAudio: MediaFlag.has(r.media, MediaFlag.ex),
+          hasIeltsAudio: MediaFlag.has(r.media, MediaFlag.ex2),
+        ));
+      }
+      final specs = pickDictationItems(
+        candidates: candidates,
+        set: args.set,
+        seed: DateTime.now().millisecondsSinceEpoch,
+      );
+      for (final spec in specs) {
+        final r = picks.firstWhere((x) => x.id == spec.candidate.id);
+        items.add(PracticeItem(
+          id: r.id,
+          word: r.word,
+          zh: r.zh,
+          ipa: r.ipa,
+          media: r.media,
+          target: spec.text,
+          source: spec.source,
+          audioKind: spec.audioKind,
+          accent: spec.accent,
+          exampleZh: spec.zh,
+          audioAvailable: spec.audioAvailable,
+        ));
+      }
+    } else {
+      for (final r in picks) {
+        final e = byEntry[r.id];
+        final target = mode == PracticeMode.sentence && e != null && e.ex.isNotEmpty
+            ? e.ex.first.en
+            : r.word;
         items.add(PracticeItem(
           id: r.id,
           word: r.word,
@@ -215,24 +350,15 @@ class PracticeController extends _$PracticeController {
           target: target,
         ));
       }
-    } else {
-      // word / dictation：目标为单词本身，听写模式给发音与中文提示。
-      for (final r in picks) {
-        items.add(PracticeItem(
-          id: r.id,
-          word: r.word,
-          zh: r.zh,
-          ipa: r.ipa,
-          media: r.media,
-          target: r.word,
-        ));
-      }
     }
 
     return PracticeState(
       mode: mode,
+      set: args.set,
       items: items,
       inputs: List.filled(items.length, ''),
+      judgements: List<PracticeJudgement?>.filled(items.length, null),
+      playCounts: List<int>.filled(items.length, 0),
       currentStartMs: DateTime.now().millisecondsSinceEpoch,
       finished: items.isEmpty,
     );
@@ -241,55 +367,74 @@ class PracticeController extends _$PracticeController {
   /// 实时记录当前题输入。
   void input(String value) {
     final s = state.value;
-    if (s == null || s.finished || s.current == null) return;
+    if (s == null || s.finished || s.current == null || s.checked) return;
     final inputs = [...s.inputs]..[s.index] = value;
     state = AsyncData(s.copyWith(inputs: inputs));
   }
 
-  /// 提交当前题：定格正确数与用时，进入下一题；最后一题结算并持久化。
+  /// 听写播放时计数（每轮统计平均播放次数）。
+  void recordPlay() {
+    final s = state.value;
+    if (s == null || s.finished || s.current == null) return;
+    final counts = [...s.playCounts]..[s.index] = s.currentPlayCount + 1;
+    state = AsyncData(s.copyWith(playCounts: counts));
+  }
+
+  /// 提交当前题：先用 judge 做词级判定。
+  ///
+  /// 听写模式第一次调用为「检查答案」（展示逐词着色与反馈），
+  /// 第二次调用才进入下一题；打字模式直接进下一题。
   Future<void> submit() async {
     final s = state.value;
     if (s == null || s.finished || s.current == null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final frozen = [
-      ...s.frozenCorrect,
-      PracticeState.correctCharsOf(s.inputs[s.index], s.current!.target),
-    ];
-    final elapsedMs = s.elapsedMs + (now - s.currentStartMs);
-    final nextIndex = s.index + 1;
-    final done = nextIndex >= s.items.length;
+    final idx = s.index;
+    final judgement = judgePracticeWords(s.current!.target, s.inputs[idx]);
+    final judgements = [...s.judgements]..[idx] = judgement;
+    final frozenTyped = [...s.frozenTyped]..[idx] = s.currentInput.length;
 
-    if (!done) {
+    if (s.mode == PracticeMode.dictation && !s.checked) {
       state = AsyncData(s.copyWith(
-        index: nextIndex,
-        frozenCorrect: frozen,
-        elapsedMs: elapsedMs,
-        currentStartMs: now,
+        judgements: judgements,
+        frozenTyped: frozenTyped,
+        checked: true,
       ));
       return;
     }
 
-    final finalState = s.copyWith(
+    final frozenCorrect = s.mode == PracticeMode.dictation
+        ? s.frozenCorrect
+        : [...s.frozenCorrect]
+          ..[idx] = PracticeState.correctCharsOf(s.inputs[idx], s.current!.target);
+    final elapsedMs = s.elapsedMs + (now - s.currentStartMs);
+    final nextIndex = idx + 1;
+    final done = nextIndex >= s.items.length;
+
+    final next = s.copyWith(
       index: nextIndex,
-      frozenCorrect: frozen,
+      inputs: s.inputs,
+      judgements: judgements,
+      frozenTyped: frozenTyped,
+      frozenCorrect: frozenCorrect,
       elapsedMs: elapsedMs,
-      finished: true,
+      currentStartMs: now,
+      checked: false,
+      finished: done,
     );
-    state = AsyncData(finalState);
-    await _persist(finalState);
+    state = AsyncData(next);
+    if (done) await _persist(next);
   }
 
-  /// 结算整体 WPM 与正确率，写入 progress.typing（保留最近 500 条）。
+  /// 结算 WPM / 正确率，写入 progress.typing（保留最近 500 条）。
   ///
   /// 只写 `typing`，不写 `cards`/FSRS：练习成绩不计入单词复习进度。
   Future<void> _persist(PracticeState s) async {
-    final minutes = s.elapsedMs / 60000.0;
     final round = TypingRound(
       at: DateTime.now().millisecondsSinceEpoch,
       mode: s.mode.name,
       items: s.items.length,
-      wpm: minutes > 0 ? (s.totalCorrect / 5) / minutes : 0,
-      accuracy: s.totalChars == 0 ? 0 : s.totalCorrect / s.totalChars,
+      wpm: s.wpm,
+      accuracy: s.accuracy,
     );
     try {
       final store = ref.read(progressStoreProvider);

@@ -2,11 +2,15 @@ import 'dart:math';
 
 /// 线上 Practice 逐词判定的纯 Dart 移植（practice-reading.md §1.4/§1.5）。
 ///
-/// 注意：线上内置数百条英美拼写变体私有映射表，本包只内置常见对照；
-/// 完整表属于线上私有数据，需由业务提供后再补充 [kPracticeVariantPairs]。
+/// 注意：线上内置数百条英美拼写变体私有映射表，本包内置常见对照；
+/// 完整表属于线上私有数据，业务方可通过 [variantPairs] 注入私有表。
 
-/// 常见英美拼写变体（两个方向都归一到同一 key）。
+/// 内置常见英美拼写变体（key 为英式，value 为归一后的美式拼写；两方向都算对）。
+///
+/// 线上私有表规模更大，业务可通过 [judgePracticeWords] 的 `variantPairs`
+/// 参数整体替换本表，无需改动本包。
 const Map<String, String> kPracticeVariantPairs = {
+  // 基础常见对（X2 原有 20 条）。
   'colour': 'color',
   'organise': 'organize',
   'centre': 'center',
@@ -27,6 +31,186 @@ const Map<String, String> kPracticeVariantPairs = {
   'theatre': 'theater',
   'grey': 'gray',
   'aluminium': 'aluminum',
+  // -our / -or。
+  'ardour': 'ardor',
+  'candour': 'candor',
+  'clamour': 'clamor',
+  'demeanour': 'demeanor',
+  'enamour': 'enamor',
+  'fervour': 'fervor',
+  'flavour': 'flavor',
+  'glamour': 'glamor',
+  'humour': 'humor',
+  'odour': 'odor',
+  'pallour': 'pallor',
+  'rigour': 'rigor',
+  'rumour': 'rumor',
+  'savour': 'savor',
+  'splendour': 'splendor',
+  'valour': 'valor',
+  'vapour': 'vapor',
+  'vigour': 'vigor',
+  // -ise / -ize 及 -yse / -yze。
+  'apologise': 'apologize',
+  'capitalise': 'capitalize',
+  'caramelise': 'caramelize',
+  'carbonise': 'carbonize',
+  'catalyse': 'catalyze',
+  'cauterise': 'cauterize',
+  'civilise': 'civilize',
+  'collectivise': 'collectivize',
+  'commercialise': 'commercialize',
+  'communise': 'communize',
+  'computerise': 'computerize',
+  'criticise': 'criticize',
+  'crystalise': 'crystallize',
+  'customise': 'customize',
+  'decentralise': 'decentralize',
+  'democratise': 'democratize',
+  'denationalise': 'denationalize',
+  'depersonalise': 'depersonalize',
+  'desensitise': 'desensitize',
+  'digitalise': 'digitalize',
+  'disorganise': 'disorganize',
+  'dramatise': 'dramatize',
+  'emphasise': 'emphasize',
+  'equalise': 'equalize',
+  'eulogise': 'eulogize',
+  'evangelise': 'evangelize',
+  'familiarise': 'familiarize',
+  'feminise': 'feminize',
+  'fertilise': 'fertilize',
+  'finalise': 'finalize',
+  'formalise': 'formalize',
+  'fossilise': 'fossilize',
+  'generalise': 'generalize',
+  'globalise': 'globalize',
+  'harmonise': 'harmonize',
+  'hospitalise': 'hospitalize',
+  'humanise': 'humanize',
+  'hydrolyse': 'hydrolyze',
+  'idealise': 'idealize',
+  'immobilise': 'immobilize',
+  'immortalise': 'immortalize',
+  'industrialise': 'industrialize',
+  'initialise': 'initialize',
+  'institutionalise': 'institutionalize',
+  'intellectualise': 'intellectualize',
+  'internationalise': 'internationalize',
+  'itemise': 'itemize',
+  'legalise': 'legalize',
+  'liberalise': 'liberalize',
+  'localise': 'localize',
+  'magnetise': 'magnetize',
+  'materialise': 'materialize',
+  'maximise': 'maximize',
+  'mechanise': 'mechanize',
+  'memorise': 'memorize',
+  'militarise': 'militarize',
+  'mineralise': 'mineralize',
+  'miniaturise': 'miniaturize',
+  'minimise': 'minimize',
+  'modernise': 'modernize',
+  'monetise': 'monetize',
+  'moralise': 'moralize',
+  'motorise': 'motorize',
+  'nationalise': 'nationalize',
+  'naturalise': 'naturalize',
+  'normalise': 'normalize',
+  'optimise': 'optimize',
+  'oxidise': 'oxidize',
+  'paralyse': 'paralyze',
+  'patronise': 'patronize',
+  'personalise': 'personalize',
+  'polarise': 'polarize',
+  'popularise': 'popularize',
+  'privatise': 'privatize',
+  'professionalise': 'professionalize',
+  'publicise': 'publicize',
+  'randomise': 'randomize',
+  'rationalise': 'rationalize',
+  'regularise': 'regularize',
+  'reorganise': 'reorganize',
+  'revitalise': 'revitalize',
+  'revolutionise': 'revolutionize',
+  'romanticise': 'romanticize',
+  'sanitise': 'sanitize',
+  'sentimentalise': 'sentimentalize',
+  'serialise': 'serialize',
+  'socialise': 'socialize',
+  'specialise': 'specialize',
+  'spiritualise': 'spiritualize',
+  'standardise': 'standardize',
+  'stabilise': 'stabilize',
+  'sterilise': 'sterilize',
+  'summarise': 'summarize',
+  'symbolise': 'symbolize',
+  'sympathise': 'sympathize',
+  'synchronise': 'synchronize',
+  'synthesise': 'synthesize',
+  'systematise': 'systematize',
+  'theorise': 'theorize',
+  'trivialise': 'trivialize',
+  'urbanise': 'urbanize',
+  'utilise': 'utilize',
+  'visualise': 'visualize',
+  'vocalise': 'vocalize',
+  'westernise': 'westernize',
+  // -re / -er 与其它拼写差异。
+  'appal': 'appall',
+  'armour': 'armor',
+  'aeroplane': 'airplane',
+  'calibre': 'caliber',
+  'catalogue': 'catalog',
+  'chilli': 'chili',
+  'cosy': 'cozy',
+  'dialogue': 'dialog',
+  'doughnut': 'donut',
+  'draught': 'draft',
+  'endeavour': 'endeavor',
+  'enrol': 'enroll',
+  'enrolment': 'enrollment',
+  'enamelled': 'enameled',
+  'fibre': 'fiber',
+  'fulfil': 'fulfill',
+  'fulfilment': 'fulfillment',
+  'gaol': 'jail',
+  'jewellery': 'jewelry',
+  'judgement': 'judgment',
+  'kerb': 'curb',
+  'litre': 'liter',
+  'liquorice': 'licorice',
+  'lustre': 'luster',
+  'manoeuvre': 'maneuver',
+  'moustache': 'mustache',
+  'ochre': 'ocher',
+  'omelette': 'omelet',
+  'organisation': 'organization',
+  'organisational': 'organizational',
+  'orthopaedic': 'orthopedic',
+  'paediatric': 'pediatric',
+  'plough': 'plow',
+  'pretence': 'pretense',
+  'programme': 'program',
+  'pyjamas': 'pajamas',
+  'sabre': 'saber',
+  'sceptic': 'skeptic',
+  'sceptical': 'skeptical',
+  'sceptre': 'scepter',
+  'skilful': 'skillful',
+  'sombre': 'somber',
+  'spectre': 'specter',
+  'storey': 'story',
+  'travelled': 'traveled',
+  'traveller': 'traveler',
+  'tyre': 'tire',
+  'waggon': 'wagon',
+  'woollen': 'woolen',
+  'yoghurt': 'yogurt',
+  'axe': 'ax',
+  'instalment': 'installment',
+  'realisation': 'realization',
+  'recognise': 'recognize',
 };
 
 const Map<String, String> _punctuation = {
@@ -44,6 +228,11 @@ const Map<String, String> _punctuation = {
 final Map<String, String> _variantReverse = {
   for (final e in kPracticeVariantPairs.entries) e.value: e.key,
 };
+
+/// 为注入表构造反向映射（美式 → 英式 key），使两个方向归一到同一 key。
+Map<String, String> _reverseOf(Map<String, String> pairs) => {
+      for (final e in pairs.entries) e.value: e.key,
+    };
 
 /// NFKC 近似 + 中英文标点归一 + 弯引号/连字符归一 + 空白压缩 + 小写。
 String normalizePracticeText(String s) {
@@ -66,11 +255,21 @@ String normalizePracticeText(String s) {
 }
 
 /// 归一到可比较的拼写 key：小写 + 去连字符 + 英美变体归一。
-String canonicalPracticeSpelling(String word) {
+///
+/// [variantPairs] 为空时使用内置 [kPracticeVariantPairs]；传入其它表可
+/// 覆盖/补充内置表（如业务提供的完整私有变体映射）。
+String canonicalPracticeSpelling(
+  String word, {
+  Map<String, String>? variantPairs,
+}) {
+  final pairs = variantPairs ?? kPracticeVariantPairs;
+  final reverse = identical(pairs, kPracticeVariantPairs)
+      ? _variantReverse
+      : _reverseOf(pairs);
   final w = normalizePracticeText(word).replaceAll('-', '');
-  final exact = kPracticeVariantPairs[w];
+  final exact = pairs[w];
   if (exact != null) return exact;
-  if (_variantReverse.containsKey(w)) return w;
+  if (reverse.containsKey(w)) return w;
   return w;
 }
 
@@ -86,6 +285,7 @@ class PracticeToken {
   final int start;
   final int end;
 
+  /// 使用内置变体表归一；在 [judgePracticeWords] 内部使用注入表计算 key。
   String get key => canonicalPracticeSpelling(text);
 }
 
@@ -186,15 +386,25 @@ int _editDistance(String a, String b) {
 }
 
 /// 线上词级对齐：ok / wrong / extra / missed + 英美变体 + 近拼错误 + 漏空格合并。
-PracticeJudgement judgePracticeWords(String target, String typed) {
+///
+/// [variantPairs] 可注入业务私有英美变体表；默认使用内置表。
+PracticeJudgement judgePracticeWords(
+  String target,
+  String typed, {
+  Map<String, String>? variantPairs,
+}) {
   final t = tokenizePracticeWords(target);
   final a = tokenizePracticeWords(typed);
   final m = t.length;
   final n = a.length;
   const inf = 1e9;
 
-  final tk = [for (final x in t) x.key];
-  final ak = [for (final x in a) x.key];
+  final tk = [
+    for (final x in t) canonicalPracticeSpelling(x.text, variantPairs: variantPairs)
+  ];
+  final ak = [
+    for (final x in a) canonicalPracticeSpelling(x.text, variantPairs: variantPairs)
+  ];
   final tn = [for (final x in t) normalizePracticeText(x.text)];
   final an = [for (final x in a) normalizePracticeText(x.text)];
 

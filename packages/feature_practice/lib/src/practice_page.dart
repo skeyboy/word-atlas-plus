@@ -2,13 +2,18 @@ import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:word_atlas_core/core.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'practice_controller.dart';
+import 'practice_judge.dart';
+import 'practice_metrics.dart';
+import 'practice_prefs.dart';
 import 'practice_selection.dart';
+import 'practice_sets.dart';
 
 @RoutePage()
 class PracticePage extends ConsumerStatefulWidget {
@@ -21,18 +26,40 @@ class PracticePage extends ConsumerStatefulWidget {
 class _PracticePageState extends ConsumerState<PracticePage> {
   PracticeMode _mode = PracticeMode.word;
   late PracticeScope _scope;
+  DictationSet _set = DictationSet.daily;
+  bool _blind = true;
+  bool _slow = false;
+  bool _showZh = false;
+  bool _playing = false;
+  String? _audioError;
+
   final _textController = TextEditingController();
   final _focusNode = FocusNode();
   Timer? _ticker;
+  Timer? _autoAdvanceTimer;
+  late final AudioPlayer _player;
+  StreamSubscription<PlayerState>? _playerSub;
 
-  /// 模式与选词范围一起作为 provider 参数，切换任一都会重建练习。
-  String get _providerKey => practiceKey(_mode, _scope);
+  /// 模式、范围与句集一起作为 provider 参数，切换任一都会重建练习。
+  String get _providerKey => practiceKey(_mode, _scope, _set);
 
   @override
   void initState() {
     super.initState();
-    // 线上默认：有学习记录时 recent，否则 path。
     _scope = defaultPracticeScope(ref.read(progressStoreProvider).progress);
+    final prefs = ref.read(dictationPrefsControllerProvider).value;
+    if (prefs != null) _applyPrefs(prefs);
+    // 偏好异步加载完成后同步一次。
+    ref.listen(dictationPrefsControllerProvider, (prev, next) {
+      final value = next.value;
+      if (value != null) _applyPrefs(value);
+    });
+    _player = AudioPlayer();
+    _playerSub = _player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed && mounted) {
+        setState(() => _playing = false);
+      }
+    });
     // 每秒刷新一次实时用时 / WPM。
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       final s = ref.read(practiceControllerProvider(_providerKey)).value;
@@ -40,9 +67,21 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     });
   }
 
+  void _applyPrefs(DictationPrefs prefs) {
+    if (!mounted) return;
+    setState(() {
+      _set = prefs.set;
+      _blind = prefs.blind;
+      _slow = prefs.slow;
+    });
+  }
+
   @override
   void dispose() {
     _ticker?.cancel();
+    _autoAdvanceTimer?.cancel();
+    _playerSub?.cancel();
+    _player.dispose();
     _textController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -52,6 +91,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     setState(() {
       _mode = mode;
       _textController.clear();
+      _audioError = null;
     });
     ref.invalidate(practiceControllerProvider(_providerKey));
   }
@@ -64,16 +104,117 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     ref.invalidate(practiceControllerProvider(_providerKey));
   }
 
+  void _switchSet(DictationSet set) {
+    setState(() {
+      _set = set;
+      _textController.clear();
+    });
+    ref.read(dictationPrefsControllerProvider.notifier).setPrefs(set: set);
+    ref.invalidate(practiceControllerProvider(_providerKey));
+  }
+
+  void _toggleBlind(bool value) {
+    setState(() => _blind = value);
+    ref.read(dictationPrefsControllerProvider.notifier).setPrefs(blind: value);
+  }
+
+  void _toggleSlow(bool value) {
+    setState(() => _slow = value);
+    ref.read(dictationPrefsControllerProvider.notifier).setPrefs(slow: value);
+  }
+
   String _scopeLabel(PracticeScope scope) => switch (scope) {
-        PracticeScope.recent => t.practice.scopeRecent,
-        PracticeScope.mistakes => t.practice.scopeMistakes,
-        PracticeScope.saved => t.practice.scopeSaved,
-        PracticeScope.path => t.practice.scopePath,
-      };
+    PracticeScope.recent => t.practice.scopeRecent,
+    PracticeScope.mistakes => t.practice.scopeMistakes,
+    PracticeScope.saved => t.practice.scopeSaved,
+    PracticeScope.path => t.practice.scopePath,
+  };
+
+  String _setLabel(DictationSet set) => switch (set) {
+    DictationSet.daily => t.practice.setDaily,
+    DictationSet.ielts => t.practice.setIelts,
+    DictationSet.mix => t.practice.setMix,
+  };
 
   void _submit(PracticeController notifier) {
+    _autoAdvanceTimer?.cancel();
     notifier.submit();
     _focusNode.requestFocus();
+  }
+
+  /// 六档反馈直接使用 i18n key，判定条件与 practiceFeedback 保持一致。
+  String _feedback(PracticeJudgement j) {
+    if (j.score == 1.0 && j.hasExtra) return t.practice.judgePerfectAll;
+    if (j.score == 1.0) return t.practice.judgeCorrect;
+    if (j.allWrongNear) {
+      return t.practice.judgeSpelling.replaceAll('{n}', '${j.wrongCount}');
+    }
+    if (j.score >= 0.8) {
+      return j.hasMissed
+          ? t.practice.judgeMissing.replaceAll('{r}', '${j.missedCount}')
+          : t.practice.judgeReviewMarked;
+    }
+    if (j.score >= 0.5) return t.practice.judgeSlowCheck;
+    return t.practice.judgeSlowHint;
+  }
+
+  Future<void> _playCurrent(PracticeState s) async {
+    final item = s.current;
+    if (item == null) return;
+    final source = ref.read(atlasSourceProvider);
+    final url = source.audioUrl(item.id, item.audioKind, item.media);
+    if (url == null) {
+      setState(() => _audioError = t.practice.audioNoRecording);
+      return;
+    }
+    try {
+      await _player.setSpeed(_slow ? 0.75 : 1.0);
+      await _player.setUrl(url);
+      if (!mounted) return;
+      ref.read(practiceControllerProvider(_providerKey).notifier).recordPlay();
+      setState(() {
+        _playing = true;
+        _audioError = null;
+      });
+      await _player.play();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _playing = false;
+        _audioError = t.practice.playFailed;
+      });
+    }
+  }
+
+  void _stopAudio() {
+    _player.stop();
+    if (mounted) setState(() => _playing = false);
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final s = ref.read(practiceControllerProvider(_providerKey)).value;
+    if (s == null || s.mode != PracticeMode.dictation || s.current == null) {
+      return KeyEventResult.ignored;
+    }
+    final kb = HardwareKeyboard.instance;
+    final modifier = kb.isControlPressed || kb.isMetaPressed;
+    if (modifier &&
+        kb.isShiftPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyS) {
+      _toggleSlow(!_slow);
+      return KeyEventResult.handled;
+    }
+    if (modifier && event.logicalKey == LogicalKeyboardKey.enter) {
+      _playCurrent(s);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.space &&
+        _textController.text.trim().isEmpty) {
+      _playCurrent(s);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -81,7 +222,6 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     final t = Translations.of(context);
     final provider = practiceControllerProvider(_providerKey);
     final async = ref.watch(provider);
-    final notCountedNote = t.practice.notCounted;
 
     // 换题后同步输入框并保持焦点。
     ref.listen(provider.select((a) => a.value?.index), (prev, next) {
@@ -91,43 +231,72 @@ class _PracticePageState extends ConsumerState<PracticePage> {
       }
     });
 
+    final headline = _mode == PracticeMode.dictation
+        ? t.practice.headlineDictation
+        : t.practice.headlineTyping;
+
     return Scaffold(
       appBar: AppBar(title: Text(t.practice.title)),
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (s) => ContentWidth(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text(
+                  t.practice.eyebrow,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  headline,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  t.practice.notCounted,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
                 SegmentedButton<PracticeMode>(
                   segments: [
-                    ButtonSegment(value: PracticeMode.word, label: Text(t.practice.word)),
-                    ButtonSegment(value: PracticeMode.sentence, label: Text(t.practice.sentence)),
-                    ButtonSegment(value: PracticeMode.dictation, label: Text(t.practice.dictation)),
+                    ButtonSegment(
+                      value: PracticeMode.word,
+                      label: Text(t.practice.word),
+                    ),
+                    ButtonSegment(
+                      value: PracticeMode.sentence,
+                      label: Text(t.practice.sentence),
+                    ),
+                    ButtonSegment(
+                      value: PracticeMode.dictation,
+                      label: Text(t.practice.dictation),
+                    ),
                   ],
                   selected: {_mode},
                   onSelectionChanged: (v) => _switch(v.first),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  notCountedNote,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final scope in PracticeScope.values)
-                      ChoiceChip(
-                        label: Text(_scopeLabel(scope)),
-                        selected: _scope == scope,
-                        onSelected: (_) => _switchScope(scope),
-                      ),
-                  ],
-                ),
+                if (_mode == PracticeMode.dictation) ...[
+                  _setAndPrefs(s),
+                  const SizedBox(height: 12),
+                ] else
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final scope in PracticeScope.values)
+                        ChoiceChip(
+                          label: Text(_scopeLabel(scope)),
+                          selected: _scope == scope,
+                          onSelected: (_) => _switchScope(scope),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 16),
                 _progressRow(s),
                 const SizedBox(height: 16),
@@ -141,48 +310,163 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                     ),
                   )
                 else if (s.finished)
-                  _summary(context, t, s)
+                  _summary(t, s)
                 else ...[
-                  _questionCard(context, s),
+                  _questionCard(context, t, s),
                   const SizedBox(height: 20),
-                  TextField(
-                    controller: _textController,
-                    focusNode: _focusNode,
-                    maxLines: s.mode == PracticeMode.sentence ? 3 : 1,
-                    autofocus: true,
-                    enabled: s.current != null,
-                    onChanged: (v) {
-                      final notifier = ref.read(provider.notifier);
-                      notifier.input(v);
-                      // 单词/听写模式：输入完全匹配时自动进入下一题。
-                      final target = s.current?.target ?? '';
-                      if (s.mode != PracticeMode.sentence &&
-                          target.isNotEmpty &&
-                          v.trim().toLowerCase() == target.toLowerCase()) {
-                        _submit(notifier);
-                      }
-                    },
-                    onSubmitted: (_) => _submit(ref.read(provider.notifier)),
-                    decoration: InputDecoration(
-                      hintText: s.mode == PracticeMode.sentence
-                          ? t.practice.start
-                          : '${t.practice.start}（${t.quiz.hint}: ${_hintOf(s)}）',
+                  Focus(
+                    onKeyEvent: _onKeyEvent,
+                    child: TextField(
+                      controller: _textController,
+                      focusNode: _focusNode,
+                      maxLines:
+                          s.mode == PracticeMode.sentence ||
+                              s.mode == PracticeMode.dictation
+                          ? 3
+                          : 1,
+                      autofocus: true,
+                      readOnly: s.checked,
+                      enabled: s.current != null,
+                      onChanged: (v) {
+                        ref.read(provider.notifier).input(v);
+                        if (_mode != PracticeMode.dictation &&
+                            shouldPracticeAutoAdvance(
+                              v,
+                              s.current?.target ?? '',
+                            )) {
+                          _autoAdvanceTimer?.cancel();
+                          _autoAdvanceTimer = Timer(
+                            const Duration(
+                              milliseconds: kPracticeAutoAdvanceDelayMs,
+                            ),
+                            () {
+                              final now = ref.read(provider).value;
+                              if (mounted &&
+                                  now != null &&
+                                  !now.finished &&
+                                  now.currentInput == v &&
+                                  shouldPracticeAutoAdvance(
+                                    v,
+                                    now.current?.target ?? '',
+                                  )) {
+                                _submit(ref.read(provider.notifier));
+                              }
+                            },
+                          );
+                        } else {
+                          _autoAdvanceTimer?.cancel();
+                        }
+                      },
+                      onSubmitted: (_) => _submit(ref.read(provider.notifier)),
+                      decoration: InputDecoration(
+                        hintText: s.mode == PracticeMode.dictation
+                            ? t.practice.typeHint
+                            : s.mode == PracticeMode.sentence
+                            ? t.practice.dictationHint
+                            : '${t.practice.start}（${t.quiz.hint}: ${_hintOf(s)}）',
+                        helperText: s.mode == PracticeMode.dictation
+                            ? t.practice.blindHintOn
+                            : t.practice.blindHintOff,
+                      ),
                     ),
                   ),
+                  if (s.checked && s.currentJudgement != null) ...[
+                    const SizedBox(height: 12),
+                    _judgementView(s.currentJudgement!),
+                  ],
                   const SizedBox(height: 12),
                   _statsRow(t, s),
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: () => _submit(ref.read(provider.notifier)),
                     icon: const Icon(Icons.check),
-                    label: Text(s.index + 1 >= s.items.length ? t.common.confirm : t.quiz.next),
+                    label: Text(
+                      s.mode == PracticeMode.dictation
+                          ? (s.checked
+                                ? (s.index + 1 >= s.items.length
+                                      ? t.practice.seeSummary
+                                      : t.practice.nextSentence)
+                                : '${t.practice.checkAnswer} Enter')
+                          : (s.index + 1 >= s.items.length
+                                ? t.common.confirm
+                                : t.quiz.next),
+                    ),
                   ),
                 ],
+                const SizedBox(height: 24),
+                _specialtyEntries(),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _setAndPrefs(PracticeState s) {
+    final ieltsWithAudio = s.items
+        .where((i) => i.source == DictationSource.ielts && i.audioAvailable)
+        .length;
+    final notice = dictationAudioNotice(
+      set: _set,
+      ieltsAudioCount: ieltsWithAudio,
+      itemCount: s.items.length,
+      deviceFallback: s.items.any(
+        (i) => i.source == DictationSource.ielts && !i.audioAvailable,
+      ),
+    );
+    String? note = switch (notice) {
+      DictationAudioNotice.partialIelts => t.practice.audioPartial.replaceAll(
+        '{n}',
+        '$ieltsWithAudio',
+      ),
+      DictationAudioNotice.deviceFallback => t.practice.audioNoRecordingDevice,
+      DictationAudioNotice.dailyFallback => t.practice.audioNoRecordingDaily,
+      DictationAudioNotice.none => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final set in DictationSet.values)
+              ChoiceChip(
+                label: Text(_setLabel(set)),
+                selected: _set == set,
+                onSelected: (_) => _switchSet(set),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(switch (_set) {
+          DictationSet.daily => t.practice.setDailyDesc,
+          DictationSet.ielts => t.practice.setIeltsDesc,
+          DictationSet.mix => t.practice.setMixDesc,
+        }, style: Theme.of(context).textTheme.bodySmall),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(t.practice.blind),
+          subtitle: Text(
+            _blind ? t.practice.blindOnDesc : t.practice.blindOffDesc,
+          ),
+          value: _blind,
+          onChanged: _toggleBlind,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(t.practice.slow),
+          subtitle: Text(t.practice.slowDesc),
+          value: _slow,
+          onChanged: _toggleSlow,
+        ),
+        if (note != null)
+          Text(note, style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 4),
+        Text(t.practice.keyHints, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 
@@ -197,7 +481,11 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     final current = s.finished ? total : (s.index + 1).clamp(1, total);
     return Row(
       children: [
-        Text('第 $current/$total 题'),
+        Text(
+          t.practice.progressItem
+              .replaceAll('{current}', '$current')
+              .replaceAll('{total}', '$total'),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: LinearProgressIndicator(
@@ -208,7 +496,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     );
   }
 
-  Widget _questionCard(BuildContext context, PracticeState s) {
+  Widget _questionCard(BuildContext context, Translations t, PracticeState s) {
     final item = s.current;
     if (item == null) return const SizedBox.shrink();
     return Card(
@@ -231,13 +519,35 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
-              if (s.mode == PracticeMode.dictation) _dictationAudio(item),
-              const SizedBox(height: 8),
-              Text(
-                item.zh,
-                style: Theme.of(context).textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
+              if (s.mode == PracticeMode.dictation) ...[
+                _dictationAudio(item, s),
+                const SizedBox(height: 8),
+                Text(
+                  t.practice.progressPlayCount
+                      .replaceAll('{current}', '${s.index + 1}')
+                      .replaceAll('{total}', '${s.items.length}')
+                      .replaceAll('{plays}', '${s.currentPlayCount}'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (!_blind || s.checked)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${item.exampleZh.isNotEmpty ? item.exampleZh : item.zh} · '
+                      '${t.practice.wordCountPrefix} ${_targetWords(item.target)} ${t.practice.wordCountSuffix}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    item.zh,
+                    style: Theme.of(context).textTheme.titleMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
             ],
           ],
         ),
@@ -245,26 +555,183 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     );
   }
 
-  Widget _dictationAudio(PracticeItem item) {
-    final source = ref.read(atlasSourceProvider);
-    final entry = WordEntry(
-      id: item.id,
-      w: item.word,
-      uk: '',
-      us: '',
-      senses: const [],
-      ex: const [],
-      m: item.media,
+  int _targetWords(String target) => tokenizePracticeWords(target).length;
+
+  Widget _dictationAudio(PracticeItem item, PracticeState s) {
+    final accentLabel = item.accent == 'uk'
+        ? t.practice.accentBritish
+        : t.practice.accentAmerican;
+    return Column(
+      children: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _playing
+                  ? _stopAudio
+                  : (item.audioAvailable ? () => _playCurrent(s) : null),
+              icon: Icon(_playing ? Icons.stop : Icons.play_arrow),
+              label: Text(_playing ? t.practice.stop : t.practice.play),
+            ),
+            if (s.currentPlayCount > 0)
+              OutlinedButton.icon(
+                onPressed: item.audioAvailable ? () => _playCurrent(s) : null,
+                icon: const Icon(Icons.replay),
+                label: Text(t.practice.replay),
+              ),
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _showZh = !_showZh),
+              icon: const Icon(Icons.translate),
+              label: Text(_showZh ? t.practice.hideZh : t.practice.showZh),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$accentLabel · ${item.source == DictationSource.ielts ? t.practice.sourceIELTS : t.practice.sourceDaily}',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (_showZh)
+          Text(
+            item.exampleZh.isEmpty ? item.zh : item.exampleZh,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        if (_audioError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _audioError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ],
     );
-    return AudioBar(
-      entry: entry,
-      audioUrl: (kind) => switch (kind) {
-        'uk' when MediaFlag.has(item.media, MediaFlag.uk) =>
-          source.audioUrl(item.id, 'uk', item.media),
-        'us' when MediaFlag.has(item.media, MediaFlag.us) =>
-          source.audioUrl(item.id, 'us', item.media),
-        _ => null,
-      },
+  }
+
+  /// 逐词着色 + 明细行 + 脚注（practice-reading.md §1.5）。
+  Widget _judgementView(PracticeJudgement j) {
+    final spans = <InlineSpan>[];
+    for (final op in j.ops) {
+      final color = switch (op.kind) {
+        PracticeWordOpKind.ok => Colors.green.shade700,
+        PracticeWordOpKind.wrong => Colors.red.shade700,
+        PracticeWordOpKind.extra => Colors.orange.shade700,
+        PracticeWordOpKind.missed => Colors.grey.shade700,
+      };
+      final text = op.kind == PracticeWordOpKind.missed
+          ? (op.target ?? '')
+          : (op.typed ?? op.target ?? '');
+      if (op.kind == PracticeWordOpKind.wrong && op.target != null) {
+        // 错词上方显示原词（§1.5）。
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  op.target!,
+                  style: TextStyle(fontSize: 11, color: Colors.red.shade700),
+                ),
+                Text(text, style: TextStyle(color: color)),
+              ],
+            ),
+          ),
+        );
+        spans.add(const TextSpan(text: ' '));
+      } else {
+        spans.add(
+          TextSpan(
+            text: '$text ',
+            style: TextStyle(
+              color: color,
+              decoration: op.kind == PracticeWordOpKind.missed
+                  ? TextDecoration.underline
+                  : null,
+            ),
+          ),
+        );
+      }
+      if (op.variant) {
+        spans.add(
+          TextSpan(
+            text: t.practice.judgeVariant,
+            style: TextStyle(fontSize: 11, color: Colors.green.shade700),
+          ),
+        );
+      } else if (op.near && op.kind == PracticeWordOpKind.wrong) {
+        spans.add(
+          TextSpan(
+            text: t.practice.judgeNear,
+            style: TextStyle(fontSize: 11, color: Colors.orange.shade700),
+          ),
+        );
+      }
+    }
+
+    final missed = j.ops
+        .where((o) => o.kind == PracticeWordOpKind.missed)
+        .map((o) => o.target)
+        .whereType<String>()
+        .toList();
+    final extras = j.ops
+        .where((o) => o.kind == PracticeWordOpKind.extra)
+        .map((o) => o.typed)
+        .whereType<String>()
+        .toList();
+    final wrongs = j.ops
+        .where((o) => o.kind == PracticeWordOpKind.wrong)
+        .toList();
+    final details = <String>[];
+    if (missed.isNotEmpty) {
+      details.add('${t.practice.detailMissed}${missed.join(' ')}');
+    }
+    for (final op in wrongs) {
+      details.add(
+        '${t.practice.detailExpected}${op.target ?? ''} · '
+        '${t.practice.detailTyped}${op.typed ?? ''}',
+      );
+    }
+    if (extras.isNotEmpty) {
+      details.add('${t.practice.detailExtra}${extras.join(' ')}');
+    }
+
+    return Card(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _feedback(j),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            RichText(text: TextSpan(children: spans)),
+            if (details.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ...details.map(
+                (d) => Text(d, style: Theme.of(context).textTheme.bodySmall),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              '${t.practice.correct} ${j.correct}/${j.total} · '
+              '${t.practice.bestRun} ${j.bestRun}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Text(
+              t.practice.variantFootnote,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -272,41 +739,125 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text('${t.practice.wpm}: ${s.wpm.toStringAsFixed(0)}'),
+        Text('${t.practice.wpm}: ${s.wpm.round()}'),
         Text('${t.practice.accuracy}: ${(s.accuracy * 100).round()}%'),
-        Text('用时: ${(s.totalElapsedMs / 1000).round()}s'),
+        Text('${t.practice.time}: ${(s.totalElapsedMs / 1000).round()}s'),
       ],
     );
   }
 
-  Widget _summary(BuildContext context, Translations t, PracticeState s) {
+  Widget _summary(Translations t, PracticeState s) {
+    final typing = s.mode != PracticeMode.dictation;
+    final avgPlays = s.items.isEmpty
+        ? 0.0
+        : s.playCounts.fold<int>(0, (a, b) => a + b) / s.items.length;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            Text('练习完成', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              typing ? t.practice.roundComplete : t.practice.dictationComplete,
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              typing
+                  ? '${s.wpm.round()} ${t.practice.wordsPerMinute}'
+                  : t.practice.dictationSummaryLine
+                        .replaceAll('{total}', '${s.items.length}')
+                        .replaceAll('{perfect}', '${s.perfectSentences}'),
+              style: Theme.of(context).textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                StatCard(value: s.wpm.toStringAsFixed(0), label: t.practice.wpm),
-                StatCard(
-                  value: '${(s.accuracy * 100).round()}%',
-                  label: t.practice.accuracy,
-                ),
-                StatCard(value: '${(s.elapsedMs / 1000).round()}s', label: '用时'),
-              ],
+              children: typing
+                  ? [
+                      StatCard(
+                        value: '${s.wpm.round()} ${t.practice.wordsPerMinute}',
+                        label: t.practice.wpm,
+                      ),
+                      StatCard(
+                        value: '${(s.accuracy * 100).round()}%',
+                        label: t.practice.typingAccuracy,
+                      ),
+                    ]
+                  : [
+                      StatCard(
+                        value: '${s.bestRun}',
+                        label: t.practice.bestRun,
+                      ),
+                      StatCard(
+                        value: avgPlays.toStringAsFixed(1),
+                        label: t.practice.avgPlays,
+                      ),
+                    ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              typing
+                  ? t.practice.typingSummaryLine
+                        .replaceAll(
+                          '{accuracy}',
+                          '${(s.accuracy * 100).round()}',
+                        )
+                        .replaceAll('{total}', '${s.items.length}')
+                  : t.practice.avgPlaysLine.replaceAll(
+                      '{plays}',
+                      avgPlays.toStringAsFixed(1),
+                    ),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            Text(
+              typing
+                  ? t.practice.speedNoteTyping
+                  : t.practice.speedNoteDictation,
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: () => ref.invalidate(practiceControllerProvider(_providerKey)),
+              onPressed: () =>
+                  ref.invalidate(practiceControllerProvider(_providerKey)),
               icon: const Icon(Icons.refresh),
-              label: const Text('再来一轮'),
+              label: Text(t.practice.again),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// P4：雅思专项入口占位，不实现专项内容。
+  Widget _specialtyEntries() {
+    void comingSoon(String name) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name · ${t.practice.comingSoon}')),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t.practice.ieltsDrills,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => comingSoon(t.practice.synonymEntryDesc),
+          icon: const Icon(Icons.swap_horiz),
+          label: Text(t.practice.synonymEntry),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => comingSoon(t.practice.confusableEntryDesc),
+          icon: const Icon(Icons.compare_arrows),
+          label: Text(t.practice.confusableEntry),
+        ),
+      ],
     );
   }
 }
