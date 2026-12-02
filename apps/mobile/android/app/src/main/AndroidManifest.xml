@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 书房后台朗读（audio_service 0.18.19）：插件自身 manifest 为空，
          以下权限 / 服务 / 接收器必须由宿主声明。 -->
+    <!-- release 包需联网读取 Books/Reading/Atlas 静态 JSON 与封面；
+         debug/profile 各有一份 INTERNET 声明，manifest merge 会去重。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <!-- targetSdk >= 34 必须声明媒体播放类型的前台服务权限。 -->
