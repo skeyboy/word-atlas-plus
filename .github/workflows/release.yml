@@ -249,6 +249,8 @@ jobs:
           set -euo pipefail
           VERSION="${{ needs.prepare.outputs.version }}"
           BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
+          # Windows 工作副本无法保留可执行位，CI（Linux）显式恢复。
+          chmod +x apps/mobile/android/gradlew
           flutter build apk --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
           APK="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
           if [ ! -f "$APK" ]; then
