@@ -6,6 +6,7 @@
 - [configuration.md](configuration.md)：FVM/SDK 版本（含 Windows 平台环境）、Melos 脚本、代码生成命令与版本锁定、git submodule 与跨副本/跨平台工作副本约定、`AppSettings` 全部开关、FSRS 参数、API 与数据源说明。
 - [platform-adaptation.md](platform-adaptation.md)：参考 Web 的响应式发现、PC Sidebar / 移动 tabbar 的平台决策与理由、两端 shell 实现位置、断点/安全区/全屏学习/键盘与手势差异、平台特定操作清单。
 - [verification.md](verification.md)：跨包集成验证运行方式、2026-12-01 P1 批次测试矩阵、路由深链修复与授权闸门验证。
+- [release.md](release.md)：GitHub Actions Release 流程、三平台产物矩阵、签名 secrets、自动生成新增内容/问题修复说明与产物校验。
 - [licensing/README.md](licensing/README.md)：**版权授权链**——权利拆解、分发矩阵（内部/内测/上架/Web）、上线前检查清单；与 `ContentPolicy` 代码闸门对应。
 
 ### 线上产品调研与开发路线（针对 0xlei.tech/words 一手取证）

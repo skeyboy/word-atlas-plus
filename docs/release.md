@@ -1,0 +1,91 @@
+# Release 发布流程
+
+GitHub Actions 工作流：[`.github/workflows/release.yml`](../.github/workflows/release.yml)。
+
+## 触发方式
+
+1. **推荐：推送 tag**
+
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+
+   tag 必须形如 `v<主版本>.<次版本>.<补丁>`（可带 `+build` 后缀）。
+
+2. **手动触发**：在 GitHub 仓库 Actions 页面选择 `Release` → `Run workflow`，填写版本号（不含 `v`）、构建号（留 `auto` 使用 run number）与是否预发布。
+
+两种方式都会在 Release 中生成：
+
+- 自动归类的发布说明：**本版新增内容**（`feat`）、**问题修复**（`fix`）、**其他变更**（其余 Conventional Commits）。
+- 三平台产物与 `SHA256SUMS.txt`。
+- 构建模式与签名说明（来自各平台写入的 `.meta` 文件）。
+
+## 产物矩阵
+
+| 平台 | Runner | 构建命令 | 附件 |
+| --- | --- | --- | --- |
+| Windows | `windows-latest` | `flutter build windows --release --build-name <版本> --build-number <构建号>` | `word-atlas-windows-<版本>.zip` |
+| macOS | `macos-latest` | `flutter build macos --release --build-name <版本> --build-number <构建号>` | `word-atlas-macos-<版本>.zip` |
+| Android | `ubuntu-latest` | `flutter build apk --release --build-name <版本> --build-number <构建号>` | `word-atlas-android-<版本>.apk` |
+
+Windows 包为 `runner/Release`（或兜底时的 `runner/Debug`）目录整包压缩，包含 exe、DLL 与 `data/`。macOS 包为 `word_atlas_desktop.app` 的 `ditto` zip。Android 包为单 APK。
+
+### Release 兜底规则
+
+桌面 release AOT 在历史环境中曾受 Flutter 3.47.8 + Xcode 27 工具链影响失败（见 `docs/README.md`）。流水线策略：
+
+1. 先尝试 `--release`；
+2. 失败则自动重试 `--debug`，附件名追加 `-debug-fallback`；
+3. 发布说明的「构建与签名说明」表会显式标记 `debug-fallback`，不会把兜底包冒充 release 包。
+
+Android 始终使用 `--release`，不走 debug 兜底。
+
+## 签名与安全说明
+
+| 平台 | 当前状态 |
+| --- | --- |
+| Windows | 未做代码签名，首次运行可能触发 SmartScreen 提示 |
+| macOS | 未做 Apple 签名 / 公证，首次打开需右键 → 打开 |
+| Android | 未配置 secrets 时使用工程现有 debug 签名配置，仅供内测；配置下列 secrets 后自动切换为 release 签名 |
+
+Android release 签名需在仓库 Settings → Secrets and variables → Actions 中配置：
+
+| Secret | 说明 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | JKS/keystore 文件的 base64 文本（`base64 -w0 release.jks`） |
+| `ANDROID_STORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key 密码 |
+
+四个 secret 必须同时提供，否则流水线保持 debug 签名并输出 warning。keystore 与 `key.properties` 均被 `.gitignore` 排除，不会进仓库。Gradle 侧通过 `apps/mobile/android/app/build.gradle.kts` 中的条件分支读取 `apps/mobile/android/key.properties`。
+
+## 门禁与校验
+
+发布前 `verify` job 会执行：
+
+1. `flutter pub get`
+2. `dart run slang`（localization）
+3. `dart run build_runner build --delete-conflicting-outputs`（各包）
+4. `flutter analyze --no-pub`
+5. 14 个测试目录逐包 `flutter test --no-pub`
+
+任一失败，三个构建 job 与 Release job 都不会执行。生成文件不入库，每次 runner 都按 `docs/configuration.md` 的顺序重建。
+
+产物校验：发布说明列出每个附件的 SHA256；下载后执行：
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+## 发布说明文字来源
+
+- **自动部分**：`scripts/release_notes.py` 读取上一版本 tag 到当前 HEAD 的 commit，按前缀归类并展开提交正文。
+- **人工汇总部分**：仓库根目录 [`CHANGELOG.md`](../CHANGELOG.md) 记录每个版本「新增了什么 / 修复了什么」的可读摘要。
+- 工作流会把发布说明前 40 行写入 GitHub Actions 的 Step summary，便于在日志中直接核对本版内容与修复项。
+
+## 已知边界
+
+- 不发布 iOS 包（本次需求仅 Windows / macOS / Android）。
+- 真机五场景压测、iOS GUI 自动化不在 CI 内，仍按 `docs/verification.md` 的人工流程执行。
+- 主仓首次克隆需 `git clone --recurse-submodules`；CI 构建不依赖 `reference/word-atlas` 内容，但已保留 checkout full history 以便生成 release notes。

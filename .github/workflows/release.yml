@@ -1,0 +1,313 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（不含 v 前缀，例如 1.0.0）'
+        required: true
+        type: string
+      build_number:
+        description: '构建号；填写 auto 时使用 GitHub run number'
+        required: false
+        default: 'auto'
+        type: string
+      prerelease:
+        description: '标记为预发布版本'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: 解析发布元数据
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Resolve version / tag / build number
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v${{ inputs.version }}"
+          fi
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "版本号必须为 x.y.z（可带 +build 后缀），实际为: $VERSION" >&2
+            exit 1
+          fi
+          BUILD_NUMBER="${{ inputs.build_number }}"
+          if [ -z "$BUILD_NUMBER" ] || [ "$BUILD_NUMBER" = "auto" ]; then
+            BUILD_NUMBER="${{ github.run_number }}"
+          fi
+          PRERELEASE="${{ inputs.prerelease }}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            PRERELEASE="false"
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "build_number=$BUILD_NUMBER"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release metadata"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- Version: \`$VERSION\`"
+            echo "- Build number: \`$BUILD_NUMBER\`"
+            echo "- Prerelease: \`$PRERELEASE\`"
+            echo ""
+            echo "发布说明将按 Conventional Commits 归类：feat → 新增内容，fix → 问题修复，其余 → 其他变更。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: 静态分析与全仓测试
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/wa-bootstrap
+      - name: Analyze
+        shell: bash
+        run: flutter analyze --no-pub
+      - name: Test all packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in \
+            apps/desktop/test apps/mobile/test packages/core/test \
+            packages/feature_atlas/test packages/feature_books/test \
+            packages/feature_galaxy/test packages/feature_learn/test \
+            packages/feature_me/test packages/feature_practice/test \
+            packages/feature_reading/test packages/feature_today/test \
+            packages/network/test packages/storage/test packages/ui_kit/test; do
+            echo "=== $d ==="
+            flutter test --no-pub "$d"
+          done
+          echo "### Verify" >> "$GITHUB_STEP_SUMMARY"
+          echo "- flutter analyze --no-pub：通过" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 14 个测试目录：全部通过" >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: 构建 Windows 包
+    needs: [prepare, verify]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/wa-bootstrap
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
+          MODE="release"
+          mkdir -p dist
+          if flutter build windows --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
+            echo "Windows release 构建成功"
+          else
+            echo "::warning::Windows release 构建失败，改用 debug 兜底；产物将标记为 debug-fallback"
+            MODE="debug-fallback"
+            flutter build windows --debug --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          fi
+          printf 'platform=windows\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/windows.meta
+      - name: Package
+        shell: pwsh
+        run: |
+          $mode = (Select-String -Path dist/windows.meta -Pattern '^mode=').Line.Split('=')[1]
+          $src = if ($mode -eq 'release') {
+            'apps/desktop/build/windows/x64/runner/Release'
+          } else {
+            'apps/desktop/build/windows/x64/runner/Debug'
+          }
+          if (-not (Test-Path "$src/word_atlas_desktop.exe")) {
+            throw "Windows 构建产物缺失: $src/word_atlas_desktop.exe"
+          }
+          $suffix = if ($mode -eq 'release') { '' } else { '-debug-fallback' }
+          $asset = "word-atlas-windows-${{ needs.prepare.outputs.version }}$suffix.zip"
+          Compress-Archive -Path "$src/*" -DestinationPath "dist/$asset" -Force
+          Add-Content -Path dist/windows.meta -Value "asset=$asset"
+          Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "- Windows: \`$asset\`（\`$mode\`）"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: 构建 macOS 包
+    needs: [prepare, verify]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/wa-bootstrap
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
+          MODE="release"
+          mkdir -p dist
+          if flutter build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
+            echo "macOS release 构建成功"
+          else
+            echo "::warning::macOS release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
+            MODE="debug-fallback"
+            flutter build macos --debug --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          fi
+          printf 'platform=macos\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/macos.meta
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="$(sed -n 's/^mode=//p' dist/macos.meta)"
+          if [ "$MODE" = "release" ]; then
+            CONFIG="Release"
+            SUFFIX=""
+          else
+            CONFIG="Debug"
+            SUFFIX="-debug-fallback"
+          fi
+          APP="apps/desktop/build/macos/Build/Products/$CONFIG/word_atlas_desktop.app"
+          if [ ! -d "$APP" ]; then
+            echo "macOS 构建产物缺失: $APP" >&2
+            exit 1
+          fi
+          ASSET="word-atlas-macos-${{ needs.prepare.outputs.version }}${SUFFIX}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$ASSET"
+          echo "asset=$ASSET" >> dist/macos.meta
+          echo "- macOS: \`$ASSET\` (\`$MODE\`, unsigned)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: 构建 Android APK
+    needs: [prepare, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/wa-bootstrap
+      - name: Configure release signing (optional)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] || [ -n "$ANDROID_STORE_PASSWORD" ] || [ -n "$ANDROID_KEY_ALIAS" ] || [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+              if [ -z "${!name}" ]; then
+                echo "Android 签名配置不完整，缺少 $name" >&2
+                exit 1
+              fi
+            done
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > apps/mobile/android/release.jks
+            cat > apps/mobile/android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+            SIGNING="release"
+          else
+            echo "::warning::未配置 Android 签名 secrets，APK 使用 debug 签名，仅供内测"
+            SIGNING="debug"
+          fi
+          printf 'platform=android\nmode=release\nsigning=%s\n' "$SIGNING" > dist/android.meta
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
+          flutter build apk --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          APK="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "APK 构建产物缺失: $APK" >&2
+            exit 1
+          fi
+          ASSET="word-atlas-android-$VERSION.apk"
+          cp "$APK" "dist/$ASSET"
+          echo "asset=$ASSET" >> dist/android.meta
+          SIGNING="$(sed -n 's/^signing=//p' dist/android.meta)"
+          echo "- Android: \`$ASSET\` (\`$SIGNING\` signing)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: 生成发布说明并创建 Release
+    needs: [prepare, windows, macos, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -lh
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate release notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_notes.py \
+            --tag "$RELEASE_TAG" \
+            --assets-dir dist \
+            --output release_notes.md
+          echo "### Release notes" >> "$GITHUB_STEP_SUMMARY"
+          sed -n '1,40p' release_notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Word Atlas Plus ${{ needs.prepare.outputs.version }}
+          body_path: release_notes.md
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.apk
+            dist/*.zip
+            dist/SHA256SUMS.txt

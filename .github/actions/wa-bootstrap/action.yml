@@ -1,0 +1,24 @@
+name: Word Atlas bootstrap
+description: 安装 Flutter 3.47.8、拉取 workspace 依赖并按仓库约定重建生成代码
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.47.8
+        channel: stable
+
+    - name: Install dependencies and regenerate code
+      shell: bash
+      run: |
+        set -euo pipefail
+        flutter --version
+        flutter pub get
+        # 跨副本约定：slang 先于 build_runner（见 docs/configuration.md）。
+        (cd packages/localization && dart run slang)
+        dart run melos exec --fail-fast -- "dart run build_runner build --delete-conflicting-outputs"
+        echo "### Bootstrap" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Flutter 3.47.8，pub get 完成" >> "$GITHUB_STEP_SUMMARY"
+        echo "- slang + build_runner 生成完成（生成文件不入库）" >> "$GITHUB_STEP_SUMMARY"

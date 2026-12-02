@@ -31,6 +31,10 @@
 | `melos run build:windows` | `flutter build windows --debug`（限定 `apps/desktop`） | 打 Windows debug 桌面应用，仅 Windows |
 | `melos run build:web` | `flutter build web`（限定 `apps/mobile`） | 打 Web 目标 |
 
+## CI Release
+
+`v*` tag 或手动触发的 GitHub Actions `Release` 工作流负责构建 Windows / macOS / Android 附件并生成发布说明，详见 [release.md](release.md)。CI 不依赖本地 melos 脚本：先 `flutter pub get`，再按「slang → build_runner」顺序重建生成文件，随后 `flutter analyze --no-pub` 与逐包 `flutter test --no-pub`。Android Gradle wrapper 已纳入版本控制，确保新 checkout 可直接构建。
+
 ## Windows 平台
 
 2026-12-01 起项目在 Windows 11 上开发/验证（详见 [verification.md §10](verification.md#10-2026-12-01-windows-批次验证w0w3平台首次落地--tl-30--书架离线包)）。
