@@ -142,7 +142,7 @@ void main() {
     expect(store.progress.cards.keys, ['banana']);
   });
 
-  test('importedDatasetCount 初始为 0，失败导入重置为 0', () async {
+  test('importedDatasetCount 初始为 0，失败导入不改变计数', () async {
     final store = LocalProgressStore();
     await store.initialize();
     expect(store.importedDatasetCount(), 0);
@@ -159,9 +159,9 @@ void main() {
     expect(store.importBackup(grouped), isTrue);
     expect(store.importedDatasetCount(), 2);
 
-    // 之后的非法导入不应保留旧计数。
+    // 之后的非法导入不应改动既有计数（拒绝必须零改动）。
     expect(store.importBackup('{"progresses":{}}'), isFalse);
-    expect(store.importedDatasetCount(), 0);
+    expect(store.importedDatasetCount(), 2);
   });
 
   test('exportAllBackups 只包含 prefs 中存在的词库键', () async {

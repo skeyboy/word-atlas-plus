@@ -113,12 +113,21 @@ class LocalProgressStore implements ProgressStore {
   }
 
   @override
-  String exportBackup() => jsonEncode({
-        'app': 'word-atlas',
-        'exportedAt': DateTime.now().toIso8601String(),
-        'progress': _progress.toJson(),
-        'settings': _settings.toJson(),
-      });
+  String exportBackup() {
+    final exported = DateTime.now().toIso8601String();
+    return jsonEncode({
+      'app': 'word-atlas',
+      'version': 2,
+      'exported': exported,
+      // 保留旧字段，兼容只认识 exportedAt 的 Flutter 读取方。
+      'exportedAt': exported,
+      'progress': <String, dynamic>{
+        ..._progress.toJson(),
+        'session': null,
+      },
+      'settings': _settings.toJson(),
+    });
+  }
 
   @override
   String exportAllBackups() {
@@ -133,15 +142,19 @@ class LocalProgressStore implements ProgressStore {
           if (json is! Map<String, dynamic>) continue;
           // 先验证可解析，避免把损坏的键写进备份。
           Progress.fromJson(json);
-          progresses[id] = json;
+          progresses[id] = <String, dynamic>{...json, 'session': null};
         } catch (_) {
           continue;
         }
       }
     }
+    final exported = DateTime.now().toIso8601String();
     return jsonEncode({
       'app': 'word-atlas',
-      'exportedAt': DateTime.now().toIso8601String(),
+      'version': 2,
+      'exported': exported,
+      // 保留旧字段，兼容只认识 exportedAt 的 Flutter 读取方。
+      'exportedAt': exported,
       'kind': 'grouped',
       'progresses': progresses,
       'settings': _settings.toJson(),
@@ -151,57 +164,86 @@ class LocalProgressStore implements ProgressStore {
   @override
   int importedDatasetCount() => _importedDatasets;
 
+  /// 版本字段只在“存在”时校验：缺失视为旧 Flutter 备份，继续兼容。
+  static bool _versionPresentAndUnsupported(Map<String, dynamic> json) =>
+      json.containsKey('version') && json['version'] != 2;
+
   /// 导入备份，兼容单库（`progress`）与分组（`progresses`）两种格式。
+  ///
+  /// 校验参考仓库 v2 契约：`app` / 外层 `version` / `progress.version`
+  /// 只要“存在”就必须是认可的值（app=word-atlas、version=2），
+  /// 缺失时兼容旧 Flutter 备份；`exported` / `exportedAt` 只是元信息。
+  /// 所有校验与解析都在提交之前完成，拒绝时内存状态与磁盘均不被改动。
   ///
   /// 分组格式会按 key 写回各自的词库键（未知 datasetId 也接受），
   /// 并把内存进度切到当前 `settings.dataset` 对应的那份；缺失时保持不变。
   /// 分组写盘是异步的，需要落盘完成请用 [importAndSave]。
   @override
   bool importBackup(String json) {
-    _importedDatasets = 0;
+    final Map<String, dynamic> root;
     try {
-      final root = jsonDecode(json) as Map<String, dynamic>;
-      final rawSettings = root['settings'];
-      if (rawSettings != null && rawSettings is! Map<String, dynamic>) {
-        return false;
-      }
-      // 先完整解析再落内存，避免解析失败留下半套状态。
-      final settings =
-          rawSettings == null ? null : AppSettings.fromJson(rawSettings);
-
-      final progresses = root['progresses'];
-      if (progresses != null) {
-        if (progresses is! Map<String, dynamic> || progresses.isEmpty) {
-          return false;
-        }
-        final parsed = <String, Progress>{};
-        for (final entry in progresses.entries) {
-          final value = entry.value;
-          if (value is! Map<String, dynamic>) return false;
-          parsed[entry.key] =
-              Progress.fromJson(value).copyWith(datasetId: entry.key);
-        }
-        if (settings != null) _settings = settings;
-        _importedDatasets = parsed.length;
-        _groupedImport = true;
-        _pendingWrites = _writeDatasets(parsed);
-        final current = progressDatasetId(_settings.dataset);
-        final restored = parsed[current];
-        if (restored != null) _progress = restored;
-        return true;
-      }
-
-      final p = root['progress'];
-      if (p is! Map<String, dynamic>) return false;
-      final progress = Progress.fromJson(p);
-      if (settings != null) _settings = settings;
-      _progress = progress;
-      _importedDatasets = 1;
-      _groupedImport = false;
-      return true;
+      root = jsonDecode(json) as Map<String, dynamic>;
     } catch (_) {
       return false;
     }
+
+    // 先校验、后提交：以下任何一处失败都不能触碰现有进度与设置。
+    if (root.containsKey('app') && root['app'] != 'word-atlas') return false;
+    if (_versionPresentAndUnsupported(root)) return false;
+
+    final rawSettings = root['settings'];
+    if (rawSettings != null && rawSettings is! Map<String, dynamic>) {
+      return false;
+    }
+    final AppSettings? settings;
+    try {
+      settings =
+          rawSettings == null ? null : AppSettings.fromJson(rawSettings);
+    } catch (_) {
+      return false;
+    }
+
+    final progresses = root['progresses'];
+    if (progresses != null) {
+      if (progresses is! Map<String, dynamic>) return false;
+      // 空分组与版本/app 校验一样属于拒绝：不重置计数、不写盘。
+      if (progresses.isEmpty) return false;
+      final parsed = <String, Progress>{};
+      try {
+        for (final entry in progresses.entries) {
+          final value = entry.value;
+          if (value is! Map<String, dynamic>) return false;
+          if (_versionPresentAndUnsupported(value)) return false;
+          parsed[entry.key] =
+              Progress.fromJson(value).copyWith(datasetId: entry.key);
+        }
+      } catch (_) {
+        return false;
+      }
+      if (settings != null) _settings = settings;
+      _importedDatasets = parsed.length;
+      _groupedImport = true;
+      _pendingWrites = _writeDatasets(parsed);
+      final current = progressDatasetId(_settings.dataset);
+      final restored = parsed[current];
+      if (restored != null) _progress = restored;
+      return true;
+    }
+
+    final p = root['progress'];
+    if (p is! Map<String, dynamic>) return false;
+    if (_versionPresentAndUnsupported(p)) return false;
+    final Progress progress;
+    try {
+      progress = Progress.fromJson(p);
+    } catch (_) {
+      return false;
+    }
+    if (settings != null) _settings = settings;
+    _progress = progress;
+    _importedDatasets = 1;
+    _groupedImport = false;
+    return true;
   }
 
   Future<bool> importAndSave(String json) async {
