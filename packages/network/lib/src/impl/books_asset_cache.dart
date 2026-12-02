@@ -80,6 +80,43 @@ class BooksAssetCache {
     return BooksAssetStats(count: count, bytes: bytes);
   }
 
+  /// 删除指定书的全部资产（封面 / 插画 / 场景图），返回删除的文件数。
+  ///
+  /// 仅接受合法书籍 ID，避免目录穿越；IO 失败（如文件占用）返回 0，不抛异常。
+  Future<int> deleteBookAssets(String bookId) async {
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(bookId)) return 0;
+    try {
+      final dir = Directory(
+        '${(await _assetsDir()).path}${Platform.pathSeparator}books'
+        '${Platform.pathSeparator}$bookId',
+      );
+      if (!dir.existsSync()) return 0;
+      var count = 0;
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is File) count++;
+      }
+      await dir.delete(recursive: true);
+      return count;
+    } on Object {
+      return 0;
+    }
+  }
+
+  /// 指定书是否仍有资产在磁盘（删除后校验用）。
+  Future<bool> hasBookAssets(String bookId) async {
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(bookId)) return false;
+    try {
+      final dir = Directory(
+        '${(await _assetsDir()).path}${Platform.pathSeparator}books'
+        '${Platform.pathSeparator}$bookId',
+      );
+      return dir.existsSync() &&
+          dir.listSync(recursive: true).any((entity) => entity is File);
+    } on Object {
+      return false;
+    }
+  }
+
   /// 清空资产缓存。
   Future<void> clear() async {
     final dir = await _assetsDir();

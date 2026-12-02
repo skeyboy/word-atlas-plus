@@ -103,6 +103,7 @@ void main() {
   BookOfflineManager buildManager(
     BooksSource source, {
     Future<List<int>> Function(String path)? fetch,
+    Future<void> Function()? releaseOfflineCapacity,
   }) =>
       BookOfflineManager(
         source,
@@ -114,6 +115,7 @@ void main() {
           cacheDirectory: () async => temp,
         ),
         cacheDirectory: () async => temp,
+        releaseOfflineCapacity: releaseOfflineCapacity,
       );
 
   test('全部成功：写离线标记，status 变为就绪', () async {
@@ -343,12 +345,14 @@ void main() {
   BookOfflineManager buildExpandedManager(
     CachedBooksSource cached, {
     Future<void> Function(int, int)? configureCapacity,
+    Future<void> Function()? releaseOfflineCapacity,
   }) =>
       BookOfflineManager(
         cached,
         BooksAssetCache((path) async => <int>[1, 2], cacheDirectory: () async => temp),
         cacheDirectory: () async => temp,
         configureCapacity: configureCapacity,
+        releaseOfflineCapacity: releaseOfflineCapacity,
       );
 
   test('X3：注入扩容回调后 27 章整书 prepare 成功且覆盖完整', () async {
@@ -467,5 +471,126 @@ void main() {
     final offline = await manager.prepare(_book('b1', 5));
     expect(offline.success, isTrue, reason: '已缓存章节离线可读，prepare 应成功');
     expect(await manager.status('b1').then((s) => s.ready), isTrue);
+  });
+
+  test('Y2 deleteOfflinePack：删除标记与该书封面 / 插画资产并通知容量释放', () async {
+    final releases = <int>[];
+    final manager = buildManager(
+      _FakeSource(),
+      releaseOfflineCapacity: () async => releases.add(1),
+    );
+    expect((await manager.prepare(_book('b1', 3))).success, isTrue);
+    final separator = Platform.pathSeparator;
+    final marker = File(
+      '${cacheRoot().path}${separator}offline${separator}b1.json',
+    );
+    final cover = File(
+      '${cacheRoot().path}${separator}assets${separator}books'
+      '${separator}b1${separator}cover.webp',
+    );
+    expect(marker.existsSync(), isTrue);
+    expect(cover.existsSync(), isTrue);
+
+    final deleted = await manager.deleteOfflinePack('b1');
+    expect(deleted.success, isTrue, reason: '${deleted.reason}');
+    expect(deleted.markerRemoved, isTrue);
+    expect(deleted.assetsRemoved, 3, reason: '2 封面 + 1 插画');
+    expect(deleted.capacityReleased, isTrue);
+    expect(releases, hasLength(1));
+    expect(marker.existsSync(), isFalse);
+    expect(cover.existsSync(), isFalse);
+    expect((await manager.status('b1')).ready, isFalse);
+  });
+
+  test('Y2 deleteOfflinePack：releaseCapacity=false 不触发容量回调且可重复删除', () async {
+    final releases = <int>[];
+    final manager = buildManager(
+      _FakeSource(),
+      releaseOfflineCapacity: () async => releases.add(1),
+    );
+    await manager.prepare(_book('b1', 2));
+
+    final first = await manager.deleteOfflinePack('b1', releaseCapacity: false);
+    expect(first.success, isTrue);
+    expect(first.markerRemoved, isTrue);
+    expect(first.capacityReleased, isTrue);
+    expect(releases, isEmpty);
+
+    final second = await manager.deleteOfflinePack('b1', releaseCapacity: false);
+    expect(second.success, isTrue, reason: '重复删除视为成功');
+    expect(second.markerRemoved, isFalse);
+    expect(second.assetsRemoved, 0);
+    expect(releases, isEmpty);
+  });
+
+  test('Y2 deleteOfflinePack：非法 bookId 返回失败原因且不抛异常', () async {
+    final manager = buildManager(_FakeSource());
+    final result = await manager.deleteOfflinePack('../evil');
+    expect(result.success, isFalse);
+    expect(result.reason, contains('非法书籍 ID'));
+    expect(cacheRoot().existsSync(), isFalse);
+  });
+
+  test('Y2 packagedBookIds：列出已打包书籍并忽略非法标记文件', () async {
+    final manager = buildManager(_FakeSource());
+    await manager.prepare(_book('b2', 2));
+    await manager.prepare(_book('b1', 2));
+    final dir = Directory(
+      '${cacheRoot().path}${Platform.pathSeparator}offline',
+    );
+    File(
+      '${dir.path}${Platform.pathSeparator}BAD.json',
+    ).writeAsStringSync('{}');
+    File(
+      '${dir.path}${Platform.pathSeparator}notes.txt',
+    ).writeAsStringSync('{}');
+
+    expect(await manager.packagedBookIds(), <String>['b1', 'b2']);
+    await manager.deleteOfflinePack('b1');
+    expect(await manager.packagedBookIds(), <String>['b2']);
+  });
+
+  test('Y2 releaseOfflineCapacity：回调抛错返回 false 不抛异常，未注入返回 true', () async {
+    final throwing = buildManager(
+      _FakeSource(),
+      releaseOfflineCapacity: () async => throw StateError('disk busy'),
+    );
+    expect(await throwing.releaseOfflineCapacity(), isFalse);
+    final deleted = await throwing.deleteOfflinePack('b1');
+    expect(deleted.success, isTrue);
+    expect(deleted.capacityReleased, isFalse);
+
+    final plain = buildManager(_FakeSource());
+    expect(await plain.releaseOfflineCapacity(), isTrue);
+  });
+
+  test('Y2：删除离线包后宿主回调把 CachedBooksSource 容量回落到构造默认值', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+      diskLimitBytes: 1024,
+    );
+    var releases = 0;
+    final manager = buildExpandedManager(
+      cached,
+      configureCapacity: (chapters, bytes) async {
+        cached.ensureOfflinePackCapacity(chapters: chapters);
+      },
+      releaseOfflineCapacity: () async {
+        releases++;
+        await cached.restoreDefaultCapacity(deleteOverflow: true);
+      },
+    );
+    expect((await manager.prepare(_book('b1', 27))).success, isTrue);
+    expect(cached.diskLimitChapters, 64);
+
+    final deleted = await manager.deleteOfflinePack('b1');
+    expect(deleted.success, isTrue);
+    expect(releases, 1);
+    expect(cached.diskLimitChapters, 2);
+    expect(cached.diskLimitBytes, 1024);
+    expect((await manager.offlineCoverage('b1')).marked, isFalse);
   });
 }

@@ -44,7 +44,8 @@ class _DiskEntry {
 /// - [loadChapter]：内存 → 磁盘 → 网络；网络失败但有磁盘副本时返回缓存（离线可读）。
 /// - [prefetch]：只落磁盘、不占内存、不抛异常，同章并发去重。
 /// - 磁盘淘汰按最近最少使用（[index.json] 记录 lastUsed）。
-/// - [ensureOfflinePackCapacity]：整书离线包场景临时扩容磁盘 LRU（只增不减），
+/// - [ensureOfflinePackCapacity]：整书离线包场景临时扩容磁盘 LRU（只增不减）；
+/// - [restoreDefaultCapacity]：清理完离线包后回落到构造时的默认上限，
 ///   默认容量与行为保持不变，旧测试与调用方无需修改。
 class CachedBooksSource implements BooksSource {
   CachedBooksSource(
@@ -53,7 +54,9 @@ class CachedBooksSource implements BooksSource {
     this.memoryLimit = 4,
     int diskLimitChapters = 12,
     int diskLimitBytes = 3 * 1024 * 1024,
-  })  : _diskLimitChapters = diskLimitChapters,
+  })  : _defaultDiskLimitChapters = diskLimitChapters,
+        _defaultDiskLimitBytes = diskLimitBytes,
+        _diskLimitChapters = diskLimitChapters,
         _diskLimitBytes = diskLimitBytes,
         _cacheDirectory = cacheDirectory ?? _fallbackCacheDirectory;
 
@@ -70,13 +73,20 @@ class CachedBooksSource implements BooksSource {
   /// 内存中最多保留的章节数。
   final int memoryLimit;
 
+  /// 构造时传入的默认磁盘上限，[restoreDefaultCapacity] 回落到此处，
+  /// 不写死 12/3MiB（调用方可能自定义）。
+  final int _defaultDiskLimitChapters;
+  final int _defaultDiskLimitBytes;
+
   int _diskLimitChapters;
   int _diskLimitBytes;
 
-  /// 磁盘最多保留的章节数（可被 [ensureOfflinePackCapacity] 上调）。
+  /// 磁盘最多保留的章节数（可被 [ensureOfflinePackCapacity] 上调、
+  /// [restoreDefaultCapacity] 回落）。
   int get diskLimitChapters => _diskLimitChapters;
 
-  /// 磁盘最多占用的字节数（可被 [ensureOfflinePackCapacity] 上调）。
+  /// 磁盘最多占用的字节数（可被 [ensureOfflinePackCapacity] 上调、
+  /// [restoreDefaultCapacity] 回落）。
   int get diskLimitBytes => _diskLimitBytes;
 
   /// 为整书离线包扩容磁盘 LRU：只增不减、幂等，不改变默认容量。
@@ -105,6 +115,25 @@ class CachedBooksSource implements BooksSource {
       _diskLimitBytes = targetBytes;
     }
     return expanded;
+  }
+
+  /// 把磁盘 LRU 上限回落到构造时传入的默认值（与 [ensureOfflinePackCapacity] 对称）。
+  ///
+  /// [deleteOverflow=false]（默认）：只调整上限，已落盘章节暂不删除，
+  /// 由后续 [_writeDisk] 触发 [_prune] 时自然淘汰；
+  /// [deleteOverflow=true]：立刻按新上限清理超限在盘章节（复用 [_prune]）
+  /// 并刷新磁盘索引。返回值表示是否发生了真实回落（幂等调用返回 false）。
+  Future<bool> restoreDefaultCapacity({bool deleteOverflow = false}) async {
+    final changed = _diskLimitChapters != _defaultDiskLimitChapters ||
+        _diskLimitBytes != _defaultDiskLimitBytes;
+    _diskLimitChapters = _defaultDiskLimitChapters;
+    _diskLimitBytes = _defaultDiskLimitBytes;
+    if (deleteOverflow) {
+      await _ensureDiskLoaded();
+      await _prune();
+      await _flushIndex();
+    }
+    return changed;
   }
 
   /// 访问顺序 LRU：最近访问的 key 在末尾。

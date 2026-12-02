@@ -87,6 +87,56 @@ class BookOfflineResult {
   final Object? error;
 }
 
+/// 整书离线包删除结果（Y2）。
+class BookOfflineDeleteResult {
+  const BookOfflineDeleteResult._({
+    required this.success,
+    required this.markerRemoved,
+    required this.assetsRemoved,
+    required this.capacityReleased,
+    this.reason,
+  });
+
+  const BookOfflineDeleteResult.success({
+    bool markerRemoved = false,
+    int assetsRemoved = 0,
+    bool capacityReleased = true,
+  }) : this._(
+          success: true,
+          markerRemoved: markerRemoved,
+          assetsRemoved: assetsRemoved,
+          capacityReleased: capacityReleased,
+        );
+
+  const BookOfflineDeleteResult.failure({
+    required String reason,
+    bool markerRemoved = false,
+    int assetsRemoved = 0,
+    bool capacityReleased = true,
+  }) : this._(
+          success: false,
+          markerRemoved: markerRemoved,
+          assetsRemoved: assetsRemoved,
+          capacityReleased: capacityReleased,
+          reason: reason,
+        );
+
+  /// 标记 / 资产删除是否成功（重复删除视为成功）。
+  final bool success;
+
+  /// 本次是否真的删除了离线标记。
+  final bool markerRemoved;
+
+  /// 本次删除的资产文件数。
+  final int assetsRemoved;
+
+  /// 容量释放回调是否成功；未注入回调时视为 true。
+  final bool capacityReleased;
+
+  /// 失败原因（中文，内联过渡）；成功时为 null。
+  final String? reason;
+}
+
 /// 整书离线包预生成（W3）。
 ///
 /// 逐章调用 [BooksSource.loadChapter] 预热章节缓存（CachedBooksSource 装饰器
@@ -110,13 +160,22 @@ class BookOfflineManager {
     /// （如 CachedBooksSource.ensureOfflinePackCapacity）绑定到本回调。
     /// 两个参数分别为「本书章节数」与「建议字节上限」；未注入时保持旧行为。
     Future<void> Function(int chapters, int bytes)? configureCapacity,
+
+    /// 整书离线包删除后的容量释放钩子（Y2）。
+    ///
+    /// network 不依赖 storage：由宿主把章节缓存的容量回落能力
+    /// （如 CachedBooksSource.restoreDefaultCapacity）绑定到本回调。
+    /// 未注入时删除仅移除标记与资产，不影响容量。
+    Future<void> Function()? releaseOfflineCapacity,
   })  : _cacheDirectory = cacheDirectory ?? BooksAssetCache.fallbackCacheDirectory,
-        _configureCapacity = configureCapacity;
+        _configureCapacity = configureCapacity,
+        _releaseOfflineCapacity = releaseOfflineCapacity;
 
   final BooksSource _source;
   final BooksAssetCache _assets;
   final Future<Directory> Function() _cacheDirectory;
   final Future<void> Function(int chapters, int bytes)? _configureCapacity;
+  final Future<void> Function()? _releaseOfflineCapacity;
 
   /// 离线专用容量基线（与 storage CachedBooksSource 保持一致）。
   static const int offlinePackDiskLimitChapters = 64;
@@ -124,6 +183,9 @@ class BookOfflineManager {
 
   /// 传给 [configureCapacity] 的单章字节预算：24 MiB / 64 章 = 384 KiB。
   static const int offlinePackBytesPerChapter = 384 * 1024;
+
+  /// 标记文件名即书籍 ID，限制为小写字母数字与连字符，避免目录穿越。
+  static final RegExp _bookIdPattern = RegExp(r'^[a-z0-9][a-z0-9-]*$');
 
   /// 资产缓存（封面 / 插画），供 UI 单独使用。
   BooksAssetCache get assets => _assets;
@@ -168,6 +230,93 @@ class BookOfflineManager {
       totalChapters: total,
       complete: complete,
     );
+  }
+
+  /// 当前已打包（存在离线标记）的书籍 ID，升序；非法标记文件名忽略。
+  Future<List<String>> packagedBookIds() async {
+    final support = await _cacheDirectory();
+    final dir = Directory(
+      '${support.path}${Platform.pathSeparator}books-cache'
+      '${Platform.pathSeparator}offline',
+    );
+    if (!dir.existsSync()) return const <String>[];
+    final ids = <String>[];
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = entity.path.split(Platform.pathSeparator).last;
+      if (!name.endsWith('.json')) continue;
+      final id = name.substring(0, name.length - '.json'.length);
+      if (!_bookIdPattern.hasMatch(id)) continue;
+      ids.add(id);
+    }
+    ids.sort();
+    return ids;
+  }
+
+  /// 删除整书离线包：移除 `offline/<bookId>.json` 标记与该书封面 / 插画资产。
+  ///
+  /// [releaseCapacity=true] 时通过 [releaseOfflineCapacity] 回调通知宿主回落
+  /// 磁盘 LRU 上限；[releaseCapacity=false] 供宿主批量删除后统一释放。
+  /// 重复删除视为成功；非法 ID、文件占用等一律返回明确结果，不抛异常。
+  Future<BookOfflineDeleteResult> deleteOfflinePack(
+    String bookId, {
+    bool releaseCapacity = true,
+  }) async {
+    final markerFile = await _markerFile(bookId);
+    if (markerFile == null) {
+      final released = releaseCapacity ? await releaseOfflineCapacity() : true;
+      return BookOfflineDeleteResult.failure(
+        reason: '非法书籍 ID：$bookId',
+        capacityReleased: released,
+      );
+    }
+    var markerRemoved = false;
+    var assetsRemoved = 0;
+    String? failure;
+    try {
+      if (markerFile.existsSync()) {
+        await markerFile.delete();
+        markerRemoved = true;
+      }
+    } on Object catch (e) {
+      failure = '删除离线包标记失败：$e';
+    }
+    try {
+      assetsRemoved = await _assets.deleteBookAssets(bookId);
+      if (await _assets.hasBookAssets(bookId)) {
+        failure ??= '删除离线包资产失败：文件仍被占用';
+      }
+    } on Object catch (e) {
+      failure ??= '删除离线包资产失败：$e';
+    }
+    final released = releaseCapacity ? await releaseOfflineCapacity() : true;
+    if (failure != null) {
+      return BookOfflineDeleteResult.failure(
+        reason: failure,
+        markerRemoved: markerRemoved,
+        assetsRemoved: assetsRemoved,
+        capacityReleased: released,
+      );
+    }
+    return BookOfflineDeleteResult.success(
+      markerRemoved: markerRemoved,
+      assetsRemoved: assetsRemoved,
+      capacityReleased: released,
+    );
+  }
+
+  /// 通知宿主释放离线专用容量（宿主在 DI 中绑定到回落逻辑）。
+  ///
+  /// 未注入回调时返回 true（无需释放）；回调抛错时返回 false 而不抛异常。
+  Future<bool> releaseOfflineCapacity() async {
+    final callback = _releaseOfflineCapacity;
+    if (callback == null) return true;
+    try {
+      await callback();
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   /// 修复 / 续传整书离线包：只补缺失章节与缺失资产，成功后重写标记。
@@ -390,7 +539,7 @@ class BookOfflineManager {
   }
 
   Future<File?> _markerFile(String bookId) async {
-    if (!RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(bookId)) return null;
+    if (!_bookIdPattern.hasMatch(bookId)) return null;
     final support = await _cacheDirectory();
     final dir = Directory(
       '${support.path}${Platform.pathSeparator}books-cache'

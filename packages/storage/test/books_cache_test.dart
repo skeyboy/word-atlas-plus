@@ -311,4 +311,72 @@ void main() {
     expect(cache.diskLimitChapters, 2);
     expect(cache.diskLimitBytes, 1024);
   });
+
+  test('restoreDefaultCapacity：回落到构造时的自定义默认值且幂等', () async {
+    final cache = build(
+      _FakeSource(),
+      diskLimitChapters: 5,
+      diskLimitBytes: 2048,
+    );
+    expect(cache.ensureOfflinePackCapacity(chapters: 27), isTrue);
+    expect(cache.diskLimitChapters, 64);
+    expect(cache.diskLimitBytes, CachedBooksSource.offlinePackDiskLimitBytes);
+
+    expect(await cache.restoreDefaultCapacity(), isTrue);
+    expect(cache.diskLimitChapters, 5);
+    expect(cache.diskLimitBytes, 2048);
+    expect(await cache.restoreDefaultCapacity(), isFalse);
+  });
+
+  test('restoreDefaultCapacity：deleteOverflow=false 只收紧上限，下次写入才自然淘汰', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+    cache.ensureOfflinePackCapacity(chapters: 5);
+    for (var n = 1; n <= 5; n++) {
+      await cache.prefetch('b1', n);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(await cache.cachedChapterCount(), 5);
+
+    expect(await cache.restoreDefaultCapacity(), isTrue);
+    expect(cache.diskLimitChapters, 2);
+    expect(cache.diskLimitBytes, 3 * 1024 * 1024);
+    expect(await cache.cachedChapterCount(), 5, reason: '不主动删除在盘章节');
+
+    // 下一次写入触发 _prune，自然淘汰到新上限。
+    await cache.prefetch('b1', 6);
+    expect(await cache.cachedChapterKeysFor('b1'), <int>[5, 6]);
+    expect(chapterFile('b1', 1).existsSync(), isFalse);
+  });
+
+  test('restoreDefaultCapacity：deleteOverflow=true 立即清理超限章节并刷新索引', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+    cache.ensureOfflinePackCapacity(chapters: 5);
+    for (var n = 1; n <= 5; n++) {
+      await cache.prefetch('b1', n);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(await cache.cachedChapterCount(), 5);
+
+    expect(await cache.restoreDefaultCapacity(deleteOverflow: true), isTrue);
+    expect(cache.diskLimitChapters, 2);
+    expect(await cache.cachedChapterCount(), 2);
+    expect(await cache.cachedChapterKeysFor('b1'), <int>[4, 5]);
+    for (final n in <int>[1, 2, 3]) {
+      expect(chapterFile('b1', n).existsSync(), isFalse);
+    }
+    expect(chapterFile('b1', 4).existsSync(), isTrue);
+    expect(chapterFile('b1', 5).existsSync(), isTrue);
+
+    // 新实例读索引也应只有 2 章（索引已刷新）。
+    final fresh = build(_FakeSource());
+    expect(await fresh.cachedChapterKeysFor('b1'), <int>[4, 5]);
+  });
+
+  test('restoreDefaultCapacity：未扩容时调用不删除在盘章节', () async {
+    final cache = build(_FakeSource(), diskLimitChapters: 2);
+    await cache.prefetch('b1', 1);
+    await cache.prefetch('b1', 2);
+    expect(await cache.restoreDefaultCapacity(deleteOverflow: true), isFalse);
+    expect(await cache.cachedChapterCount(), 2);
+  });
 }
