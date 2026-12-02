@@ -275,3 +275,19 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 3 验收：analyze 0 issue；413 条测试全绿（376 → 413）。明细见 verification.md §12。
 
 **下一批候选**：Practice P2 judge 纯函数接 UI + P3 句集/模式；英美变体表补全（需业务数据）；Android APK 在 NTFS 本地路径的最终构建确认；iOS 真机压测 / 后台音频（需 macOS+设备）；离线包 LRU 容量长期占用的退出策略。
+
+### §12 批次 4（2026-12-02，Practice P2/P3 整合 / 离线包退出策略 / iOS 音频核验）
+
+承接 §11 的候选清单：把已交付但未整合的 Practice 与离线包改动回填 i18n、接通 DI 并终验；真机类任务只做静态核验与压测清单。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Practice | P2 judge 接 UI / P3 句集模式 | ✅ | 逐词着色（ok/wrong/extra/missed/variant/near）+ 六档反馈改走 `t.practice.judge.*`；daily/ielts/mix 句集、blind/slow 偏好持久化、音频缺失三档提示、WPM<1s 归零/听写上限 400/打字 260ms 跳题；typing 500 条上限；44 条测试 |
+| Books | 离线包 LRU 退出策略 | ✅ | `restoreDefaultCapacity(deleteOverflow)` + `BookOfflineManager.deleteOfflinePack/releaseOfflineCapacity`，两端 DI 接线；面板「清理离线包 / 收缩缓存」+ I18n 伴生函数，缓存回落默认 12 章/3MiB |
+| Books/iOS | 中断单一源 | ✅ | `AudioPlayer(handleInterruptions: false)`：just_audio 不再在 interruption end 自动 play()，由 `AudioSessionCoordinator` 单一接管「暂停 + 提示 + 用户手动恢复」，避免句级队列状态与播放器失配 |
+| i18n | 内联文案回填 | ✅ | practice 89 处 `t.practice.*`（删 `_tx`/`_isZh`）、books 13 处 `t.books.*`，补 84 个中英文 key；纯逻辑保留中文基线 + I18n 伴生函数出口；修复 `{mb}/{mib}` 占位符不匹配 |
+| iOS | 后台音频核验 | ✅ | `AudioServiceConfig` 无 iOS 项、AVAudioSession 由 audio_session + just_audio 配齐、锁屏元数据由 audio_service 插件管理，`Info.plist` 已有 `UIBackgroundModes: audio` → 原生配置零改动；§13 六场景压测清单待真机执行 |
+
+> 批次 4 验收：全仓 analyze 无问题；14 包/宿主共 446 条测试通过（413 → 446）；macOS debug 与 Android release AOK（62.3MB）构建成功。明细见 verification.md §14。
+
+**下一批候选**：英美变体表补全（需业务数据）；Android 前台服务 §8 与 iOS §13 真机压测执行；Reading R1–R9 短文模块；Web 平台配置（产品决策）。

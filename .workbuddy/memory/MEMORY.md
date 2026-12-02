@@ -50,3 +50,10 @@
 - Galaxy：星座海报按 `settings.wordFont` 渲染词形（`posterWordStyle`）。
 - Books：修复 Android 前台服务历史缺陷（audio_service 0.18.19 manifest 为空，宿主需自备权限/服务声明 + `AudioServiceActivity`）；`shouldReleaseForeground` + idle/onTaskRemoved 加固；压测方案 verification §8。
 - 验收基线：333 条测试；文档 verification §8/§9。
+
+## 已落地能力（2026-12-02 批次 4 追加）
+- 环境：跨 Windows/macOS 工作副本后先 `flutter pub get --offline` 重建 `.dart_tool/package_config.json`，否则 analyze 报大量 URI 解析错。
+- Practice：P2 judge 接 UI（逐词着色 + 六档 t.practice.judge.* 反馈）、P3 daily/ielts/mix 句集 + blind/slow 偏好 + 音频三档提示、typing 500 条；P4 雅思入口占位。
+- Books：离线包清理/容量回落链（storage restoreDefaultCapacity + network deleteOfflinePack + 两端 DI releaseOfflineCapacity）；`AudioPlayer(handleInterruptions:false)` 中断单一源，避免 just_audio 自动恢复与句级状态失配。
+- i18n：practice 89 处 + books 13 处内联文案回填，共 +84 key；占位符约定 `.replaceAll('{x}')`，勿用 slang 参数形式。
+- 验收基线：446 条测试；文档 verification §14、roadmap §12；iOS §13 / Android §8 真机压测待执行。

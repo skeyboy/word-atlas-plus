@@ -737,3 +737,53 @@ grep -n INFOPLIST_FILE apps/mobile/ios/Runner.xcodeproj/project.pbxproj
 | 低电量模式 | 10 分钟不中断，无异常终止 | 真机观察 + Organizer |
 
 记录要求：每个场景记录机型、iOS 版本、构建类型、开始/结束时间、锁屏卡片截图、Organizer 日志片段与耗电百分比，附在测试报告中。**本批次未执行，全部待真机验证。**
+
+---
+
+## 14. 2026-12-02 批次 4 验证（Practice P2/P3 / 离线退出 / iOS 音频）
+
+#### 14.1 环境恢复
+- 跨 Windows/macOS 工作副本时 `.dart_tool/package_config.json` 过期导致 `flutter analyze --no-pub` 报 8488 个 URI 解析错误；`flutter pub get --offline` 后恢复 No issues。**切换平台后先 pub get，再做整合验收**。
+- 本批全程 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`，带 `--no-pub` 与 `DART_HOOKS_DISABLED=1`。
+
+#### 14.2 功能验收
+| 工作流 | 验收结论 |
+| --- | --- |
+| Practice P2 | `practice_judge` 的 ok/wrong/extra/missed/variant/near 接入页面逐词着色与明细行；六档反馈由 `practiceFeedback` 纯函数口径映射到 `t.practice.judge.*`，中英同口径；`typing` 保留 500 条且明确不计入 FSRS |
+| Practice P3 | daily/ielts/mix 三组句集（每组 10 题，mix 奇偶交替）、blind/slow 偏好键 `word-atlas.dictation.v1` 持久化、音频缺失三档提示、0.75× 慢速、WPM<1s 归零与打字 260ms 跳题；P4 雅思专项仅入口占位 |
+| 离线包退出 | 面板显示已打包 ID 与「清理离线包 / 收缩缓存」；storage `restoreDefaultCapacity(deleteOverflow: true)` 在两宿主 DI 中由 `releaseOfflineCapacity` 回调触发；network `deleteOfflinePack` 删标记 + 封面/插画资产，失败有中文原因与 SnackBar |
+| Books 中断 | `AudioPlayer(handleInterruptions: false)` 后 just_audio 不再自动恢复；`AudioSessionCoordinator` 单一接管 begin/end 与 becomingNoisy，reader 暂停 + UI 提示，用户 `play()` 复位 `_interrupted`；修复「底层在播、引擎停在 paused、通知显示暂停」的卡句 |
+| i18n | practice 页面 89 处 `t.practice.*`、books 页面 13 处 `t.books.*`，新增 84 个 key（books 17 + practice 67）；保留 `replaceAll('{x}')` 的仓库既有占位符约定；`offlineCapacityCaptionI18n` 的 `{mb}/{mib}` 不匹配已修复 |
+
+#### 14.3 测试矩阵
+| 包 | 用例数 | 变化 |
+| --- | --- | --- |
+| packages/core | 62 | — |
+| packages/network | 42 | +6 离线包按书删除 / 标记 / 资产清理 |
+| packages/storage | 35 | +4 默认容量回落 / deleteOverflow |
+| packages/feature_reading | 6 | — |
+| packages/feature_today | 80 | — |
+| packages/feature_learn | 4 | — |
+| packages/feature_me | 19 | — |
+| packages/feature_books | 22 | +3 离线清理 UI 逻辑 |
+| packages/feature_galaxy | 60 | — |
+| packages/feature_atlas | 24 | — |
+| packages/feature_practice | 44 | +20 句集 / 偏好 / judge / 指标 / 状态集成 |
+| packages/ui_kit | 40 | — |
+| apps/mobile | 7 | — |
+| apps/desktop | 1 | — |
+| **合计** | **446** | 批次 3 的 413 → 446 |
+
+> 终验：全仓 `flutter analyze --no-pub` No issues；14 包/宿主 446 条测试全绿。
+
+#### 14.4 构建与遗留
+| 目标 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS（desktop，debug） | `flutter build macos --debug --no-pub` | ✓ `word_atlas_desktop.app` |
+| Android（mobile，release） | `flutter build apk --release --no-pub` | ✓ `app-release.apk`（62.3MB，114s） |
+
+遗留：
+- iOS 后台音频六场景（§13）与 Android 前台服务五场景（§8）均需真机执行，本批次只完成静态核验与清单。
+- 英美变体表当前 197 条（枚举于 `practice_judge.dart`），完整业务数据仍需产品/线上表注入。
+- 雅思专项入口仅占位 `Coming soon`；Web 平台仍未配置（产品决策）。
+- `.replaceAll` 占位符方案与 slang 参数形式不同；仓库已统一采用前者，勿混用。
