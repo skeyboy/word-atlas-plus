@@ -335,3 +335,18 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | 仓库 | git submodule 与 `.gitignore` | ✅ | `reference/word-atlas` 登记为 submodule，固定 commit `c7bc4eef9fd93a09e84be584044ec441bac0b47b`（与 docs 记录一致）；根 `.gitignore` 移除 `reference/` 整目录忽略、仅精确忽略 `reference/.DS_Store`，并说明生成文件/锁文件跨副本重建策略；configuration/README/licensing 补 submodule 约定 |
 
 > 批次 7 验收：全仓 analyze No issues；逐包测试明细见 verification.md §17。真机类场景（Android §8 五场景、iOS §13 六场景）仍按未完成如实标注。
+
+### §16 批次 8（2026-12-02，Reading 容量治理 / 备份兼容 / CI 自检）
+
+承接 §15 遗留与发布流水线落地：真机/Web/授权项仍阻塞，本批只做不依赖设备、且有明确代码证据的三项并行任务。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| network | Reading 离线缓存容量治理 | ✅ | `ReadingAssetCache` 新增 100 篇 / 16MiB 双上限、LRU mtime、只增不减扩容与默认容量回落；下载保护当前文章、单篇超限保留；`ReadingOfflineManager` 批量预下载前扩容、清空后复位；16 条新测试 |
+| storage | 备份 JSON 兼容性 | ✅ | 按参考仓库真实 v2 schema 校验 `app` / `version` / `progress.version`，拒绝时零改动；导出补 `version`/`exported` 且会话置 null；空分组拒绝语义统一；17 条新测试 |
+| CI | Release 流水线自检 | ✅ | 新增 `ci.yml`（push main / PR）跑 8 条发布说明端到端测试与三份 YAML 结构校验；修复 `release_notes.py` 丢弃最早无正文 commit 的 bug |
+| 文档 | CHANGELOG / release / verification | ✅ | 记录本版新增内容与问题修复；发布说明归类与产物校验说明同步；验证明细见 verification.md §18 |
+
+> 批次 8 验收：全仓 analyze No issues；14 个测试目录 543 条全绿（510 → 543）。真机压测、Web 平台与素材授权仍未完成，不在本批范围。
+
+**下一批候选**：Android §8 五场景 / iOS §13 六场景真机压测（需设备与 macOS 权限）；datasetId 跨库导入策略评估；core 层 JSON 版本校验收口；Web 平台配置（产品决策）；字体/插画授权链确认。

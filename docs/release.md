@@ -72,6 +72,8 @@ Android release 签名需在仓库 Settings → Secrets and variables → Action
 
 任一失败，三个构建 job 与 Release job 都不会执行。生成文件不入库，每次 runner 都按 `docs/configuration.md` 的顺序重建。
 
+发布流水线自身也有轻量 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时运行 `scripts/test_release_notes.py`（8 条端到端测试，覆盖 feat/fix 归类、上一 tag 排除、附件表与 SHA256），并校验 `release.yml` / `ci.yml` / `wa-bootstrap/action.yml` 的 YAML 结构与关键字段，防止配置漂移。
+
 产物校验：发布说明列出每个附件的 SHA256；下载后执行：
 
 ```bash

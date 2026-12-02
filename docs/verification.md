@@ -918,3 +918,38 @@ TBD
 - 逐包 `flutter test --no-pub <pkg>/test/` → 14 个测试目录全绿，合计 **510 条**（批次 6 的 482 → 510）：desktop 15、mobile 7、core 78、atlas 24、books 22、galaxy 60、learn 4、me 19、practice 48、reading 25、today 80、network 53、storage 35、ui_kit 40。
 - 新增回归测试 `apps/desktop/test/reading_offline_first_paint_test.dart`：离线角标磁盘扫描不得进入 `ReadingController.build` 等待链，否则共享盘上短文列表首屏一直停在加载态；已验证修复。
 - 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；Web 平台为产品决策；跨副本构建仍需按 `.gitignore` 注释顺序重建生成文件。
+
+---
+
+## 18. 2026-12-02 批次 8 验证（Reading 容量治理 / 备份兼容 / CI 自检）
+
+#### 18.0 总览
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| Reading 离线缓存容量治理 | ✅ | `ReadingAssetCache` 双上限 + LRU + 扩容/回落；`ReadingOfflineManager` 批量下载前扩容；16 条新测试 |
+| 备份 JSON 兼容性 | ✅ | 按参考仓库真实 v2 schema 导入/拒绝零改动；导出补 `version`/`exported` 且 `session:null`；17 条新测试 |
+| Release CI 自检 | ✅ | `.github/workflows/ci.yml` + `scripts/test_release_notes.py` 8 条端到端测试；修复发布说明首个无正文 commit 被丢弃的 bug |
+| 全仓回归 | ✅ | `flutter analyze --no-pub` No issues；14 个测试目录 543 条全绿 |
+
+#### 18.1 Reading 容量治理
+- 默认上限 100 篇 / 16MiB；`capacity` 快照只读暴露；`ensureOfflinePackCapacity(articles, estimatedBytesPerArticle: 64KiB)` 只增不减且幂等；`restoreDefaultCapacity({deleteOverflow})` 回落构造默认值。
+- LRU 以文件 mtime 为访问时间：`fetchArticle` 磁盘命中刷新，`exists` 不刷新。下载落盘后 `_prune(protectId: id)` 按最旧优先淘汰，刚写入文章受保护；单篇超限仍保留该篇、淘汰其它文章；删除失败静默跳过。
+- `ReadingOfflineManager.ensureOfflinePack` 下载前预留容量；`clearAll()` 清空后复位；`deletePack` 只删单篇不复位。
+- 16 条测试覆盖篇数/字节淘汰、LRU 刷新、`exists` 不刷新、protectId、单篇超限、非法 id、扩容幂等、restore 两模式、manager 集成与统计一致性。network 测试 53 → 69。
+
+#### 18.2 备份兼容性
+- 取证来源：`reference/word-atlas/src/store/store.ts` 的 `exportBackup()` / `importBackup()` 与 `import-backup.test.ts`。
+- `importBackup` 现在校验：外层 `app` 存在则必须为 `word-atlas`，外层 `version` / `progress.version` / 每个 `progresses.*.version` 存在则必须为 2；字段缺失仍兼容旧 Flutter 备份。所有校验先于状态提交，拒绝时 `_progress` / `_settings` / `_importedDatasets` / 写盘全部不变。
+- 空分组备份 `{"progresses":{}}` 也按拒绝处理；`grouped_backup_test.dart` 的旧断言同步改为「失败导入不改变计数」。
+- `exportBackup()` / `exportAllBackups()` 保留 `exportedAt`，新增 `version: 2` 与 `exported`，并把 `progress.session` 置 null。未增加 datasetId 匹配拒绝（分组/切库场景仍按 Flutter 既有语义）。
+- 17 条新测试含参考仓库 v2 fixture、旧备份兼容、三类版本拒绝零改动、分组内坏版本整包拒绝、导出可被本 store 回导。storage 测试 35 → 52。
+
+#### 18.3 CI 自检与发布说明修复
+- `.github/workflows/ci.yml`：push `main` / PR 触发，运行 `scripts/test_release_notes.py` 8 条端到端测试，并用 `npx js-yaml` 校验 `release.yml` / `ci.yml` / `wa-bootstrap/action.yml`，再检查 `release.yml` 关键字段与 `${{ }}` 配对。
+- 修复 `scripts/release_notes.py::git()`：不能用 `str.strip()`，否则 `\x1e` / `\x1f` 被当作空白剥掉，区间内最早的无正文 commit 会静默消失；改为 `rstrip('\n')`。测试夹具故意保留无 body 的 `feat` / `docs` commit 以锁住该回归。
+- 8 条 Python 测试覆盖三类 commit 归类、上一 tag 排除、构建/签名表、附件表与 SHA256。
+
+#### 18.4 全仓回归
+- `flutter analyze --no-pub` → No issues found!
+- 逐包 `flutter test --no-pub` → 14 个测试目录全绿，合计 **543 条**（批次 7 的 510 → 543）：desktop 15、mobile 7、core 78、atlas 24、books 22、galaxy 60、learn 4、me 19、practice 48、reading 25、today 80、network 69、storage 52、ui_kit 40。
+- 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；Web 平台与字体/插画授权为产品决策；datasetId 跨库导入策略、core 层直接 `fromJson` 的版本校验仍待单独评估。
