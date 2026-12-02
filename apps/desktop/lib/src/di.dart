@@ -11,7 +11,8 @@ import 'di.config.dart';
 /// network/storage 包的 @LazySingleton/@module 注解只在其各自的
 /// injectable 配置中生效，宿主 @InjectableInit() 不会扫描依赖包，
 /// 因此这里必须显式注册，保证 `appLocator<ProgressStore>()` 等可用。
-@InjectableInit()
+/// rootDir 与 mobile 宿主保持一致（生成物经对比为空注册，行为等价）。
+@InjectableInit(rootDir: '../..')
 Future<void> configureDependencies() async {
   appLocator.init();
 
