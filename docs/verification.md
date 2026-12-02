@@ -626,3 +626,114 @@ adb logcat -c && adb logcat -s AudioService:D AudioServicePlugin:D flutter:D
 | **合计** | **413** | 批次 2 的 376 → 413 |
 
 > 终验：全仓 `flutter analyze --no-pub` No issues；14 包/宿主 413 条测试全绿。
+
+---
+
+### 13. iOS 后台音频压测方案（待真机执行）
+
+**需 macOS + iOS 真机，本批次未执行。** 本批次只做了静态核验与配置检查；以下场景须在装 iOS 17+ 的真机上以 Release/Profile 构建逐项复核。
+
+目标：验证书房朗读在 iOS 后台音频模式下锁屏长时朗读、锁屏/控制中心控制、前后台切换、系统中断恢复与系统开关下的行为，覆盖 roadmap §11 候选「iOS 后台音频核验」。
+
+静态基线（已完成，无需真机）：
+
+- `apps/mobile/ios/Runner/Info.plist:52-55` 已声明 `UIBackgroundModes: audio`；pbxproj 的 Debug/Release/Profile 三套配置 `INFOPLIST_FILE` 均指向该文件；`plutil -lint` 通过。
+- audio_service 0.18.19 的 `AudioServiceConfig` **没有** iOS category 配置项（`audio_service.dart:3415-3527` 全量字段已核），Dart 侧 `_config` 无需补项。
+- AVAudioSession 由 `AudioSessionConfiguration.music()` 配置成 `.playback` + `.default`（`audio_session-0.2.4/lib/src/core.dart:548-557`），播放时由 just_audio 调 `setActive(true)`（`just_audio-0.10.6/lib/just_audio.dart:1097-1098`）；audio_service iOS 插件只实例化 `AVAudioSession`（`AudioServicePlugin.m:181`）不配置会话，故 AppDelegate 未额外设置，避免与 audio_session 冲突。
+- 锁屏元数据与控制中心控件由 audio_service iOS 插件的 `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` 提供（`AudioServicePlugin.m:87-99, 271-296`）；状态转 idle 时 `AudioService._stop()` 会清空锁屏卡片（`audio_service.dart:1126-1135`）。
+
+前置条件与观察手段：
+
+- 真机安装 release/profile 包（`flutter run --release` 或 Xcode Archive → TestFlight/Ad Hoc）；设备不要开启「低电量模式」进入 13.1–13.4 场景。
+- 配置核验命令：
+
+```bash
+plutil -lint apps/mobile/ios/Runner/Info.plist
+grep -n -A3 UIBackgroundModes apps/mobile/ios/Runner/Info.plist
+grep -n INFOPLIST_FILE apps/mobile/ios/Runner.xcodeproj/project.pbxproj
+```
+
+- Xcode Target → Signing & Capabilities → Background Modes 中 `Audio, AirPlay, and Picture in Picture` 应为勾选，且与 Info.plist 一致；不要在两个地方重复增删。
+- 日志：Xcode Organizer → Crashes / Energy / Diagnostics 查崩溃与能耗异常；Devices and Simulators → View Device Logs 抓实时日志，关注 `AVFoundation`、`AudioService`、`word_atlas` 关键字。
+- 真机观察点：锁屏媒体卡片标题/副标题/进度、Control Center 控件、是否外放、前后台切换后 UI 与播放状态是否一致。
+
+#### 13.1 场景一：锁屏连续朗读 30 分钟
+
+1. 进入书房 → 章节 → 开始朗读，确认锁屏媒体卡片出现章节标题与当前句子。
+2. 按电源键锁屏，保持不插电、不操作，计时 30 分钟。
+3. 每 10 分钟点亮锁屏观察一次进度，结束后导出 Organizer 的 Energy 数据。
+
+预期：
+
+- 30 分钟内声音持续、锁屏卡片不消失，标题/进度随句推进，无跳句、卡在单句或无声。
+- Organizer 无崩溃；Energy 中后台音频耗电与同机型同级音频 App 相当，无异常唤醒。
+- 30 分钟到点后 App 仍可取回前台，`ReadingEngine.status` 保持 `playing`（UI 显示暂停按钮）。
+
+#### 13.2 场景二：Control Center / 锁屏播放控制
+
+1. 播放中锁屏，在锁屏媒体卡片按「暂停」；再按「播放」。
+2. 上滑打开 Control Center，分别按播放/暂停、上一句/下一句，并拖动进度条。
+3. 每次操作后点亮屏幕查看 App 内 UI 与当前高亮句。
+
+预期：
+
+- 暂停/播放立即生效，锁屏卡片按钮随之切换；App 内状态同步为 `paused`/`playing`，无「声音停了但显示播放中」或反向悬挂。
+- 上一句/下一句切换章节内句子；拖动进度落到目标时间所在句并从该句续播（`_seekToPosition`）。
+- 控件来源为 audio_service 的 `MPRemoteCommandCenter`，无需宿主另行注册。
+
+#### 13.3 场景三：后台切 App 再返回
+
+1. 播放中按 Home 切到别的 App，等待 2 分钟后再切回。
+2. 切回后观察 UI、进度、锁屏卡片，再锁屏 2 分钟重复一次。
+
+预期：
+
+- 后台期间声音不中断，锁屏卡片持续存在；返回前台后 UI 与实际播放状态一致，逐词高亮继续推进。
+- 无重复播放、无「返回后被系统静默暂停但 UI 仍显示播放」。
+- 若系统因内存回收进程，声音与锁屏卡片应同时消失，重新进入 App 不自动续播。
+
+#### 13.4 场景四：来电 / Siri 打断后恢复
+
+1. 播放中让另一台设备拨入来电，接听或拒接后等待 10 秒。
+2. 另测：播放中长按 Home / 呼叫 Siri 打断；拔掉正在使用的蓝牙耳机。
+3. 观察打断期间与结束后是否自动恢复、锁屏卡片状态、App 内提示。
+
+预期：
+
+- 打断开始 1 秒内暂停且不外放；结束**不自动续播（设计行为）**，App 显示一次性「已中断，点按继续」提示，用户点按后从原句原位置续播。
+- 锁屏卡片在暂停期间显示播放按钮，用户手动播放后恢复推进；无「底层在播但卡片显示暂停」、无「句子卡住不推进」。
+
+设计说明：中断统一由 `AudioSessionCoordinator` 处理——开始时暂停并标记 `interrupted`，由 UI 提示一次、用户手动恢复，`play()` 会复位该标记。因此 `reader_audio.dart` 的 `_player` 显式传入 `handleInterruptions: false`，关闭 just_audio 内建的 begin 暂停 / end 自动 `play()`（`just_audio-0.10.6/lib/just_audio.dart:377-408`），避免底层自动恢复与句级队列状态（`_status` / `_word` / 通知 playing=false）失配。本场景需在真机确认单一中断源行为。
+
+#### 13.5 场景五：静音开关（静音键）
+
+1. 开始朗读后拨动侧边静音开关到静音，再拨回。
+2. 锁屏与前台各测一次。
+
+预期：
+
+- 因 session category 为 `.playback`，**静音开关开启时朗读仍可听见**（媒体类音频不受静音键影响）；关闭静音后无音量突变。
+- 锁屏卡片状态与 App 内状态保持一致，不因静音切换产生暂停/恢复抖动。
+
+#### 13.6 场景六：低电量模式
+
+1. 设置 → 电池 → 开启低电量模式；锁屏播放 10 分钟，每 3 分钟观察一次进度。
+2. 结束后关闭低电量模式，再播放 3 分钟确认无残留影响。
+
+预期：
+
+- 10 分钟内播放不中断、锁屏卡片不消失、进度正常推进；允许因系统省电导致的短暂缓冲，但不得卡死或自行停止。
+- Organizer 中无因后台音频触发的异常终止；关闭低电量模式后恢复正常速率与逐词高亮。
+
+#### 13.7 判定汇总
+
+| 场景 | 通过标准 | 检查方式 |
+| --- | --- | --- |
+| 30 分钟锁屏播放 | 卡片/进度存续，无卡句，无崩溃 | 真机观察 + Organizer Energy/Crashes |
+| 锁屏/控制中心控制 | 播放/暂停/切句/拖动均同步 | 真机观察卡片与 App 内状态 |
+| 切 App 再返回 | 后台不断音，前后台状态一致 | 真机观察 + Device Logs |
+| 来电/Siri/耳机打断 | 1 秒内暂停，不自动续播（设计行为），手动恢复正确 | 真机观察 |
+| 静音开关 | 静音下仍可听，状态不抖动 | 真机观察 |
+| 低电量模式 | 10 分钟不中断，无异常终止 | 真机观察 + Organizer |
+
+记录要求：每个场景记录机型、iOS 版本、构建类型、开始/结束时间、锁屏卡片截图、Organizer 日志片段与耗电百分比，附在测试报告中。**本批次未执行，全部待真机验证。**

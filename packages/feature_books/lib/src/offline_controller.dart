@@ -104,7 +104,7 @@ String offlineCapacityCaption() =>
 String offlineCapacityCaptionI18n() => t.books.offlineCapacityCaption
     .replaceAll('{chapters}', '${BookOfflineManager.offlinePackDiskLimitChapters}')
     .replaceAll(
-      '{mb}',
+      '{mib}',
       '${BookOfflineManager.offlinePackDiskLimitBytes ~/ (1024 * 1024)}',
     );
 
@@ -118,6 +118,90 @@ String? offlineFailureHint(BookOfflineResult? result) {
   if (error is BooksOfflineCapacityException) return error.hint;
   return null;
 }
+
+/// 批量清理离线包并收缩缓存的结果（Y2，纯逻辑便于单测）。
+class OfflinePackCleanupResult {
+  const OfflinePackCleanupResult({
+    required this.ids,
+    required this.deleted,
+    required this.total,
+    required this.capacityReleased,
+    this.failures = const <String, String>{},
+  });
+
+  /// 本次处理过的书籍 ID（供 UI 逐本刷新角标）。
+  final List<String> ids;
+
+  /// 成功删除的书籍数。
+  final int deleted;
+
+  /// 清理前已打包的书籍总数。
+  final int total;
+
+  /// 容量回落回调是否成功（未注入回调视为 true）。
+  final bool capacityReleased;
+
+  /// 删除失败的书籍 → 原因。
+  final Map<String, String> failures;
+
+  bool get success =>
+      failures.isEmpty && deleted == total && capacityReleased;
+}
+
+/// 逐本删除全部离线包，最后统一通知宿主释放扩容容量（Y2）。
+///
+/// 单本删除传 [deleteOfflinePack(releaseCapacity: false)]，避免在删除中途
+/// 过早收紧 LRU 而淘汰其它书的章节；全部删除后只调用一次容量回落。
+Future<OfflinePackCleanupResult> clearAllOfflinePacks(
+  BookOfflineManager manager, {
+  String deleteFailedReason = '删除失败',
+}) async {
+  final ids = await manager.packagedBookIds();
+  final failures = <String, String>{};
+  for (final id in ids) {
+    final result = await manager.deleteOfflinePack(id, releaseCapacity: false);
+    if (!result.success) {
+      failures[id] = result.reason ?? deleteFailedReason;
+    }
+  }
+  final released = await manager.releaseOfflineCapacity();
+  return OfflinePackCleanupResult(
+    ids: ids,
+    deleted: ids.length - failures.length,
+    total: ids.length,
+    capacityReleased: released,
+    failures: failures,
+  );
+}
+
+/// 清理结果的 UI 提示（纯逻辑中文基线，供单测）；成功返回 null。
+String? offlineCleanupHint(OfflinePackCleanupResult result) {
+  if (result.success) return null;
+  if (result.failures.isNotEmpty) {
+    return '清理离线包失败：${result.failures.values.first}';
+  }
+  if (!result.capacityReleased) return '缓存容量回落失败，请重试';
+  return null;
+}
+
+/// UI 层本地化清理提示（纯逻辑 [offlineCleanupHint] 保留中文基线供单测）。
+String? offlineCleanupHintI18n(OfflinePackCleanupResult result) {
+  if (result.success) return null;
+  if (result.failures.isNotEmpty) {
+    return t.books.offlineCleanupFailedWithReason
+        .replaceAll('{reason}', result.failures.values.first);
+  }
+  if (!result.capacityReleased) return t.books.offlineCapacityReleaseFailed;
+  return null;
+}
+
+/// 清理入口可见性：闸门关闭、管理器缺失或无已打包书籍时隐藏（纯函数便于单测）。
+bool offlineCleanupEntryVisible({
+  required bool remoteEnabled,
+  required bool managerAvailable,
+  required int packagedCount,
+}) =>
+    remoteEnabled && managerAvailable && packagedCount > 0;
 
 /// 单本书离线包的下载状态：进行中进度与最近一次结果。
 class OfflinePackUi {

@@ -60,7 +60,8 @@ class BookChaptersPage extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                '${current.authorZh} · ${current.level} · ${current.chapterCount} 章',
+                '${current.authorZh} · ${current.level} · '
+                '${current.chapterCount} ${t.books.chaptersUnit}',
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
               ),
               const SizedBox(height: 8),
@@ -349,7 +350,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                       onPressed: () => ref.invalidate(
                         bookChapterProvider(widget.bookId, widget.chapter),
                       ),
-                      child: const Text('重试'),
+                      child: Text(t.books.retry),
                     ),
                   ],
                 ),
@@ -829,7 +830,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                           ),
                           TextButton(
                             onPressed: _engine.play,
-                            child: const Text('重试'),
+                            child: Text(t.books.retry),
                           ),
                         ],
                       )
@@ -1190,11 +1191,14 @@ class _ReadingSettingsPanel extends ConsumerStatefulWidget {
 class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
   int? _cached;
   bool _clearing = false;
+  List<String> _packaged = const <String>[];
+  bool _cleaningPacks = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refreshCacheCount());
+    unawaited(_refreshPackaged());
   }
 
   Future<void> _refreshCacheCount() async {
@@ -1205,6 +1209,52 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
     } on Object {
       if (!mounted) return;
       setState(() => _cached = 0);
+    }
+  }
+
+  Future<void> _refreshPackaged() async {
+    if (!ContentPolicy.remoteCopyrightedEnabled) return;
+    final manager = ref.read(bookOfflineManagerProvider);
+    if (manager == null) return;
+    try {
+      final ids = await manager.packagedBookIds();
+      if (!mounted) return;
+      setState(() => _packaged = ids);
+    } on Object {
+      if (!mounted) return;
+      setState(() => _packaged = const <String>[]);
+    }
+  }
+
+  Future<void> _clearOfflinePacks() async {
+    if (_cleaningPacks) return;
+    final manager = ref.read(bookOfflineManagerProvider);
+    if (manager == null) return;
+    setState(() => _cleaningPacks = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await clearAllOfflinePacks(
+        manager,
+        deleteFailedReason: t.books.offlineDeleteFailed,
+      );
+      if (!mounted) return;
+      for (final id in result.ids) {
+        ref.invalidate(bookOfflineStatusProvider(id));
+        ref.invalidate(bookOfflineCoverageProvider(id));
+        ref.invalidate(offlinePackStateProvider(id));
+      }
+      await _refreshCacheCount();
+      await _refreshPackaged();
+      if (!mounted) return;
+      setState(() => _cleaningPacks = false);
+      final hint = offlineCleanupHintI18n(result) ?? t.books.offlineCleanupDone;
+      messenger.showSnackBar(SnackBar(content: Text(hint)));
+    } on Object {
+      if (!mounted) return;
+      setState(() => _cleaningPacks = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text(t.books.offlineCleanupFailed)),
+      );
     }
   }
 
@@ -1234,6 +1284,7 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         ref.watch(booksControllerProvider).value?.progress.prefs ??
         widget.fallback;
     final controller = widget.controller;
+    final managerAvailable = ref.watch(bookOfflineManagerProvider) != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1271,10 +1322,10 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         const SizedBox(height: 14),
         _fieldLabel(t.books.lineHeight),
         SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 0, label: Text('紧凑')),
-            ButtonSegment(value: 1, label: Text('适中')),
-            ButtonSegment(value: 2, label: Text('宽松')),
+          segments: [
+            ButtonSegment(value: 0, label: Text(t.books.densityCompact)),
+            ButtonSegment(value: 1, label: Text(t.books.densityNormal)),
+            ButtonSegment(value: 2, label: Text(t.books.densityRelaxed)),
           ],
           selected: <int>{current.leading.clamp(0, 2)},
           onSelectionChanged: (s) => controller.setLeading(s.first),
@@ -1317,7 +1368,7 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
           onChanged: controller.setAmbience,
         ),
         Text(
-          '环境声音效资源尚未接入，开关会先记下你的偏好。',
+          t.books.ambienceNotReady,
           style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
         const Divider(),
@@ -1325,6 +1376,28 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         _cacheSummary(),
         const SizedBox(height: 8),
         _OfflinePackSummary(bookId: widget.bookId),
+        const SizedBox(height: 8),
+        if (offlineCleanupEntryVisible(
+          remoteEnabled: ContentPolicy.remoteCopyrightedEnabled,
+          managerAvailable: managerAvailable,
+          packagedCount: _packaged.length,
+        ))
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                t.books.offlinePackagedList
+                    .replaceAll('{ids}', _packaged.join('、')),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                onPressed: _cleaningPacks ? null : _clearOfflinePacks,
+                icon: const Icon(Icons.delete_forever_outlined, size: 16),
+                label: Text(t.books.offlineCleanupAction),
+              ),
+            ],
+          ),
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
@@ -1407,7 +1480,7 @@ class _OfflinePackButton extends ConsumerWidget {
         padding: const EdgeInsets.only(right: 12),
         child: Center(
           child: Text(
-            '${progress.$1}/${progress.$2} 章',
+            '${progress.$1}/${progress.$2} ${t.books.chaptersUnit}',
             style: TextStyle(fontSize: 12, color: AppColors.gold),
           ),
         ),

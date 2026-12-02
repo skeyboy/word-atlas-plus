@@ -99,7 +99,9 @@ class ReadingEngine extends ChangeNotifier {
 
   final String? Function(String pid, {bool zh}) audioUrlOf;
 
-  final AudioPlayer _player = AudioPlayer();
+  // 中断统一由 AudioSessionCoordinator 处理（暂停 + UI 提示，用户手动恢复）；
+  // 关闭 just_audio 内建处理，避免其中断结束时自动 play() 与句级状态失配。
+  final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
 
   static const List<double> speeds = <double>[0.8, 1.0, 1.2];
   static const List<String> langs = <String>['en', 'zh'];

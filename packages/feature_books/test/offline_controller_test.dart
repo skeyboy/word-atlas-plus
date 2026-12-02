@@ -317,4 +317,119 @@ void main() {
     final status = await container.read(bookOfflineStatusProvider('b1').future);
     expect(status.ready, isFalse);
   });
+
+  test('Y2 offlineCleanupEntryVisible：闸门/管理器/已打包数任一不满足即隐藏', () {
+    expect(
+      offlineCleanupEntryVisible(
+        remoteEnabled: true,
+        managerAvailable: true,
+        packagedCount: 1,
+      ),
+      isTrue,
+    );
+    expect(
+      offlineCleanupEntryVisible(
+        remoteEnabled: false,
+        managerAvailable: true,
+        packagedCount: 1,
+      ),
+      isFalse,
+    );
+    expect(
+      offlineCleanupEntryVisible(
+        remoteEnabled: true,
+        managerAvailable: false,
+        packagedCount: 1,
+      ),
+      isFalse,
+    );
+    expect(
+      offlineCleanupEntryVisible(
+        remoteEnabled: true,
+        managerAvailable: true,
+        packagedCount: 0,
+      ),
+      isFalse,
+    );
+  });
+
+  test('Y2 clearAllOfflinePacks：逐本删除、只回落一次容量，角标恢复未下载', () async {
+    final cached = CachedBooksSource(
+      _FakeSource(),
+      cacheDirectory: () async => temp,
+      memoryLimit: 1,
+      diskLimitChapters: 2,
+      diskLimitBytes: 1024,
+    );
+    var releases = 0;
+    final manager = BookOfflineManager(
+      cached,
+      BooksAssetCache(
+        (path) async => <int>[1],
+        cacheDirectory: () async => temp,
+      ),
+      cacheDirectory: () async => temp,
+      configureCapacity: (chapters, bytes) async {
+        cached.ensureOfflinePackCapacity(chapters: chapters);
+      },
+      releaseOfflineCapacity: () async {
+        releases++;
+        await cached.restoreDefaultCapacity(deleteOverflow: true);
+      },
+    );
+    expect((await manager.prepare(_book('b1', 3))).success, isTrue);
+    expect((await manager.prepare(_book('b2', 3))).success, isTrue);
+    final container = containerWith(manager);
+    addTearDown(container.dispose);
+    expect(
+      (await container.read(offlinePackStateProvider('b1').future)).phase,
+      OfflinePackPhase.ready,
+    );
+    expect(cached.diskLimitChapters, 64);
+
+    final result = await clearAllOfflinePacks(manager);
+    expect(result.success, isTrue);
+    expect(result.total, 2);
+    expect(result.deleted, 2);
+    expect(result.ids, <String>['b1', 'b2']);
+    expect(releases, 1, reason: '批量删除只回落一次容量');
+    expect(cached.diskLimitChapters, 2);
+    expect(cached.diskLimitBytes, 1024);
+    expect(await manager.packagedBookIds(), isEmpty);
+    expect(offlineCleanupHint(result), isNull);
+
+    // 模拟 UI 清理后的 provider 刷新：角标回到 notDownloaded。
+    for (final id in result.ids) {
+      container.invalidate(offlinePackStateProvider(id));
+    }
+    expect(
+      (await container.read(offlinePackStateProvider('b1').future)).phase,
+      OfflinePackPhase.notDownloaded,
+    );
+    expect(
+      (await container.read(offlinePackStateProvider('b2').future)).phase,
+      OfflinePackPhase.notDownloaded,
+    );
+  });
+
+  test('Y2 offlineCleanupHint：删除失败与容量回落失败给出内联文案', () {
+    final failed = OfflinePackCleanupResult(
+      ids: const <String>['b1'],
+      deleted: 0,
+      total: 1,
+      capacityReleased: true,
+      failures: const <String, String>{
+        'b1': '删除离线包标记失败：file in use',
+      },
+    );
+    expect(offlineCleanupHint(failed), contains('删除离线包标记失败'));
+
+    final notReleased = OfflinePackCleanupResult(
+      ids: const <String>[],
+      deleted: 0,
+      total: 0,
+      capacityReleased: false,
+    );
+    expect(offlineCleanupHint(notReleased), contains('容量回落失败'));
+  });
 }
