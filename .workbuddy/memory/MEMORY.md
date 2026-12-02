@@ -57,3 +57,10 @@
 - Books：离线包清理/容量回落链（storage restoreDefaultCapacity + network deleteOfflinePack + 两端 DI releaseOfflineCapacity）；`AudioPlayer(handleInterruptions:false)` 中断单一源，避免 just_audio 自动恢复与句级状态失配。
 - i18n：practice 89 处 + books 13 处内联文案回填，共 +84 key；占位符约定 `.replaceAll('{x}')`，勿用 slang 参数形式。
 - 验收基线：446 条测试；文档 verification §14、roadmap §12；iOS §13 / Android §8 真机压测待执行。
+
+## 已落地能力（2026-12-02 批次 5 追加）
+- Reading R4–R9：`reading_page.dart` CEFR 筛选 + 12 篇分页 + 已学/已练标记；`article_page.dart` 五档字号与中英对照持久化（`AppSettings.readingFontIndex/readingBilingual`）、token 实线/虚线样式、重点词 chips、下一篇推荐。
+- 查词：`reading_lookup_sheet.dart` 移动抽屉/桌面有界弹层，复用 feature_atlas `wordEntryProvider`/`showWordDetail` 与 ui_kit `AudioBar`；ESC/外部关闭，语义标签用词形。
+- 判断题：`reading_quiz_view.dart` + `reading_quiz_logic.dart` 单选锁定、三态选项、三档结果、重练轮次；只写 `drills["read:<id>"]`，不碰 cards/days/mistakes。
+- 纯逻辑：`reading_recommend.dart`（排序/推荐/筛选/分页/有效题），配套 19 条新增单测；新增 `t.reading.*` 中英词条，占位符仍用 `.replaceAll('{x}')`。
+- 验收基线：465 条测试；文档 verification §15、roadmap §13；生成物 `*.g.dart`/`*.freezed.dart` 不入 Git，跨工作副本需重新生成。
