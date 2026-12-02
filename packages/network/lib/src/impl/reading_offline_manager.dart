@@ -76,6 +76,9 @@ class ReadingOfflineManager {
       unique.add(id);
     }
     final total = unique.length;
+    // 批量打包前先把磁盘 LRU 上限抬高到本次文章数，避免逐篇写入时
+    // 把同批刚下好的文章淘汰掉；只增不减，失败不影响打包。
+    _cache.ensureOfflinePackCapacity(articles: ids.length);
     final succeeded = <String>[];
     final failed = <String>[];
     final errors = <String, String>{};
@@ -140,6 +143,9 @@ class ReadingOfflineManager {
   /// 删除单篇离线缓存，返回是否真的删除了文件。
   Future<bool> deletePack(String id) => _cache.delete(id);
 
-  /// 清空全部离线缓存。
-  Future<void> clearAll() => _cache.clear();
+  /// 清空全部离线缓存，并把容量回落到缓存构造时的默认值。
+  Future<void> clearAll() async {
+    await _cache.clear();
+    await _cache.restoreDefaultCapacity(deleteOverflow: true);
+  }
 }
