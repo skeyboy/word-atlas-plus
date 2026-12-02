@@ -684,3 +684,43 @@ scored → retryQuiz() → idle（round++）
 4. **词卡跳转**：查词弹层的 `查看词卡` 是复用 `feature_atlas.showWordDetail` 内嵌 sheet，还是路由跳转到词条页？flutter 侧路由架构偏好需确认。
 5. **Practice 对齐范围**：P2 词级算法移植成本较高，是否纳入本次？若只做 Reading，P 系列可作为后续迭代。
 6. **"已练习"与复习进度的语义边界**：阅读练习是否要在"今日"页的统计里展示（不计入复习进度，但可计入阅读活跃度）？线上未展示，建议 Flutter 首版也不展示。
+
+---
+
+## 8. 英美拼写变体表数据来源记录（2026-12-02 补录）
+
+### 8.1 结论
+
+`packages/feature_practice/lib/src/practice_judge.dart` 的 `kPracticeVariantPairs` 已从 197 条扩充到 **395 条**：
+
+| 来源 | 条数 | 性质 |
+|---|---:|---|
+| 线上 `Practice-DM6qrVNA.js` 私有映射表 | 256 | **线上原表**，真实抓取还原 |
+| 历史内置表补充 | 139 | **非线上原表**，按权威英美拼写规则补全（与线上重叠 58 条已去重） |
+
+线上原表 256 条已全部覆盖；另 139 条为原表未收录但常见/易错的英式词（如 `sceptic`、`tyre`、`plough`、`aeroplane`、`aluminium`、`licence`、`fulfil`、`sceptre`、`yoghurt` 等），属于**规则补全**，不得声称来自线上私有表。
+
+### 8.2 抓取与提取方法
+
+- **抓取时间**：2026-12-02（本机日期）。
+- **入口链路**：`https://0xlei.tech/words/` 首页 HTML（HTTP 200，2356 字节）只同步引用 `assets/index-DcKz1XwR.js`；从该 chunk 中检索到懒加载引用 `Practice-DM6qrVNA.js`。
+- **实际下载**：`https://0xlei.tech/words/assets/Practice-DM6qrVNA.js`（HTTP 200，38649 字节）。
+- **提取方式**：在该 chunk 中定位 `const ue = new Map(...)` 的构造过程：
+  1. 一段模板字符串（`.trim().split(/\s+/)`），每行形如 `colour/color colours/colors coloured/colored ...`，用正则 `英式/美式` 提取 **152 条**；
+  2. 一段 `for (const s of "practise/practice sympathise/sympathize ...".split(" "))` 循环，共 **26 个词根**，每个词根展开 `""` / `s` / `d` 三种后缀及 `-ing` 形式（`slice(0,-1) + "ing"`），共 **104 条**；
+  3. 两段合并、按英式 key 去重后得 **256 条**线上原表词条（`colour`、`organise`、`centre`、`travelling` 及其词形均在其中）。
+- **线上构造语义**：`flatMap(s => { const [n, r] = s.split("/"); return [[n, r], [r, r]] })`——同时写入「英式→美式」与「美式→美式」。本包只存「英式 key → 美式 value」，`_variantReverse` 自动派生反向；`variant: true` 仍由归一前的原文差异判定，因此双向均算对且变体标记语义不变。
+- **交叉校验**：线上 256 条与原有 197 条内置表合并后 **跨表冲突 0、自映射 0、非小写 0、空串 0、值同时为 key 的碰撞 0**（冲突时以更常见美式拼写为准，本次实际未出现冲突）。
+
+### 8.3 可复现命令
+
+```bash
+curl -sL https://0xlei.tech/words/ -o /tmp/words_home.html
+curl -sL https://0xlei.tech/words/assets/index-DcKz1XwR.js -o /tmp/index.js
+grep -oE 'Practice-[A-Za-z0-9_-]+\.js' /tmp/index.js        # Practice-DM6qrVNA.js
+curl -sL https://0xlei.tech/words/assets/Practice-DM6qrVNA.js -o /tmp/Practice.js
+```
+
+### 8.4 覆盖与验证
+
+`colour/color`、`organise/organize`、`centre/center`、`travelling/traveling` 两个方向均归一到同一 key；整句 `I colour the picture` / `I color the picture` 判为全对且仅变体词带 `variant: true`；普通错词（如 `pecture`）仍判 `wrong`，不被变体逻辑掩盖。`flutter test --no-pub`（48 项全通过）与 `flutter analyze --no-pub packages/feature_practice/lib`（No issues found）均通过。
