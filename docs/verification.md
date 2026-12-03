@@ -1128,3 +1128,26 @@ TBD
 - 14 个测试目录全绿，合计 **651 条**（批次 11 的 642 → 651：desktop 15→21、mobile 7→10，其余不变）。
 - `flutter build macos --debug --no-pub` → `Word Atlas.app`；`flutter build ios --debug --simulator --no-pub` → `Runner.app`；`flutter build apk --debug --no-pub` → `app-debug.apk` 并安装两机。
 - 遗留：§8.1/8.3/8.4/8.5 完整场景、§13 真机六场景、Web/字体/插画授权、桌面保存取消以外的文件选择原生端到端（iOS/Android 真机）仍待补。
+
+## 23. 2026-12-03 批次 13 验证（例句查词 / 词形还原 / 浅色主题修复 / rc.3 附件复核）
+
+提交区间 `d51f55a..81c162f`，5 个提交已推送 `origin/main`：`13d7a0e`（core 词形还原）、`407a370`（atlas 统一查词卡）、`82ed4cd`（reading 浅色主题）、`0733ef7`（gradlew mode）、`81c162f`（CHANGELOG）。
+
+| 项 | 结果 | 说明 |
+| --- | --- | --- |
+| 例句点按查词统一 | ✅ | `wordFormCandidates` / `resolveWordId` 把 declined / studies / making 等屈折形式还原为词库原形；命中才可点，不规则形式不硬猜；core 9 条测试 |
+| 统一查词卡 | ✅ | `showWordLookup`（居中弹层，外部/ESC 关闭）供例句单词与短文重点词共用；删除 `feature_reading` 重复实现；新增 `t.lookup.*` 4 条中英词条 |
+| 浅色主题白字 | ✅ | `RichText` 不继承 `DefaultTextStyle`，正文基础样式补 `onSurface`；已学词按主题取 `gold` / `goldDeep` |
+| 全仓静态检查 | ✅ | `flutter analyze --no-pub` → No issues found（134.7s） |
+| 全仓回归 | ✅ | 14 个测试目录合计 **660** 条全绿：core 117、storage 83、me 57、today 80、galaxy 60、network 69、practice 48、ui_kit 40、reading 25、atlas 24、books 22、desktop 21、mobile 10、learn 4 |
+| Release rc.3 复核 | ✅ | run `47021621193` 六个 job 全 success，Release（prerelease）附件齐全：`word-atlas-android-1.0.0-rc.3.apk` 59.8 MB、`word-atlas-macos-1.0.0-rc.3.zip` 20.0 MB、`word-atlas-windows-1.0.0-rc.3.zip` 12.9 MB、`SHA256SUMS.txt` |
+
+#### 23.1 生成代码过期的真实阻断
+- 一批改动完成后 `flutter analyze` 仍为 No issues，但 `apps/desktop` / `apps/mobile` 的测试**编译失败**：`switch` 枚举退化成 `dynamic`、`context` 未定义。根因不是源码，而是本地 `*.g.dart` / `*.freezed.dart` 过期（这些生成物不入库）。
+- 按 CI 方式逐包 `dart run build_runner build` 重建后 660 条恢复全绿。melos 批量跑 build_runner 失败时不会点名失败包（本次把 galaxy 之外的包全 CANCEL），逐包执行更可靠。
+- 结论：跨工作副本或改模型后必须先 `flutter pub get --offline` → `dart run slang` → 逐包 build_runner，再 analyze/test；analyze 通过不能替代编译验证。
+
+#### 23.2 发布产物与工作区
+- rc.3 产物对应批次 10 的代码，不包含批次 11–13；要出最新包需另打 `v1.0.0-rc.4`（约 25–30 分钟三平台构建）。
+- `apps/mobile/android/gradlew` 索引模式在 `0733ef7` 对齐为 644，CI 的 Android job 显式 `chmod +x`；macOS 工作副本需保持磁盘文件同为 644，否则 `git status` 出现纯 mode 噪音。
+- 遗留：rc.4 产物发布；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权；只读保护下 `exportBackup()` 的导出语义。

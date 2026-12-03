@@ -417,3 +417,18 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | 验收 | 全仓回归 | ✅ | analyze No issues；14 个测试目录 651 条全绿（642 → 651：desktop 15→21、mobile 7→10，其余不变）；macOS debug 构建产出 `Word Atlas.app` |
 
 > 批次 12 验收：Books 在两端正常 UI 可达，PC 备份导入/导出与主题对齐闭环；Android DEF-01/DEF-02 已定位并修复（缩短版复核），阅读页英文可见性修复；iOS 模拟器冒烟通过但不能替代 §13 真机判定。明细见 verification.md §22。
+
+### §21 批次 13（2026-12-03，例句查词 / 词形还原 / 浅色主题 / rc.3 复核）
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| core | 例句屈折形式还原 | ✅ | `wordFormCandidates` / `resolveWordId` 命中词库原形才可点按查词，不规则形式不硬猜；9 条测试 |
+| atlas | 统一查词卡 | ✅ | `showWordLookup` 供例句单词与短文重点词共用，桌面有界弹层/ESC；词形索引、`AppColors.goldDeep`、4 条 `t.lookup.*` 中英词条；删除 reading 重复实现 |
+| reading | 浅色主题白字 | ✅ | `RichText` 不继承 `DefaultTextStyle`，正文显式 `onSurface`；已学词按主题取 `gold` / `goldDeep` |
+| 工程 | 生成代码过期阻断 | ✅ | `analyze` 通过但 desktop/mobile 测试编译失败，逐包 `build_runner build` 后恢复；melos 批量失败不点名具体包 |
+| 发布 | rc.3 复核 | ✅ | run `47021621193` 六 job 全绿；Release 附件三平台产物 + SHA256SUMS 齐全；产物对应批次 10 代码 |
+| 仓库 | gradlew 模式 | ✅ | 索引 644，CI 显式 `chmod +x`；macOS 工作副本磁盘模式需同步为 644 才无纯 mode 噪音 |
+
+> 批次 13 验收：analyze No issues；14 个测试目录 660 条全绿；5 个提交 `13d7a0e..81c162f` 已推送。明细见 verification.md §23。
+
+**下一批候选**：打 `v1.0.0-rc.4` 出含批次 11–13 的三平台产物；Android §8 / iOS §13 完整真机压测；Web 平台配置与字体/插画授权（产品决策）；只读保护下 `exportBackup()` 语义复核。

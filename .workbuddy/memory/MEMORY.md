@@ -86,3 +86,10 @@
 - 朗读引擎：just_audio 的 `play()` Future 在播放结束/暂停才完成；**必须先置 playing/publish，再 unawaited(play())**，否则 completed 在 loading 被忽略（DEF-01），暂停后旧 Future 还会重新 publish PLAYING（DEF-02）。
 - RichText 不继承 DefaultTextStyle：正文英文必须显式 `color: colorScheme.onSurface`，否则浅色主题按白色渲染，表现为「只能看到中文」。
 - 批次 12 验收基线：651 条测试；文档 verification §22、roadmap §20；QA `android-normal-entry-stress-2026-12-03.md`、`ios-simulator-stress-2026-12-03.md`。
+
+## 批次 13 不变量（2026-12-03）
+- 例句查词统一：`wordFormCandidates`/`resolveWordId`（core）只把可还原的屈折形式映射到词库原形；`showWordLookup`（atlas）为例句/短文共用的唯一查词弹层，reading 侧不得再保留重复实现。
+- **analyze 通过不等于测试可编译**：本地 `*.g.dart`/`*.freezed.dart` 过期会让 desktop/mobile 测试编译失败（switch 枚举退化 dynamic、context 未定义）。改模型或跨工作副本后按 CI 顺序重建：`flutter pub get --offline` → `dart run slang` → 逐包 `dart run build_runner build`；melos 批量失败不点名失败包，逐包跑更可靠。
+- gradlew 索引模式固定 644（CI Android job 显式 `chmod +x`）；macOS 工作副本磁盘文件也保持 644，否则 `git status` 持续出现纯 mode 噪音。
+- rc.3（run `47021621193`）产物对应批次 10 代码，不含批次 11–13；最新包需 `v1.0.0-rc.4`。
+- 批次 13 验收基线：660 条测试（core 117/storage 83/me 57/today 80/galaxy 60/network 69/practice 48/ui_kit 40/reading 25/atlas 24/books 22/desktop 21/mobile 10/learn 4）；文档 verification §23、development-roadmap §21。
