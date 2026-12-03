@@ -11,15 +11,38 @@ const _entryPath = '../../reference/word-atlas/public/atlas/entries/0.json';
 
 /// 兼容从 packages/network 或仓库根目录运行 dart test。
 File _dataFile(String relativeToNetwork) {
-  final candidates = [relativeToNetwork, 'packages/network/$relativeToNetwork'];
-  for (final path in candidates) {
+  final file = _tryDataFile(relativeToNetwork);
+  if (file != null) return file;
+  throw StateError(
+      '找不到数据文件 $relativeToNetwork，已尝试: ${_candidates(relativeToNetwork).join(' / ')}');
+}
+
+/// 只在文件存在时返回，用于判断参考数据是否就绪。
+File? _tryDataFile(String relativeToNetwork) {
+  for (final path in _candidates(relativeToNetwork)) {
     final file = File(path);
     if (file.existsSync()) return file;
   }
-  throw StateError('找不到数据文件 $relativeToNetwork，已尝试: ${candidates.join(' / ')}');
+  return null;
 }
 
+List<String> _candidates(String relativeToNetwork) =>
+    [relativeToNetwork, 'packages/network/$relativeToNetwork'];
+
 void main() {
+  // reference/word-atlas 是 git submodule（约 1.4G）。CI 的 checkout 默认不拉取
+  // 子模块，本地未初始化时同理。数据缺失属于「环境未就绪」而非解析回归，
+  // 因此显式跳过并给出原因，避免把缺文件误报成失败。
+  if (_tryDataFile(_indexPath) == null || _tryDataFile(_entryPath) == null) {
+    test(
+      '真实词库回归需要 reference/word-atlas',
+      () {},
+      skip: 'reference/word-atlas 未初始化（CI 不拉取 submodule）；'
+          '本地执行 `git submodule update --init reference/word-atlas` 后自动运行',
+    );
+    return;
+  }
+
   late final AtlasIndexDto dto;
   late final List<WordRef> refs;
   late final StudySessionService service;
