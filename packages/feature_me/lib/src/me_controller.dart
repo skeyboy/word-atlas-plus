@@ -156,6 +156,7 @@ class MeActions extends _$MeActions {
   Future<void> setRecall(bool v) => _update((s) => s.copyWith(recall: v));
   Future<void> setWordFont(String v) => _update((s) => s.copyWith(wordFont: v));
   Future<void> setIllus(String v) => _update((s) => s.copyWith(illus: v));
+  Future<void> setLocale(String v) => _update((s) => s.copyWith(locale: v));
   Future<void> setSplash(bool v) => _update((s) => s.copyWith(splash: v));
 
   /// 切换词库：返回 true 表示切换成功。

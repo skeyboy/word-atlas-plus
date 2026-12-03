@@ -91,6 +91,19 @@ class AppearanceSection extends ConsumerWidget {
                 ],
                 onChanged: actions.setIllus,
               ),
+              // 界面语言：system 跟随系统，其余为显式语言；写回设置后由宿主
+              // 同步到 slang 单例并驱动 MaterialApp 的 locale。
+              ChoiceRow(
+                icon: Icons.language,
+                title: t.me.language,
+                value: settings.locale,
+                options: [
+                  ('system', t.me.localeSystem),
+                  ('zh', localeDisplayName('zh')),
+                  ('en', localeDisplayName('en')),
+                ],
+                onChanged: actions.setLocale,
+              ),
               SwitchTile(
                 icon: Icons.wb_sunny,
                 title: t.me.splash,

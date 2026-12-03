@@ -179,6 +179,9 @@ abstract class AppSettings with _$AppSettings {
     @Default(1) int readingFontIndex,
     /// 短文阅读是否默认展开中英对照。
     @Default(false) bool readingBilingual,
+    /// 界面语言：system 跟随系统 / zh 中文 / en English。
+    /// 默认 system，旧备份缺该键时按跟随系统处理。
+    @Default('system') String locale,
   }) = _AppSettings;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);
