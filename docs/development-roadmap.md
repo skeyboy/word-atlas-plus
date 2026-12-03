@@ -432,3 +432,19 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 13 验收：analyze No issues；14 个测试目录 660 条全绿；5 个提交 `13d7a0e..81c162f` 已推送。明细见 verification.md §23。
 
 **下一批候选**：打 `v1.0.0-rc.4` 出含批次 11–13 的三平台产物；Android §8 / iOS §13 完整真机压测；Web 平台配置与字体/插画授权（产品决策）；只读保护下 `exportBackup()` 语义复核。
+
+### §22 批次 14 任务拆解（2026-12-03，线上最新节点对齐）
+
+**节点验证**：线上入口仍为 `index-DcKz1XwR.js`，chunk 哈希与 `docs/research/` 记录一致；参考仓库上游 HEAD 与 pinned submodule 同为 `c7bc4eef`，无新提交。线上另有两块路线图仅占位的专项已上线且数据接口 200：`atlas/extras/paraphrase.json`（约 1.8MB，400 关）与 `atlas/extras/confusables.json`（约 274KB，226 组）。参考仓库不含这两份私有数据，不得入库；仅用合成 fixture 测试，并受 `ContentPolicy` 门控。
+
+| feature / 包 | 任务 | 拆解 | 验收 |
+| --- | --- | --- | --- |
+| core + network + storage | 数据层 | 新增 Paraphrase/Confusables 模型、纯逻辑（判定/关卡星级/组筛选）、drill 记录扩展（`para:<w>` / `conf:<id>`，沿用 `{n,c,last}`）、远程源 + 本地 JSON 回退；不改 `Progress.version` | 纯函数单测覆盖判定、星级、筛选、空数据；备份往返保留新 key |
+| feature_practice | 专项 UI | 把两个 comingSoon 入口落地为可用 drill：关卡地图/组列表、答题、结果、重练、错题入口；复用 `showWordLookup` 与 AudioBar | 页内状态机测试 + 手机/桌面布局不溢出；不写 cards/days/mistakes |
+| feature_me | 只读导出语义 | 只读保护下单库导出必须拒绝导出空进度，分组导出需明示跳过；补确认/提示与回归测试 | 只读时磁盘与导出的 JSON 均不失真；取消零改动 |
+| localization | 文案 | 中英双语补齐专项与只读导出提示，沿用 `.replaceAll('{x}')` 占位符 | slang 生成通过，无硬编码 |
+| 宿主 | 路由/DI | 专项页按需要接入两端路由与数据源 DI，补 router 契约测试 | 两端深链可达，测试全绿 |
+
+**并行边界**：数据层独占 `core.dart`/`ports.dart`/`network.dart`/`network_module.dart`；feature_practice 独占 practice 页与 controller；feature_me 独占 me 文件；localization 独占 i18n 源文件；宿主集成在三者完成后执行；生成代码由 lead 统一重建，避免并发 build_runner 写冲突。
+
+**暂缓项（有依据）**：线上 Transfer（二维码/一次性链接/合并替换）依赖需登录的私有 `POST /api/transfer` 后端，且链接载荷含未授权线上数据；当前不具备可复现的独立实现条件，待后端协议与授权明确后再排期。Web 平台与字体/插画授权仍需产品决策，Android/iOS 完整压测需设备与系统授权。
