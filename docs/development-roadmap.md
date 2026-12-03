@@ -394,8 +394,8 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | feature_me | 导出跳过提示 | ✅ | 全部跳过时拒绝保存，部分跳过提示数量；2 条中英 i18n 词条 |
 | feature_me | 只读横幅 widget 测试 | ✅ | 5 条 testWidgets（52 → 57）；`MeActions` 保活 + 只读原因作为 provider state，消除跨帧 `UnmountedRefException` |
 | 仓库 | `.gitattributes` / gradlew 可执行位 | ✅ | 统一 LF/CRLF 策略，文档补约定 |
-| Android | §8 五场景真机压测 | 进行中 | 物理机 23113RKC6C 在线，临时 harness 直达章节页；报告生成后回填 |
+| Android | §8 五场景真机压测 | ⚠️ 部分 | 物理机 23113RKC6C / Android 16，临时 harness 直达章节页（已删除）。前台服务声明与权限通过；DEF-01 播放停滞、DEF-02 暂停静置后 FGS 被拒两项失败/待人工；五场景均只跑缩短版，报告 `docs/qa/android-audio-stress-2026-12-03.md` |
 
 > 批次 11 验收：全仓 analyze No issues；14 个测试目录 642 条全绿（630 → 642：storage +7、me +5）；macOS desktop 15/15。明细见 verification.md §21。
 
-**下一批候选**：Android §8 报告结论与缺陷修复；iOS §13 真机（需解锁 + macOS 辅助功能/屏幕录制授权）；Web 平台配置与字体/插画授权（产品决策）；只读保护在导出单库 `exportBackup()` 的语义复核。
+**下一批候选**：补齐 Books 正常导航入口后在无 MIUI 噪声环境下复核 DEF-01/DEF-02；iOS §13 真机（需解锁 + macOS 辅助功能/屏幕录制授权）；Web 平台配置与字体/插画授权（产品决策）；只读保护在导出单库 `exportBackup()` 的语义复核。

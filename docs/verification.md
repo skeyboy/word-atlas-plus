@@ -1061,4 +1061,11 @@ TBD
 - `flutter analyze --no-pub` → No issues found!
 - 14 个测试目录全绿，合计 **642 条**（批次 10 的 630 → 642：storage 76 → 83、me 52 → 57）。
 - macOS（PC 宿主）desktop 测试 15/15 通过，路由/深链/Practice 395 条变体表复用正常。
-- Android 真机压测结果见 `docs/qa/android-audio-stress-2026-12-03.md`（报告生成后回填）；iOS §13 与 Web/素材授权仍阻塞或属产品决策。
+- Android 真机压测已执行缩短版并产出 `docs/qa/android-audio-stress-2026-12-03.md`：物理机 23113RKC6C / Android 16，临时 harness 直达 ChapterPage（事后已删除，不构成正式导航）。INTERNET / FOREGROUND_SERVICE 权限在 APK 与设备安装后均确认 granted。
+  - §8.1 锁屏（5min/30min）：前台服务 `isForeground=true types=0x2`、通知存续、单条 AudioService wakelock 通过；但 DEF-01「PLAYING 且持锁却无 AudioTrack/解码、句子停在 3/46」需人工复核。
+  - §8.2 暂停（5min/1h）：暂停瞬间退出前台 + wakelock REL + PAUSED 通过；静置中媒体会话自行回到 PLAYING，而 Android 16 以 `uidState=LAST` / `code: DENIED` 拒绝 FGS 重启（DEF-02），判定失败/待人工。
+  - §8.3 划掉最近任务：HOME 与卡片识别完成，MIUI 卡片无法用 adb swipe 稳定划掉，`onTaskRemoved` 未捕获，需人工。
+  - §8.4 becoming noisy：真机未执行，静态订阅路径核对通过，四项真机判定待人工。
+  - §8.5 低电量（4min/10min）：前台服务持续、通知存续、电量无异常通过；进度与通知未人工观察。
+  - 两处缺陷迹象均不作为已确认产品缺陷提交修复：`pause()` 已用 `_generation++` 阻断句间推进的迟到恢复，DEF-01/02 需在正常 UI 入口与无 REMOTE_SUBMIX/音量键噪声环境下复现后再定位。
+- iOS §13 与 Web/素材授权仍阻塞或属产品决策。

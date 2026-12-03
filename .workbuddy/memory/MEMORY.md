@@ -71,3 +71,10 @@
 - 判断题：`reading_quiz_view.dart` + `reading_quiz_logic.dart` 单选锁定、三态选项、三档结果、重练轮次；只写 `drills["read:<id>"]`，不碰 cards/days/mistakes。
 - 纯逻辑：`reading_recommend.dart`（排序/推荐/筛选/分页/有效题），配套 19 条新增单测；新增 `t.reading.*` 中英词条，占位符仍用 `.replaceAll('{x}')`。
 - 验收基线：465 条测试；文档 verification §15、roadmap §13；生成物 `*.g.dart`/`*.freezed.dart` 不入 Git，跨工作副本需重新生成。
+
+## 批次 11（2026-12-03，macOS PC 环境）
+- 分组备份 `exportAllBackups` 按 `progressVersionStatus` 过滤：v3/畸形键跳过并写入 `skippedDatasetIds`/`skippedReasons`，访问器可查；UI 全跳过时不保存、部分跳过提示数量。导入端忽略未知顶层字段，兼容旧备份。
+- feature_me 引入 `flutter_test`。`MeActions` 为 autoDispose 且全仓仅 `ref.read(notifier)`，异步写操作需 `ref.keepAlive()`；只读原因提升为 provider state 后 DataSection 用 `ref.watch`。
+- 根 `.gitattributes`：文本 LF、bat/cmd CRLF、二进制 binary；`gradlew` 必须保留 `100755`。跨平台切换先 pub get 再生成。
+- Android 真机压测报告 `docs/qa/android-audio-stress-2026-12-03.md`：前台服务接线基本正确；DEF-01（PLAYING 但无解码、句子停滞）与 DEF-02（暂停静置后 FGS 被 Android 16 拒绝重启）待人工复核，勿无证据改代码。
+- 验收基线：642 条测试；文档 verification §21、roadmap §19。Release `v1.0.0-rc.3` 三平台产物全绿。
