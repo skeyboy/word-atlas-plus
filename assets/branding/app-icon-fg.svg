@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  星页 Starlit Page — Android 自适应图标前景层
+  108×108 viewBox，背景透明，只有书页 + 双星（无背景块）。
+  主源图形 bbox 为 560×590 且已居中于 1024 中轴，此处缩放 0.0845
+  得到约 50.1×53.3，居中于 108 画布（translate 10.736），
+  全部落在 72dp 可见圆内（最大半径 35.9 < 36），任何遮罩形状下都不被裁切。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="星页">
+  <g transform="translate(10.736 10.736) scale(0.0845) translate(512 512) scale(1.06) translate(-512 -465)">
+    <g fill="#FDF8EF">
+      <rect x="232" y="360" width="268" height="400" rx="14" ry="14"/>
+      <rect x="524" y="360" width="268" height="400" rx="14" ry="14"/>
+    </g>
+
+    <path fill="#F2C14E" d="M512 190Q531.2 266.8 608 286Q531.2 305.2 512 382Q492.8 305.2 416 286Q492.8 266.8 512 190Z"/>
+
+    <path fill="#F2C14E" fill-opacity="0.62" d="M652 170Q660.8 205.2 696 214Q660.8 222.8 652 258Q643.2 222.8 608 214Q643.2 205.2 652 170Z"/>
+  </g>
+</svg>
