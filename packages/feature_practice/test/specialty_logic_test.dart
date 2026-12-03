@@ -128,6 +128,33 @@ void main() {
       expect(run.optionsOf(_question(0)).first, 'remarkable');
       expect(run.select(0).currentSelection, 0);
     });
+
+    test('check() 未作答不生效、重复调用幂等；next() 到末尾不再越界', () {
+      var run = ParaphraseRun(
+        questions: [_question(0), _question(0)],
+      );
+      expect(run.check().checked, isFalse);
+
+      run = run.select(0).check();
+      final again = run.check();
+      expect(again.checked, isTrue);
+      expect(again.index, run.index);
+      expect(again.selections, run.selections);
+
+      run = run.next();
+      expect(run.index, 1);
+      expect(run.finished, isFalse);
+      run = run.select(0).check().next();
+      expect(run.index, 2);
+      expect(run.finished, isTrue);
+      expect(run.hasCurrent, isFalse);
+      expect(run.current, isNull);
+
+      final beyond = run.next();
+      expect(beyond.index, 2);
+      expect(beyond.finished, isTrue);
+      expect(run.select(0), same(run));
+    });
   });
 
   group('易混词小测与筛选', () {
@@ -161,6 +188,20 @@ void main() {
       expect(allRight.correctCount, 2);
       expect(allRight.wrongIndices, isEmpty);
       expect(ConfusableQuizRun.onlyWrong(allRight).total, 0);
+    });
+
+    test('ConfusableQuizRun 的 check 幂等、next 到末尾不越界', () {
+      var run = ConfusableQuizRun(questions: [_quiz('0')]);
+      expect(run.check().checked, isFalse);
+      run = run.select(0).check();
+      expect(run.check().checked, isTrue);
+      run = run.next();
+      expect(run.finished, isTrue);
+      expect(run.hasCurrent, isFalse);
+      final beyond = run.next();
+      expect(beyond.index, 1);
+      expect(beyond.finished, isTrue);
+      expect(run.select(0), same(run));
     });
 
     test('搜索按词形 / 中文，状态与 CEFR 筛选生效', () {
