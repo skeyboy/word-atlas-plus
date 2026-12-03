@@ -1,4 +1,4 @@
-// Microsoft Visual C++ generated resource script.
+﻿// Microsoft Visual C++ generated resource script.
 //
 #pragma code_page(65001)
 #include "resource.h"
@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Word Atlas" "\0"
-            VALUE "FileDescription", "Word Atlas - Desktop" "\0"
+            VALUE "FileDescription", "词光 - Word Atlas" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "word_atlas_desktop" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Word Atlas. All rights reserved." "\0"
             VALUE "OriginalFilename", "word_atlas_desktop.exe" "\0"
-            VALUE "ProductName", "Word Atlas" "\0"
+            VALUE "ProductName", "词光" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
