@@ -448,3 +448,12 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 **并行边界**：数据层独占 `core.dart`/`ports.dart`/`network.dart`/`network_module.dart`；feature_practice 独占 practice 页与 controller；feature_me 独占 me 文件；localization 独占 i18n 源文件；宿主集成在三者完成后执行；生成代码由 lead 统一重建，避免并发 build_runner 写冲突。
 
 **暂缓项（有依据）**：线上 Transfer（二维码/一次性链接/合并替换）依赖需登录的私有 `POST /api/transfer` 后端，且链接载荷含未授权线上数据；当前不具备可复现的独立实现条件，待后端协议与授权明确后再排期。Web 平台与字体/插画授权仍需产品决策，Android/iOS 完整压测需设备与系统授权。
+
+#### 批次 14 完成情况（2026-12-03）
+- core/network/storage：专项模型、纯逻辑、远程源与 `SpecialtyDrillStore` 已落地；drill key 为 `para:<w>` / `conf:<id>`，不改 `Progress.version`。数据受 `ContentPolicy` 门控，线上私有 JSON 未入库。
+- feature_practice：两个 comingSoon 入口替换为可用 drill；关卡/组筛选、逐题作答、星级与通过状态、错题重练、空态均已覆盖。
+- feature_me：只读期间单库导出拒绝保存，分组全跳过不产出空文件；补齐 i18n 与回归测试。
+- 宿主：mobile/desktop 都显式注册专项 API / 数据源 / drill store；逐项比对后确认宿主层无遗漏业务能力，移动端平台特有能力不迁移。
+- 验收：analyze No issues；14 目录 712 条全绿；macOS debug 与 Android debug 构建成功。明细见 verification.md §24。
+
+**下一批候选**：Transfer 后端协议/授权明确后再排期；Android §8 与 iOS §13 完整真机压测；Web 平台配置；字体与插画授权。

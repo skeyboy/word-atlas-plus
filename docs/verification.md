@@ -1151,3 +1151,29 @@ TBD
 - rc.3 产物对应批次 10 的代码，不包含批次 11–13；要出最新包需另打 `v1.0.0-rc.4`（约 25–30 分钟三平台构建）。
 - `apps/mobile/android/gradlew` 索引模式在 `0733ef7` 对齐为 644，CI 的 Android job 显式 `chmod +x`；macOS 工作副本需保持磁盘文件同为 644，否则 `git status` 出现纯 mode 噪音。
 - 遗留：rc.4 产物发布；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权；只读保护下 `exportBackup()` 的导出语义。
+
+## 24. 2026-12-03 批次 14 验证（雅思专项 / 只读导出 / mobile→desktop 对齐 / CI 修复）
+
+节点基线已复核：线上入口仍为 `index-DcKz1XwR.js`，chunk 哈希与 `docs/research/` 一致；参考仓库上游 HEAD 与 pinned submodule 同为 `c7bc4eef`。线上 `paraphrase.json`（约 1.8MB，400 关）与 `confusables.json`（约 274KB，226 组）可访问，但属于未授权私有数据，未入库；测试只用合成 fixture。Transfer 依赖私有后端与未授权载荷，本轮明确延后。
+
+| 项 | 结果 | 说明 |
+| --- | --- | --- |
+| 雅思专项数据层 | ✅ | core 领域模型 + `paraphraseStars` / `judgeParaphraseAnswer` / `filterConfusableGroups` / `mergeDrillRecord` 等纯逻辑；network Retrofit API + 内存缓存远程源，受 `ContentPolicy.remoteCopyrightedEnabled` 门控；storage `SpecialtyDrillStore` 只写 `drills` |
+| 专项 UI | ✅ | practice 页两个 comingSoon 改为可用 drill：关卡地图/4 题作答/星级与错题重练、组列表/搜索/状态与 CEFR 筛选/组详情/3 题小测；空态与数据源异常不崩 |
+| 只读导出语义 | ✅ | `LocalProgressStore.canExportBackup` / `exportBackupSnapshot()`；只读时单库导出被拒绝且不给 picker 保存机会，分组全跳过不保存；内存/磁盘零改动 |
+| i18n | ✅ | 新增 `t.practice.paraphrase*` / `confusable*` 与 `t.me.backupReadOnlyExport*`，zh/en 同步并跑 slang |
+| 宿主 DI | ✅ | mobile/desktop 显式注册 `ParaphraseApi`、`ConfusablesApi`、`ParaphraseSource`、`ConfusableSource`、`SpecialtyDrillStore`；两端 DI smoke 与 drill 往返测试通过 |
+| mobile→desktop 对齐 | ✅（有限） | 宿主层无遗漏业务能力；移动端平台特有能力（Android FGS、iOS 后台音频/抽屉）不迁移，避免破坏桌面 Shell/快捷键/有界弹层规范；只补批次 14 跨包注册 |
+| 静态检查 | ✅ | `flutter analyze --no-pub` → No issues found（11.0s） |
+| 全仓回归 | ✅ | 14 个测试目录合计 **712** 条全绿（660 → 712）：core 128、network 76、storage 92、me 64、today 80、galaxy 60、practice 64、ui_kit 40、reading 25、atlas 24、books 22、desktop 22、mobile 11、learn 4 |
+| 本地构建 | ✅ | `flutter build macos --debug --no-pub` → `Word Atlas.app`；`flutter build apk --debug --no-pub` → `app-debug.apk` |
+
+#### 24.1 rc.4 发布流水线修复
+- 首个 rc.4 run `47059239039`：全仓验证、Windows 构建成功；macOS release 构建也成功（产物 `Word Atlas.app`），但打包步骤硬编码 `word_atlas_desktop.app` 并退出 1。根因是批次 12 把 macOS `PRODUCT_NAME` 改成 `Word Atlas` 后，CI 打包路径未同步。
+- 修复 `.github/workflows/release.yml`：按 `Build/Products/$CONFIG/*.app` 自动发现产物，兼容两种命名；未产生 Release 附件，因此删除并重建 `v1.0.0-rc.4` 到修复提交 `561f460`，新 run `47064503619`。
+- 结论：「macOS AOT 工具链问题」再次被证实为误判；失败发生在 build 后的 package 步骤。
+
+#### 24.2 验收口径与遗留
+- 专项数据接口仅在 `ContentPolicy` 授权时启用；release/AOT/Web 默认空数据，因此专项 UI 的空态是发布构建的预期表现，不是功能缺失。
+- `Progress.version` 保持 2；专项记录沿用 `drills["para:<w>"]` / `drills["conf:<id>"]` 的 `{n,c,last}`，自动纳入备份与只读保护链。
+- 遗留：Transfer 私有后端协议与授权；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权。

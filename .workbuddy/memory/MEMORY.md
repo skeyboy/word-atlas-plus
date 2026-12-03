@@ -93,3 +93,11 @@
 - gradlew 索引模式固定 644（CI Android job 显式 `chmod +x`）；macOS 工作副本磁盘文件也保持 644，否则 `git status` 持续出现纯 mode 噪音。
 - rc.3（run `47021621193`）产物对应批次 10 代码，不含批次 11–13；最新包需 `v1.0.0-rc.4`。
 - 批次 13 验收基线：660 条测试（core 117/storage 83/me 57/today 80/galaxy 60/network 69/practice 48/ui_kit 40/reading 25/atlas 24/books 22/desktop 21/mobile 10/learn 4）；文档 verification §23、development-roadmap §21。
+
+## 批次 14 不变量（2026-12-03）
+- 线上 private JSON（paraphrase/confusables）只能经 ContentPolicy 门控访问；release/AOT/Web 默认空数据是预期。禁止把抓取的线上数据写入仓库；测试只用合成 fixture。Transfer 需私有后端 + 授权，暂缓。
+- 专项进度沿用 `Progress.drills`：同义替换 `para:<w>`、易混词 `conf:<id>`，记录 `{n,c,last}`；`Progress.version` 保持 2，不新增字段。新增 `SpecialtyDrillStore` 统一写回。
+- 只读导出：`LocalProgressStore.canExportBackup` / `exportBackupSnapshot()`；只读时单库导出必须拒绝，分组导出全跳过不保存，避免空备份覆盖真数据。
+- macOS CI 打包：自批次 12 起 `PRODUCT_NAME=Word Atlas`，产物为 `Word Atlas.app`；release.yml 按 `*.app` 自动发现，不再硬编码 `word_atlas_desktop.app`。本地 `flutter build macos` 会带出 pbxproj 设置噪音，提交前还原。
+- 宿主跨包 DI：network/storage 的 @LazySingleton 不会被宿主 @InjectableInit 扫描；mobile/desktop 必须显式注册 ParaphraseApi / ConfusablesApi / ParaphraseSource / ConfusableSource / SpecialtyDrillStore。
+- 批次 14 验收基线：712 条测试（core 128、network 76、storage 92、me 64、practice 64、desktop 22、mobile 11，其余不变）；文档 verification §24、development-roadmap §22。

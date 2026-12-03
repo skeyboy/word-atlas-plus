@@ -32,6 +32,9 @@
 - **更新版本备份提示**：导入由更高 schema 版本写出的备份时，提示「请先升级 App」而非笼统的格式错误；新增 `backupVersionStatus` / `backupSchemaVersion` 纯函数，controller 层同一道门禁（返回 `-3`）。
 - **例句点按查词**：词卡例句里的纯文本单词可点，经 `wordFormCandidates` / `resolveWordId` 把 declined / studies / making 这类屈折形式还原成词库原形（命中才可点，不规则形式不硬猜）。
 - **统一查词卡**：新增 `showWordLookup`（居中弹框，点外部或 ESC 关闭），短文重点词与例句单词共用同一张卡；`feature_reading` 里重复的查词实现已删除。
+- **雅思专项 drill**：同义替换与易混词两个入口从占位变为可用关卡/组练习，含筛选、作答、星级/通过状态、错题重练与空态；进度沿用 `drills`，不改 `Progress.version`。
+- **专项数据链**：core 新增词形/判定/星级/筛选纯逻辑，network 增加受内容授权门控的数据源，storage 提供统一 drill 读写；线上私有 JSON 未入库。
+- **mobile 功能对齐 desktop**：逐项核对后确认宿主层无遗漏业务能力，补齐批次 14 新增 API / 数据源 / drill store 的 DI 注册；移动端平台特有能力不迁移。
 
 ### 问题修复
 
@@ -47,11 +50,13 @@
 - **发布流水线三平台构建失败**：三个 Build 步骤都在仓库根执行 `flutter build`，而应用位于 `apps/desktop` / `apps/mobile`，报 `Target file "lib/main.dart" not found`；macOS 因此被误判为 AOT 工具链问题并走 debug 兜底后仍失败。已改为在应用目录内构建。
 - **真实词库回归在 CI 失败**：`atlas_flow_test.dart` 依赖 1.4G 的 `reference/word-atlas` submodule，CI 不拉取即 `StateError`；改为数据缺失时显式跳过并说明原因，本地初始化子模块后照常跑。
 - **浅色主题正文只剩中文**：`RichText` 不继承 `DefaultTextStyle`，正文未显式给 `color` 时按白色渲染，浅色背景下英文几乎不可见。改为统一取 `colorScheme.onSurface`，已学词按主题分别用 `gold` / `goldDeep`。
+- **只读保护下导出空进度**：磁盘进度由更新版本写入或结构畸形时，内存只是空占位，此前单库导出会生成一份误导性备份。现在拒绝保存并把原因提示用户；分组导出全部跳过时同样不产出空文件。
+- **rc.4 macOS 打包失败**：批次 12 把 macOS `PRODUCT_NAME` 改为 `Word Atlas` 后，CI 打包仍硬编码 `word_atlas_desktop.app`。改为自动发现 `*.app` 产物，release 构建本身并未失败。
 
 ### 验证摘要
 
 - `flutter analyze --no-pub`：No issues found。
-- 14 个测试目录合计 **660** 条测试全绿（批次 10 为 630 条）：core 108 → 117，其余因批次 11–12 增长。
+- 14 个测试目录合计 **712** 条测试全绿（批次 13 为 660 条）：core 128、network 76、storage 92、me 64、today 80、galaxy 60、practice 64、ui_kit 40、reading 25、atlas 24、books 22、desktop 22、mobile 11、learn 4。
 - 注意：本地 `apps/desktop` / `apps/mobile` 测试曾因生成代码过期出现「analyze 通过但编译失败」，按 CI 流程逐包 `dart run build_runner build` 后恢复；生成文件不入库，改模型后必须重建。
 - `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。
