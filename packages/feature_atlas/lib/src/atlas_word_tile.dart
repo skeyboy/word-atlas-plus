@@ -27,6 +27,23 @@ class AtlasWordTile extends StatelessWidget {
 
   static const double _thumbSize = 56;
 
+  /// 网格单元最小高度：按主题行高 × 文字缩放计算，替换写死的 92。
+  ///
+  /// 与卡片内部结构一一对应：上下 padding 24 + 行距 3/5 共 8 + 词形
+  /// （titleMedium）+ 两行 bodySmall（释义、级别·话题），外加 4px 余量。
+  /// 系统字体放大（textScale > 1）时行高随之放大，写死的高度会溢出；
+  /// 主题未定义行高的样式（如 titleMedium）按 1.5 兜底——CJK 字体行高
+  /// 普遍不低于此，保证桌面端也不会贴边。
+  static double gridMainAxisExtent(TextScaler scaler, TextTheme textTheme) {
+    double lineHeight(TextStyle? style, double fallback) =>
+        scaler.scale(style != null && style.height != null && style.fontSize != null
+            ? style.fontSize! * style.height!
+            : fallback);
+    final title = lineHeight(textTheme.titleMedium, 17 * 1.5);
+    final body = lineHeight(textTheme.bodySmall, 12 * 1.5);
+    return (24 + 3 + 5 + title + body * 2 + 4).ceilToDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -74,6 +91,7 @@ class AtlasWordTile extends StatelessWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(

@@ -482,7 +482,12 @@ class _ResultArea extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
-        mainAxisExtent: 92,
+        // 单元高度按主题行高 × 文字缩放计算：放大系统字体后依然容纳
+        // 卡片三行文字，不再写死 92（详见 AtlasWordTile.gridMainAxisExtent）。
+        mainAxisExtent: AtlasWordTile.gridMainAxisExtent(
+          MediaQuery.textScalerOf(context),
+          Theme.of(context).textTheme,
+        ),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
