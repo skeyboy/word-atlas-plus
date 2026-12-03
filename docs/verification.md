@@ -1295,3 +1295,34 @@ slang 把 `en` 生成成 `deferred as l_en`，`AppLocale.buildSync()` 会抛 `_D
 #### 26.4.1 并行开发的间接教训
 - 根级 `flutter analyze` 曾报 `CachedNetworkImageProvider isn't defined`，在 `packages/feature_today` 内单跑同一份代码却只剩 1 条 warning —— 是并发 `pub get` 污染了根 `package_config.json` 造成的**假阳性**。遇到「根上错、包内不错」，先重跑再判定。
 - 插画统一这轮出现「agent 报完成但工作区还有 11 个文件未提交且编译不过」。判定收口不能听报告，要看 `git status --short` + 根级 analyze 的真实输出。
+
+### 26.5 rc.5 发布产物复核（2026-12-03）
+
+tag `v1.0.0-rc.5`（run `47093729145`）六个作业全 success：prepare / verify / Android / macOS / Windows / Release。Release 标记 `prerelease=true`（tag 含 `-` 自动判定）。
+
+**以分发产物为验证对象**（不是本机构建）：
+
+```
+# 解压 word-atlas-macos-1.0.0-rc.5.zip 后
+codesign -d --entitlements :- "Word Atlas.app"
+# app-sandbox / files.user-selected.read-write / get-task-allow / network.client  ← rc.4 缺陷已修
+plutil -p "Word Atlas.app/Contents/Info.plist"
+# CFBundleName=词光 / CFBundleDisplayName=词光 / CFBundleExecutable="Word Atlas" / Identifier=com.skeyboy.wordAtlasDesktop
+
+# aapt2 dump badging word-atlas-android-1.0.0-rc.5.apk
+package: name='com.skeyboy.wordAtlasMobile' versionCode='6' versionName='1.0.0-rc.5'
+application-label:'词光' / application-label-en:'Word Atlas' / application-icon-160:'res/BW.xml'
+```
+
+产物：`word-atlas-android-1.0.0-rc.5.apk`(70.7MB) / `word-atlas-macos-1.0.0-rc.5.zip`(23.4MB) / `word-atlas-windows-1.0.0-rc.5.zip`(15.1MB) / `SHA256SUMS.txt`。
+
+#### 26.5.1 rc.5 仍是测试包，不可直接对外分发
+两个签名层面的既有约束（非本批引入，但必须写明）：
+
+| 平台 | 实际状态 | 后果 |
+| --- | --- | --- |
+| Android | `apksigner verify` 显示 `CN=Android Debug` | `release.yml:245` 在没有四个 `ANDROID_*` secret 时回落到 `signingConfigs.debug`（`build.gradle.kts:58-63`）。debug 签名不能上架、也不能与将来正式签名的包互相覆盖安装 |
+| macOS | Release 签名带 `get-task-allow=true` | 未配置 Developer ID 证书，属开发签名。Gatekeeper 会给下载的 zip 打 quarantine，用户需右键 → 打开 或 `xattr -d com.apple.quarantine` |
+
+要出可对外分发的包，需先配置仓库 secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`，以及 macOS 的 Developer ID 证书与公证凭据。
+
