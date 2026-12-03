@@ -69,8 +69,11 @@ class _BackupParse {
 
 /// 基于 shared_preferences 的本地进度存储，JSON 直接对应备份格式。
 /// 宿主 App 启动时调用 [initialize]。
+///
+/// 同时实现 [ProgressReadOnlyGuard]：磁盘进度由更高 schema 版本写入或结构畸形时
+/// 进入只读，期间所有写路径短路，避免当前版本静默降级后覆盖不可逆的数据。
 @LazySingleton(as: ProgressStore)
-class LocalProgressStore implements ProgressStore {
+class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
   LocalProgressStore();
 
   SharedPreferences? _prefs;
@@ -99,11 +102,42 @@ class LocalProgressStore implements ProgressStore {
   /// 分组导入的异步落盘任务；[importAndSave] 会等待它完成。
   Future<void> _pendingWrites = Future<void>.value();
 
+  /// 当前打开词库的只读原因；非 none 时所有写路径短路，磁盘零改动。
+  ProgressReadOnlyReason _readOnly = ProgressReadOnlyReason.none;
+
   @override
   Progress get progress => _progress;
 
   @override
   AppSettings get settings => _settings;
+
+  @override
+  ProgressReadOnlyReason get progressReadOnlyReason => _readOnly;
+
+  /// 宽松 JSON 解码：失败返回 null，由调用方决定是空进度还是畸形。
+  static Object? _decodeOrNull(String raw) {
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 磁盘原文 → 只读原因：只有「更高版本」与「畸形」会置位。
+  /// 缺失（null）视为可写，与「键不存在」的既有行为一致。
+  static ProgressReadOnlyReason _reasonFor(String? raw) {
+    if (raw == null) return ProgressReadOnlyReason.none;
+    final decoded = _decodeOrNull(raw);
+    if (decoded == null) return ProgressReadOnlyReason.malformed;
+    return switch (progressVersionStatus(decoded)) {
+      ProgressVersionStatus.unsupportedNewer =>
+        ProgressReadOnlyReason.newerVersion,
+      ProgressVersionStatus.malformed => ProgressReadOnlyReason.malformed,
+      ProgressVersionStatus.supported ||
+      ProgressVersionStatus.legacyNoVersion =>
+        ProgressReadOnlyReason.none,
+    };
+  }
 
   Future<SharedPreferences> _instance() async =>
       _prefs ??= await SharedPreferences.getInstance();
@@ -112,19 +146,13 @@ class LocalProgressStore implements ProgressStore {
     final prefs = await _instance();
     final p = prefs.getString(_keyFor(_openDatasetId));
     final s = prefs.getString(_settingsKey);
+    // 高版本数据不塞进当前模型，内存保持空进度；畸形同样保持空进度。
+    _readOnly = _reasonFor(p);
     if (p != null) {
-      try {
-        _progress = Progress.fromJson(jsonDecode(p) as Map<String, dynamic>);
-      } catch (_) {
-        _progress = const Progress();
-      }
+      _progress = tryParseProgress(_decodeOrNull(p)) ?? const Progress();
     }
     if (s != null) {
-      try {
-        _settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
-      } catch (_) {
-        _settings = const AppSettings();
-      }
+      _settings = tryParseAppSettings(_decodeOrNull(s)) ?? const AppSettings();
     }
     // 重启后按已保存的词库选择载入对应进度（默认 open 已在上方载入）。
     if (isPrivateDataset(_settings.dataset)) {
@@ -134,6 +162,7 @@ class LocalProgressStore implements ProgressStore {
 
   @override
   Future<void> saveProgress(Progress progress) async {
+    if (_readOnly != ProgressReadOnlyReason.none) return;
     _progress = progress;
     final prefs = await _instance();
     await prefs.setString(_keyFor(progress.datasetId), jsonEncode(progress.toJson()));
@@ -141,6 +170,7 @@ class LocalProgressStore implements ProgressStore {
 
   @override
   Future<void> saveSettings(AppSettings settings) async {
+    if (_readOnly != ProgressReadOnlyReason.none) return;
     _settings = settings;
     final prefs = await _instance();
     await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
@@ -148,31 +178,39 @@ class LocalProgressStore implements ProgressStore {
 
   /// 切换词库：先把当前进度写回自身键，再从目标词库键载入。
   /// 目标键缺失或解析失败时使用该词库的空进度。
+  ///
+  /// 只读期间不回写当前键（否则会覆盖掉不可安全读取的原文）；
+  /// 只读标志按目标词库重新判定，因为保护是「按当前打开词库」维度的。
   Future<void> switchDataset(String datasetId) async {
     final prefs = await _instance();
-    await prefs.setString(
-      _keyFor(_progress.datasetId),
-      jsonEncode(_progress.toJson()),
-    );
-    final raw = prefs.getString(_keyFor(datasetId));
-    var next = const Progress();
-    if (raw != null) {
-      try {
-        next = Progress.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      } catch (_) {
-        next = const Progress();
-      }
+    if (_readOnly == ProgressReadOnlyReason.none) {
+      await prefs.setString(
+        _keyFor(_progress.datasetId),
+        jsonEncode(_progress.toJson()),
+      );
     }
+    final raw = prefs.getString(_keyFor(datasetId));
+    _readOnly = _reasonFor(raw);
+    final next = (raw == null ? null : tryParseProgress(_decodeOrNull(raw))) ??
+        const Progress();
     // 强制对齐目标词库，避免旧备份里的 datasetId 覆盖当前选择。
     _progress = next.copyWith(datasetId: datasetId);
   }
 
   @override
   Future<void> clear() async {
+    // 只读期间既不清键也不改内存，保留不可安全覆盖的原文。
+    if (_readOnly != ProgressReadOnlyReason.none) return;
     final key = _keyFor(_progress.datasetId);
     _progress = const Progress().copyWith(datasetId: _progress.datasetId);
     final prefs = await _instance();
     await prefs.remove(key);
+  }
+
+  /// 用户确认放弃只读保护：仅清标志，不落盘；后续 save 才会覆盖。
+  @override
+  Future<void> discardReadOnlyProgress() async {
+    _readOnly = ProgressReadOnlyReason.none;
   }
 
   @override
@@ -334,6 +372,8 @@ class LocalProgressStore implements ProgressStore {
   /// 分组写盘是异步的，需要落盘完成请用 [importAndSave]。
   @override
   bool importBackup(String json) {
+    // 只读期间拒绝导入：导入最终会写盘，等于覆盖不可安全读取的原文。
+    if (_readOnly != ProgressReadOnlyReason.none) return false;
     final parsed = _parseBackup(json);
     if (parsed == null) return false;
 
