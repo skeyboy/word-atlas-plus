@@ -593,5 +593,11 @@
     "offlineBadge": "Offline",
     "offlineProgress": "Downloading {done}/{total}",
     "offlineFailed": "{n} article(s) failed, please retry"
+  },
+  "lookup": {
+    "play": "Play audio",
+    "card": "View word card",
+    "error": "This word could not load",
+    "tapHint": "Tap any word in an example to look it up"
   }
 }

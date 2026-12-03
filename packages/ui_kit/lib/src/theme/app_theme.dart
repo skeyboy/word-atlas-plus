@@ -11,6 +11,9 @@ class AppColors {
   static const Color nightCard = Color(0xFF151D33);
   static const Color gold = Color(0xFFE8B44A);
   static const Color goldSoft = Color(0xFFF6DFAE);
+
+  /// 浅色背景上的金色文字：比 [gold] 更深，保证正文可读性。
+  static const Color goldDeep = Color(0xFFA06A12);
   static const Color success = Color(0xFF2E9E7B);
   static const Color danger = Color(0xFFD96A5B);
   static const Color muted = Color(0xFF8A93A6);

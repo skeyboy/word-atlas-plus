@@ -593,5 +593,11 @@
     "offlineBadge": "离线",
     "offlineProgress": "下载中 {done}/{total}",
     "offlineFailed": "{n} 篇下载失败，请重试"
+  },
+  "lookup": {
+    "play": "播放发音",
+    "card": "查看词卡",
+    "error": "这个词暂时打不开",
+    "tapHint": "点按句中单词可查词"
   }
 }

@@ -1,12 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
+import 'word_index.dart';
+import 'word_lookup_dialog.dart';
 
 /// 词条详情数据源：按 id 从图鉴数据块中取词条。
 /// 原 `word_detail_sheet.dart` 私有 provider，抽到公共正文组件后随之上移。
@@ -114,7 +117,7 @@ class WordDetailContent extends ConsumerWidget {
             audioUrl: (kind) => source.audioUrl(id, kind, entry.m),
           ),
           _senses(entry.senses, t),
-          if (entry.ex.isNotEmpty) _examples(entry.ex, t),
+          if (entry.ex.isNotEmpty) _ExamplesSection(entry: entry),
           if (entry.col.isNotEmpty) _section(t.word.collocations, entry.col),
           if (entry.fam.isNotEmpty) _section(t.word.family, entry.fam),
           if (entry.syn.isNotEmpty) _section(t.word.synonyms, entry.syn),
@@ -173,35 +176,6 @@ class WordDetailContent extends ConsumerWidget {
         ),
       );
 
-  Widget _examples(List<Example> examples, Translations t) => Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SectionHeader(title: t.word.examples),
-            ...examples.map(
-              (e) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      e.en,
-                      style: const TextStyle(height: 1.5, fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      e.zh,
-                      style: const TextStyle(height: 1.5, color: AppColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-
   Widget _section(String title, List<String> lines) => Padding(
         padding: const EdgeInsets.only(top: 16),
         child: Column(
@@ -217,4 +191,226 @@ class WordDetailContent extends ConsumerWidget {
           ],
         ),
       );
+}
+
+/// 例句区：每条例句可单独播放，句中单词点按即弹出查词卡。
+///
+/// 音频位标记里只有 `ex`（第 1 条）与 `ex2`（第 2 条）两条录音，超出范围或
+/// 缺标记的例句不渲染播放按钮，避免点了没声音。
+class _ExamplesSection extends ConsumerStatefulWidget {
+  const _ExamplesSection({required this.entry});
+
+  final WordEntry entry;
+
+  @override
+  ConsumerState<_ExamplesSection> createState() => _ExamplesSectionState();
+}
+
+class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
+  final AudioPlayer _player = AudioPlayer();
+  int? _playing;
+
+  /// 递增代号：切到另一条例句后，上一条 play() Future 完成时不再复位状态。
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.playerStateStream.listen((state) {
+      if (!mounted) return;
+      if (state.processingState == ProcessingState.completed && _playing != null) {
+        setState(() => _playing = null);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  String _kindOf(int index) => switch (index) {
+        0 => 'ex',
+        1 => 'ex2',
+        _ => '',
+      };
+
+  Future<void> _toggle(int index, String url) async {
+    final generation = ++_generation;
+    if (_playing == index) {
+      setState(() => _playing = null);
+      await _player.stop();
+      return;
+    }
+    setState(() => _playing = index);
+    try {
+      await _player.setUrl(url);
+      if (!mounted || generation != _generation) return;
+      await _player.play();
+    } catch (_) {
+      // 忽略：网络或解码失败时只复位图标，不做额外提示。
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() => _playing = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    final index = ref.watch(wordFormIndexProvider);
+    final source = ref.read(atlasSourceProvider);
+    final entry = widget.entry;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(title: t.word.examples),
+          for (var i = 0; i < entry.ex.length; i++)
+            _exampleRow(context, entry, i, index, source),
+          if (index.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                t.lookup.tapHint,
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _exampleRow(
+    BuildContext context,
+    WordEntry entry,
+    int position,
+    Map<String, String> index,
+    AtlasSource source,
+  ) {
+    final example = entry.ex[position];
+    final t = Translations.of(context);
+    final kind = _kindOf(position);
+    final url = kind.isEmpty ? null : source.audioUrl(entry.id, kind, entry.m);
+    const style = TextStyle(height: 1.5, fontWeight: FontWeight.w500);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _ExampleSentence(
+                  text: example.en,
+                  style: style,
+                  entryId: entry.id,
+                  index: index,
+                ),
+              ),
+              const SizedBox(width: 4),
+              if (url != null)
+                Semantics(
+                  button: true,
+                  label: t.word.sentence,
+                  child: Tooltip(
+                    message: t.word.sentence,
+                    child: IconButton(
+                      iconSize: 18,
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                      color: _playing == position ? AppColors.gold : AppColors.muted,
+                      icon: Icon(
+                        _playing == position ? Icons.graphic_eq : Icons.volume_up,
+                      ),
+                      onPressed: () => _toggle(position, url),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 32),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            example.zh,
+            style: const TextStyle(height: 1.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一条例句：按词切分，能在词库里命中的词可点按查词，其余按原文直出。
+class _ExampleSentence extends StatelessWidget {
+  const _ExampleSentence({
+    required this.text,
+    required this.style,
+    required this.entryId,
+    required this.index,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  /// 当前词卡词条 id，用于给本词加粗标出。
+  final String entryId;
+  final Map<String, String> index;
+
+  static final RegExp _word = RegExp(r"[A-Za-z][A-Za-z'’\-]*");
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _word.allMatches(text)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
+      final word = match.group(0)!;
+      final id = resolveWordId(word, index);
+      if (id == null) {
+        spans.add(TextSpan(text: word));
+      } else {
+        final isHead = id == entryId;
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Semantics(
+              button: true,
+              label: word,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => showWordLookup(context, id, word: word),
+                  child: Text(
+                    word,
+                    style: isHead
+                        ? style.copyWith(
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.underline,
+                            decorationColor: AppColors.gold,
+                            decorationThickness: 2,
+                          )
+                        : style,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+    return Text.rich(TextSpan(children: spans), style: style);
+  }
 }
