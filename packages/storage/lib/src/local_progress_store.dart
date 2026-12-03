@@ -227,6 +227,20 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     _readOnly = ProgressReadOnlyReason.none;
   }
 
+  /// 当前是否可安全导出单库备份。
+  ///
+  /// 只读期间磁盘进度由更高版本写入或结构畸形，内存进度只是空占位，
+  /// 直接导出会产出一份空进度备份，用户可能拿它覆盖真数据；因此为 false。
+  /// 分组导出不受此限制：它直接读各词库键并跳过不可安全解析的项。
+  bool get canExportBackup => _readOnly == ProgressReadOnlyReason.none;
+
+  /// 只读感知的单库导出快照。
+  ///
+  /// 只读期间返回 null：既不静默产出空进度备份，也不把不可安全解析的
+  /// 磁盘原文塞进 `progress` 段伪装成可导入备份。可导出时返回与
+  /// [exportBackup] 完全相同的内容。调用方拿到 null 必须阻止保存。
+  String? exportBackupSnapshot() => canExportBackup ? exportBackup() : null;
+
   @override
   String exportBackup() {
     final exported = DateTime.now().toIso8601String();

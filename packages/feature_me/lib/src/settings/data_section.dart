@@ -138,13 +138,31 @@ class DataSection extends ConsumerWidget {
   }
 
   /// ME-09 导出：文件名带时间戳；失败捕获异常提示 backupSaveFailed。
+  ///
+  /// 只读保护下内存进度只是空占位，单库导出必须拒绝：既不产出空备份，
+  /// 也不把不可安全解析的原文塞进 progress 段伪装成可导入备份。
   Future<void> _export(
       BuildContext context, WidgetRef ref, Translations t) async {
     try {
       final store = ref.read(progressStoreProvider);
+      final local = store is LocalProgressStore ? store : null;
+      // Dart 不会因 is 检查把 ProgressStore 提升为 ProgressReadOnlyGuard，显式转换。
+      final guard =
+          store is ProgressReadOnlyGuard ? store as ProgressReadOnlyGuard : null;
+      final canExport = local != null
+          ? local.canExportBackup
+          : guard == null ||
+              guard.progressReadOnlyReason == ProgressReadOnlyReason.none;
+      if (!canExport) {
+        if (context.mounted) {
+          _showTip(context, t.me.backupReadOnlyExportDetail, error: true);
+        }
+        return;
+      }
+      final snapshot = local?.exportBackupSnapshot() ?? store.exportBackup();
       final picker = appLocator<BackupFilePicker>();
       final name = backupFileName(DateTime.now());
-      final saved = await picker.saveJson(store.exportBackup(), name);
+      final saved = await picker.saveJson(snapshot, name);
       if (!saved || !context.mounted) return;
       _showTip(context, t.me.backupSaved);
     } catch (_) {
@@ -161,7 +179,8 @@ class DataSection extends ConsumerWidget {
       final name = backupFileName(DateTime.now())
           .replaceFirst('word-atlas-backup-', 'word-atlas-all-');
       final json = store.exportAllBackups();
-      // 版本门禁跳过的词库必须让用户知道：全被跳过时文件即使保存也无法导入。
+      // 版本门禁跳过的词库必须让用户知道：全被跳过时文件即使保存也无法导入，
+      // 因此在调用 picker.saveJson 之前短路，绝不产出一份空分组备份。
       final skipped = store is LocalProgressStore
           ? store.lastExportSkippedDatasetIds
           : const <String>[];
