@@ -126,14 +126,18 @@ jobs:
           VERSION="${{ needs.prepare.outputs.version }}"
           BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
           MODE="release"
+          ROOT="$PWD"
           mkdir -p dist
-          if flutter build windows --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
+          # Flutter 应用在 apps/desktop，构建必须在应用目录内执行，否则会找 lib/main.dart 失败。
+          cd apps/desktop
+          if flutter build windows --release --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
             echo "Windows release 构建成功"
           else
             echo "::warning::Windows release 构建失败，改用 debug 兜底；产物将标记为 debug-fallback"
             MODE="debug-fallback"
-            flutter build windows --debug --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+            flutter build windows --debug --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"
           fi
+          cd "$ROOT"
           printf 'platform=windows\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/windows.meta
       - name: Package
         shell: pwsh
@@ -172,14 +176,18 @@ jobs:
           VERSION="${{ needs.prepare.outputs.version }}"
           BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
           MODE="release"
+          ROOT="$PWD"
           mkdir -p dist
-          if flutter build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
+          # 同 windows：在应用目录内构建。
+          cd apps/desktop
+          if flutter build macos --release --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
             echo "macOS release 构建成功"
           else
             echo "::warning::macOS release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
             MODE="debug-fallback"
-            flutter build macos --debug --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+            flutter build macos --debug --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"
           fi
+          cd "$ROOT"
           printf 'platform=macos\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/macos.meta
       - name: Package
         shell: bash
@@ -255,9 +263,12 @@ jobs:
           set -euo pipefail
           VERSION="${{ needs.prepare.outputs.version }}"
           BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
+          ROOT="$PWD"
           # Windows 工作副本无法保留可执行位，CI（Linux）显式恢复。
           chmod +x apps/mobile/android/gradlew
-          flutter build apk --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          cd apps/mobile
+          flutter build apk --release --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          cd "$ROOT"
           APK="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
           if [ ! -f "$APK" ]; then
             echo "APK 构建产物缺失: $APK" >&2
