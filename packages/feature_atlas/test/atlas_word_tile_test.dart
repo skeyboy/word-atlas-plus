@@ -1,7 +1,53 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_atlas/src/atlas_word_tile.dart';
+import 'package:word_atlas_ui_kit/ui_kit.dart';
+
+/// 内存版 ProgressStore：AtlasWordTile 现为 ConsumerWidget，跟随
+/// AppSettings.illus，测试需注入 store 与 classic 清单。
+class _FakeProgressStore implements ProgressStore {
+  _FakeProgressStore({AppSettings? settings})
+    : settings = settings ?? const AppSettings();
+
+  @override
+  AppSettings settings;
+
+  @override
+  Progress progress = const Progress();
+
+  @override
+  Future<void> saveProgress(Progress progress) async {}
+
+  @override
+  Future<void> saveSettings(AppSettings value) async => settings = value;
+
+  @override
+  Future<void> clear() async {}
+
+  @override
+  String exportBackup() => '';
+
+  @override
+  String exportAllBackups() => '';
+
+  @override
+  bool importBackup(String json) => false;
+
+  @override
+  int importedDatasetCount() => 0;
+}
+
+Widget _scope(Widget child) {
+  final container = ProviderContainer(
+    overrides: [
+      progressStoreProvider.overrideWithValue(_FakeProgressStore()),
+      classicIllusIdsProvider.overrideWith((ref) async => const <String>{}),
+    ],
+  );
+  return UncontrolledProviderScope(container: container, child: child);
+}
 
 /// 与 atlas_page.dart `_scrollable` 的 GridView 配置保持一致：
 /// 列数随宽度 2/3 切换，单元高度用 [AtlasWordTile.gridMainAxisExtent]
@@ -13,43 +59,45 @@ Widget _grid(
   double textScale = 1.0,
   WordRef? wordRef,
 }) {
-  return MaterialApp(
-    home: MediaQuery(
-      data: const MediaQueryData().copyWith(
-        textScaler: TextScaler.linear(textScale),
-      ),
-      child: Builder(
-        builder: (context) => Scaffold(
-          body: SizedBox(
-            width: width,
-            height: height,
-            child: GridView.builder(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: width >= 1100 ? 3 : 2,
-                mainAxisExtent: AtlasWordTile.gridMainAxisExtent(
-                  MediaQuery.textScalerOf(context),
-                  Theme.of(context).textTheme,
+  return _scope(
+    MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData().copyWith(
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: Builder(
+          builder: (context) => Scaffold(
+            body: SizedBox(
+              width: width,
+              height: height,
+              child: GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: width >= 1100 ? 3 : 2,
+                  mainAxisExtent: AtlasWordTile.gridMainAxisExtent(
+                    MediaQuery.textScalerOf(context),
+                    Theme.of(context).textTheme,
+                  ),
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
                 ),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-              ),
-              itemCount: 1,
-              itemBuilder: (_, _) => AtlasWordTile(
-                ref:
-                    wordRef ??
-                    const WordRef(
-                      id: 'library',
-                      word: 'library',
-                      zh: '图书馆；藏书',
-                      ipa: 'ˈlaɪbrəri',
-                      cefr: 2,
-                      topic: 0,
-                      media: 1,
-                      order: 0,
-                    ),
-                levelLabel: 'B1',
-                topicLabel: topicLabel,
-                onTap: () {},
+                itemCount: 1,
+                itemBuilder: (_, _) => AtlasWordTile(
+                  ref:
+                      wordRef ??
+                      const WordRef(
+                        id: 'library',
+                        word: 'library',
+                        zh: '图书馆；藏书',
+                        ipa: 'ˈlaɪbrəri',
+                        cefr: 2,
+                        topic: 0,
+                        media: 1,
+                        order: 0,
+                      ),
+                  levelLabel: 'B1',
+                  topicLabel: topicLabel,
+                  onTap: () {},
+                ),
               ),
             ),
           ),

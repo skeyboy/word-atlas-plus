@@ -1,12 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
-import 'package:word_atlas_network/network.dart';
 
+import '../state/app_providers.dart';
+import '../state/illus_style.dart';
 import '../theme/app_theme.dart';
 
 /// 紧凑词条卡片：图鉴列表与搜索结果共用。
-class WordTile extends StatelessWidget {
+/// 缩略图风格跟随 AppSettings.illus（经 [illusImageUrl] 统一取 URL）。
+class WordTile extends ConsumerWidget {
   const WordTile({
     super.key,
     required this.ref,
@@ -23,8 +26,11 @@ class WordTile extends StatelessWidget {
   final bool isMastered;
 
   @override
-  Widget build(BuildContext context) {
-    final source = RemoteAtlasSource.imageUrlStatic(ref.id, thumb: true);
+  Widget build(BuildContext context, WidgetRef widgetRef) {
+    // 字段 [ref] 是 WordRef，Riverpod 的 WidgetRef 参数改名避开撞名。
+    final style = widgetRef.watch(appSettingsProvider.select((s) => s.illus));
+    final classicIds = widgetRef.watch(classicIllusIdsProvider).value;
+    final source = illusImageUrl(classicIds, ref.id, thumb: true, style: style);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

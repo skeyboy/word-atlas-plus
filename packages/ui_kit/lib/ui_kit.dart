@@ -7,6 +7,7 @@ export 'src/widgets/heatmap.dart';
 export 'src/widgets/starlight_splash.dart';
 export 'src/widgets/starlight_splash_logic.dart';
 export 'src/state/app_providers.dart';
+export 'src/state/illus_style.dart';
 export 'src/state/word_prefetch.dart';
 export 'src/di/locator.dart';
 export 'src/onboarding/tour_pages.dart';

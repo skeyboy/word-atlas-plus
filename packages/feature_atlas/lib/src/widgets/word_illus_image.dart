@@ -1,24 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_localization/localization.dart';
-import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'word_image.dart';
-
-/// 插画风格取值，对应 [AppSettings.illus]：atlas 新版 / classic 经典
-/// （服务端第二套插画 `atlas/classic/{img,thumb}/`）。
-const String kIllusAtlas = 'atlas';
-const String kIllusClassic = 'classic';
-
-/// classic 插画可用 id 清单：私有词库（LocalAtlasSource）没有 classic
-/// 概念，返回空集合；清单未就绪/失败时为空，UI 回落 atlas 插画。
-final classicIllusIdsProvider = FutureProvider<Set<String>>((ref) async {
-  final source = ref.watch(atlasSourceProvider);
-  return source is RemoteAtlasSource
-      ? source.loadClassicIllusIds()
-      : const <String>{};
-});
 
 /// 词卡插画：按容器比例填满（不拉伸、不露底色）+ 容器内右下角双风格切换。
 ///
@@ -57,17 +42,18 @@ class WordIllusImage extends ConsumerWidget {
     final t = Translations.of(context);
     final palette = AppPalette.of(context);
     final style = ref.watch(appSettingsProvider.select((s) => s.illus));
-    final classicIds = ref.watch(classicIllusIdsProvider);
+    final classicIds = ref.watch(classicIllusIdsProvider).value;
     // 清单未就绪/不含该 id 时按 atlas 处理，不能 404；清单到货后本组件
     // 随 provider 自动重建，切到 classic URL。
     final useClassic =
         mediaUrl == null &&
-        style == kIllusClassic &&
-        (classicIds.value?.contains(id) ?? false);
-    final styleArg = useClassic ? kIllusClassic : null;
-    final fullUrl = mediaUrl ?? RemoteAtlasSource.imageUrlStatic(id, style: styleArg);
+        style == kIllusStyleClassic &&
+        (classicIds?.contains(id) ?? false);
+    // 与网格缩略图、查词弹窗、Today/Learn 共用同一 URL 入口，
+    // 风格统一由 AppSettings.illus 决定。
+    final fullUrl = mediaUrl ?? illusImageUrl(classicIds, id, style: style);
     final thumbUrl = mediaUrl == null
-        ? RemoteAtlasSource.imageUrlStatic(id, thumb: true, style: styleArg)
+        ? illusImageUrl(classicIds, id, thumb: true, style: style)
         : null;
 
     return LayoutBuilder(
@@ -126,7 +112,7 @@ class WordIllusImage extends ConsumerWidget {
     required bool useClassic,
   }) async {
     final store = ref.read(progressStoreProvider);
-    final next = useClassic ? kIllusAtlas : kIllusClassic;
+    final next = useClassic ? kIllusStyleAtlas : kIllusStyleClassic;
     await store.saveSettings(store.settings.copyWith(illus: next));
     ref.invalidate(appSettingsProvider);
   }

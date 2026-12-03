@@ -1,15 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
-import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 /// feature_atlas 本地词卡：与 ui_kit WordTile 视觉一致，但有两点增强：
 /// - 缩略图按显示尺寸 × devicePixelRatio 解码（memCacheWidth），
 ///   避免 7000+ 张原图按原始分辨率解码驻留内存；
 /// - 整卡自带 `<word> · <zh>` 的按钮语义。
-/// ui_kit 的 WordTile 供其他模块继续使用，本包不修改它。
-class AtlasWordTile extends StatelessWidget {
+/// 缩略图风格跟随 AppSettings.illus（经 [illusImageUrl] 统一取 URL）。
+class AtlasWordTile extends ConsumerWidget {
   const AtlasWordTile({
     super.key,
     required this.ref,
@@ -45,8 +45,17 @@ class AtlasWordTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef widgetRef) {
+    // 字段 [ref] 是 WordRef，Riverpod 的 WidgetRef 参数改名避开撞名。
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final style = widgetRef.watch(appSettingsProvider.select((s) => s.illus));
+    final classicIds = widgetRef.watch(classicIllusIdsProvider).value;
+    final thumbUrl = illusImageUrl(
+      classicIds,
+      ref.id,
+      thumb: true,
+      style: style,
+    );
     return Semantics(
       button: true,
       label: '${ref.word} · ${ref.zh}',
@@ -68,10 +77,7 @@ class AtlasWordTile extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: CachedNetworkImage(
-                      imageUrl: RemoteAtlasSource.imageUrlStatic(
-                        ref.id,
-                        thumb: true,
-                      ),
+                      imageUrl: thumbUrl,
                       width: _thumbSize,
                       height: _thumbSize,
                       fit: BoxFit.cover,

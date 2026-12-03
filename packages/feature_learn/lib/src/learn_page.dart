@@ -11,7 +11,6 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_galaxy/feature_galaxy.dart'
     hide pendingLearnIdsProvider;
 import 'package:word_atlas_localization/localization.dart';
-import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'learn_controller.dart';
@@ -149,6 +148,15 @@ class LearnPage extends ConsumerWidget {
   // 初见词卡（intro）
   // -------------------------------------------------------------------------
 
+  /// 插画 URL 闭包：风格与图鉴/词卡统一由 AppSettings.illus 决定
+  /// （classic 需命中可用性清单，未就绪/未命中回落 atlas）。
+  String Function(String id, {bool thumb}) _illusUrlOf(WidgetRef ref) {
+    final classicIds = ref.watch(classicIllusIdsProvider).value;
+    final style = ref.watch(appSettingsProvider.select((s) => s.illus));
+    return (String id, {bool thumb = false}) =>
+        illusImageUrl(classicIds, id, thumb: thumb, style: style);
+  }
+
   Widget _intro(
     BuildContext context,
     WidgetRef ref,
@@ -162,6 +170,8 @@ class LearnPage extends ConsumerWidget {
     final entry = s.entries[id];
     final source = ref.read(atlasSourceProvider);
     final notifier = ref.read(learnControllerProvider(key).notifier);
+    // 插画风格与词卡/图鉴统一跟随 AppSettings.illus。
+    final illusUrlOf = _illusUrlOf(ref);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -170,7 +180,7 @@ class LearnPage extends ConsumerWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: CachedNetworkImage(
-              imageUrl: RemoteAtlasSource.imageUrlStatic(id),
+              imageUrl: illusUrlOf(id),
               height: 200,
               fit: BoxFit.cover,
               errorWidget: (_, __, ___) => const SizedBox(height: 200),
@@ -276,7 +286,7 @@ class LearnPage extends ConsumerWidget {
       children: [
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 16),
-        _prompt(context, s, step, source, t),
+        _prompt(context, s, step, source, t, illusUrlOf: _illusUrlOf(ref)),
         const SizedBox(height: 24),
         if (kind != QuizKind.spell)
           for (var i = 0; i < s.options.length; i++)
@@ -542,8 +552,9 @@ class LearnPage extends ConsumerWidget {
     LearnState s,
     StudyQuiz step,
     AtlasSource source,
-    Translations t,
-  ) {
+    Translations t, {
+    required String Function(String id, {bool thumb}) illusUrlOf,
+  }) {
     final id = step.id;
     final word = s.byId[id];
     final media = word?.media ?? 0;
@@ -587,7 +598,7 @@ class LearnPage extends ConsumerWidget {
       QuizKind.picture => ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: CachedNetworkImage(
-          imageUrl: RemoteAtlasSource.imageUrlStatic(id),
+          imageUrl: illusUrlOf(id),
           height: 180,
           fit: BoxFit.cover,
           errorWidget: (_, __, ___) => const SizedBox(height: 180),

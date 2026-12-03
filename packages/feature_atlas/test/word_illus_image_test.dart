@@ -1,10 +1,12 @@
 import 'dart:ui' as ui;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_feature_atlas/src/atlas_word_tile.dart';
 import 'package:word_atlas_feature_atlas/src/widgets/word_image.dart';
 import 'package:word_atlas_feature_atlas/src/widgets/word_illus_image.dart';
 import 'package:word_atlas_localization/localization.dart';
@@ -205,6 +207,83 @@ void main() {
     expect(tester.getSize(find.byType(AspectRatio)), const Size(150, 150));
     // 填满容器且不拉伸：fit 为 cover（容器与图片同比例，cover 零裁切）。
     expect(tester.widget<WordImage>(find.byType(WordImage)).fit, BoxFit.cover);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('统一跟随设置：illus=classic 时网格缩略图与词卡大图 URL 都变为 classic', (
+    tester,
+  ) async {
+    final image = await createTestImage(width: 8, height: 8);
+    final store = _FakeProgressStore(
+      settings: const AppSettings(illus: 'classic'),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        progressStoreProvider.overrideWithValue(store),
+        classicIllusIdsProvider.overrideWith((ref) async => {'library'}),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // 同一个 ProviderScope：词卡大图（WordIllusImage）与网格缩略图
+    // （AtlasWordTile）同屏渲染，仅由设置决定风格。
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TranslationProvider(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  SizedBox(
+                    width: 300,
+                    height: 200,
+                    child: WordIllusImage(
+                      id: 'library',
+                      maxHeight: 200,
+                      providerFactory: (url, {memCacheWidth}) =>
+                          _UrlProvider(url, image),
+                    ),
+                  ),
+                  const SizedBox(
+                    height: 110,
+                    child: AtlasWordTile(
+                      ref: WordRef(
+                        id: 'library',
+                        word: 'library',
+                        zh: '图书馆；藏书',
+                        ipa: 'ˈlaɪbrəri',
+                        cefr: 2,
+                        topic: 0,
+                        media: 1,
+                        order: 0,
+                      ),
+                      levelLabel: 'B1',
+                      topicLabel: '思考',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 词卡大图：thumb 与 full 都是 classic 路径。
+    expect(
+      _thumbUrlOf(tester),
+      'https://0xlei.tech/words/atlas/classic/thumb/library.webp',
+    );
+    // 网格缩略图（AtlasWordTile 走 CachedNetworkImage）：同样是 classic。
+    final gridThumb = tester.widget<CachedNetworkImage>(
+      find.byType(CachedNetworkImage),
+    );
+    expect(
+      gridThumb.imageUrl,
+      'https://0xlei.tech/words/atlas/classic/thumb/library.webp',
+    );
     expect(tester.takeException(), isNull);
   });
 }
