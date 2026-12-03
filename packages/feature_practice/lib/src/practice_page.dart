@@ -14,6 +14,7 @@ import 'practice_metrics.dart';
 import 'practice_prefs.dart';
 import 'practice_selection.dart';
 import 'practice_sets.dart';
+import 'specialty_entries.dart';
 
 @RoutePage()
 class PracticePage extends ConsumerStatefulWidget {
@@ -832,34 +833,6 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     );
   }
 
-  /// P4：雅思专项入口占位，不实现专项内容。
-  Widget _specialtyEntries() {
-    void comingSoon(String name) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$name · ${t.practice.comingSoon}')),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          t.practice.ieltsDrills,
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => comingSoon(t.practice.synonymEntryDesc),
-          icon: const Icon(Icons.swap_horiz),
-          label: Text(t.practice.synonymEntry),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => comingSoon(t.practice.confusableEntryDesc),
-          icon: const Icon(Icons.compare_arrows),
-          label: Text(t.practice.confusableEntry),
-        ),
-      ],
-    );
-  }
+  /// 雅思专项入口：同义替换关卡 / 易混词辨析。
+  Widget _specialtyEntries() => const SpecialtyEntryButtons();
 }
