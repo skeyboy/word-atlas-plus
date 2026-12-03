@@ -457,3 +457,17 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 - 验收：analyze No issues；14 目录 712 条全绿；macOS debug 与 Android debug 构建成功。明细见 verification.md §24。
 
 **下一批候选**：Transfer 后端协议/授权明确后再排期；Android §8 与 iOS §13 完整真机压测；Web 平台配置；字体与插画授权。
+
+### §23 批次 15（2026-12-03，macOS 沙盒出站网络）
+
+用户实机阻断级缺陷，优先于功能开发处理。`connect()` 返回 `EPERM` 而非 TLS/DNS 错误，直接指向 App Sandbox 授权缺失而非网络库问题。
+
+| 项 | 结论 |
+| --- | --- |
+| 根因 | `DebugProfile.entitlements` 只有 `network.server`（入站），`Release.entitlements` 无任何网络键；两者都缺 `network.client`（出站） |
+| 修复 | 两个 entitlements 均补 `com.apple.security.network.client`；未改 Dart 代码与 `project.pbxproj` |
+| 验证 | `codesign -d --entitlements :-` 读取 Debug / Release 签名产物，均含 `network.client`；`plutil -lint` OK |
+| 影响面 | macOS 端全部远程能力（词库静态 JSON、私有无授权数据源、封面/插画）；Android 早已在 manifest 补 `INTERNET`，同类缺陷不会再出现在移动端 |
+| 后续 | rc.4 产物（`561f460`）早于本修复，其 macOS zip 带缺陷；需重出预发布才可作为可分发版本 |
+
+**流程教训**：平台权限类缺陷必须以「分发产物的签名/清单」为验证对象。读源文件、看本机运行都不够——本机未开沙盒的运行、或 Xcode 本地构建临时注入的构建设置都会把它掩盖掉。Debug 与 Release 走不同 entitlements 文件，必须分别验证。

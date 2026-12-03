@@ -1177,3 +1177,38 @@ TBD
 - 专项数据接口仅在 `ContentPolicy` 授权时启用；release/AOT/Web 默认空数据，因此专项 UI 的空态是发布构建的预期表现，不是功能缺失。
 - `Progress.version` 保持 2；专项记录沿用 `drills["para:<w>"]` / `drills["conf:<id>"]` 的 `{n,c,last}`，自动纳入备份与只读保护链。
 - 遗留：Transfer 私有后端协议与授权；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权。
+
+## 25. 2026-12-03 批次 15 验证（macOS 沙盒出站网络）
+
+用户实机报错：macOS 端启动后任何远程请求都失败。
+
+```
+DioException [connection error]: The connection errored: Connection failed
+Error: SocketException: Connection failed (OS Error: Operation not permitted, errno = 1),
+address = 0xlei.tech, port = 443
+```
+
+`errno = 1`（EPERM）在 `connect()` 阶段返回，是 App Sandbox 拒绝出站连接的典型签名，不是 DNS、证书或 TLS 问题——TLS 失败会报 `handshake`/`CERTIFICATE_VERIFY_FAILED`，DNS 失败会报 `nodename nor servname`。
+
+| 项 | 修复前 | 修复后 |
+| --- | --- | --- |
+| `DebugProfile.entitlements` | `app-sandbox`、`cs.allow-jit`、`network.server`、`files.user-selected.read-write` | 追加 `network.client` |
+| `Release.entitlements` | `app-sandbox`、`files.user-selected.read-write`（无任何网络键） | 追加 `network.client` |
+
+验证方式取「签名产物里的真实授权」，而不是读源文件：
+
+```bash
+codesign -d --entitlements :- "apps/desktop/build/macos/Build/Products/Debug/Word Atlas.app"
+# app-sandbox / cs.allow-jit / get-task-allow / network.client / network.server / files.user-selected
+
+codesign -d --entitlements :- "apps/desktop/build/macos/Build/Products/Release/Word Atlas.app"
+# app-sandbox / get-task-allow / network.client / files.user-selected
+```
+
+`plutil -lint` 两个文件均 OK；`project.pbxproj` 无改动，未引入 Xcode 本地构建产出的 `ENABLE_*_NETWORK_CONNECTIONS` 噪音。
+
+#### 25.1 诊断要点（避免重复误判）
+- `network.server`（入站监听）与 `network.client`（出站连接）是两个独立授权，只有前者时沙盒允许本地起服务但禁止访问外网。
+- Debug 与 Release 使用不同 entitlements 文件（`project.pbxproj` 的 `CODE_SIGN_ENTITLEMENTS` 映射），修一处不代表两处都好；本次 Release 是**连键都没有**，比 Debug 更严重。
+- 该缺陷只在「真正带 App Sandbox 的包」上暴露：本机未开沙盒的临时运行、或 Xcode 本地构建临时注入的构建设置会掩盖它，因此必须以 CI/分发产物的签名授权为准。
+- rc.4 三平台产物由提交 `561f460` 构建，早于本次修复，其 macOS zip 仍带该缺陷；需要重新出包才可作为可分发版本。

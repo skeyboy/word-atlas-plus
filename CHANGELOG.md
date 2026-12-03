@@ -52,6 +52,7 @@
 - **浅色主题正文只剩中文**：`RichText` 不继承 `DefaultTextStyle`，正文未显式给 `color` 时按白色渲染，浅色背景下英文几乎不可见。改为统一取 `colorScheme.onSurface`，已学词按主题分别用 `gold` / `goldDeep`。
 - **只读保护下导出空进度**：磁盘进度由更新版本写入或结构畸形时，内存只是空占位，此前单库导出会生成一份误导性备份。现在拒绝保存并把原因提示用户；分组导出全部跳过时同样不产出空文件。
 - **rc.4 macOS 打包失败**：批次 12 把 macOS `PRODUCT_NAME` 改为 `Word Atlas` 后，CI 打包仍硬编码 `word_atlas_desktop.app`。改为自动发现 `*.app` 产物，release 构建本身并未失败。
+- **macOS 端启动即联网失败**：报 `SocketException: Connection failed (OS Error: Operation not permitted, errno = 1)`。根因是 App Sandbox 下缺 `com.apple.security.network.client`——`DebugProfile.entitlements` 只有 `network.server`（入站监听），`Release.entitlements` 完全无网络键，`connect()` 被沙盒直接拒绝并返回 EPERM。两个授权文件均已补 `network.client`，用 `codesign -d --entitlements` 读签名产物验证。
 
 ### 验证摘要
 
