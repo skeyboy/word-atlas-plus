@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_galaxy/feature_galaxy.dart';
 import 'package:word_atlas_localization/localization.dart';
-import 'package:word_atlas_network/network.dart' show RemoteAtlasSource;
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
@@ -526,6 +525,9 @@ class _AtlasWordCard extends ConsumerWidget {
       ),
     );
     final scheduler = ref.watch(fsrsSchedulerProvider);
+    // morph 起点图与词卡详情头部大图共用同一解析入口，保证「卡片→详情」
+    // 过渡两端 URL 一致，不闪图。
+    final illusUrl = ref.watch(illusImageUrlProvider((id: wordRef.id, thumb: false)));
     return Row(
       children: [
         Expanded(
@@ -537,7 +539,7 @@ class _AtlasWordCard extends ConsumerWidget {
               levelLabel: levelLabel,
               topicLabel: topicLabel,
               isMastered: scheduler.isMastered(card),
-              onTap: () => _onTapTile(tileContext),
+              onTap: () => _onTapTile(tileContext, illusUrl),
             ),
           ),
         ),
@@ -555,10 +557,11 @@ class _AtlasWordCard extends ConsumerWidget {
   }
 
   /// 点击词卡：满足 morph 条件时飞入详情面板，否则回落底部弹层。
-  Future<void> _onTapTile(BuildContext tileContext) async {
+  /// [illusUrl] 为当前风格下的插画 URL（与详情面板同源）。
+  Future<void> _onTapTile(BuildContext tileContext, String illusUrl) async {
     if (morph) {
       final reduceMotion = MediaQuery.disableAnimationsOf(tileContext);
-      final imageUrl = RemoteAtlasSource.imageUrlStatic(wordRef.id);
+      final imageUrl = illusUrl;
       final box = tileContext.findRenderObject();
       final canMorph = shouldMorph(
         isGrid: morph,

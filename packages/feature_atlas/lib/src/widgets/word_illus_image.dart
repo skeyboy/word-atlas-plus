@@ -41,20 +41,19 @@ class WordIllusImage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
     final palette = AppPalette.of(context);
-    final style = ref.watch(appSettingsProvider.select((s) => s.illus));
-    final classicIds = ref.watch(classicIllusIdsProvider).value;
-    // 清单未就绪/不含该 id 时按 atlas 处理，不能 404；清单到货后本组件
-    // 随 provider 自动重建，切到 classic URL。
-    final useClassic =
-        mediaUrl == null &&
-        style == kIllusStyleClassic &&
-        (classicIds?.contains(id) ?? false);
-    // 与网格缩略图、查词弹窗、Today/Learn 共用同一 URL 入口，
-    // 风格统一由 AppSettings.illus 决定。
-    final fullUrl = mediaUrl ?? illusImageUrl(classicIds, id, style: style);
-    final thumbUrl = mediaUrl == null
-        ? illusImageUrl(classicIds, id, thumb: true, style: style)
+    // 词条自带媒体地址（私有词库）直接使用，无双风格/缩略图概念；
+    // 否则与网格缩略图、查词弹窗、Today/Learn 共用统一解析入口
+    // illusImageUrlProvider（风格由 AppSettings.illus 决定）。
+    final String resolvedFull = ref.watch(
+      illusImageUrlProvider((id: id, thumb: false)),
+    );
+    final String? resolvedThumb = mediaUrl == null
+        ? ref.watch(illusImageUrlProvider((id: id, thumb: true)))
         : null;
+    final String fullUrl = mediaUrl ?? resolvedFull;
+    final String? thumbUrl = resolvedThumb;
+    // 当前 URL 是否已是 classic 资源（决定切换按钮图标与指向）。
+    final useClassic = thumbUrl?.contains('/atlas/classic/') ?? false;
 
     return LayoutBuilder(
       builder: (context, constraints) {

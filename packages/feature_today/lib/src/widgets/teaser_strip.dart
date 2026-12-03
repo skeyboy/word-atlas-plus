@@ -24,7 +24,6 @@ class TeaserStrip extends ConsumerWidget {
     final shown = ids.take(_limit).toList(growable: false);
     // 失败降级需要词形：复用今日页已有的全量词表缓存（未就绪时用 id）。
     final refs = ref.watch(wordRefsProvider).value ?? const <WordRef>[];
-    final source = ref.read(atlasSourceProvider);
 
     return SizedBox(
       height: _size,
@@ -38,7 +37,9 @@ class TeaserStrip extends ConsumerWidget {
                 child: _Thumb(
                   id: shown[i],
                   word: _wordOf(refs, shown[i]),
-                  url: source.imageUrl(shown[i], thumb: true),
+                  url: ref.watch(
+                    illusImageUrlProvider((id: shown[i], thumb: true)),
+                  ),
                 ),
               ),
           ],

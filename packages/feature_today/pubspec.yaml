@@ -23,6 +23,7 @@ dependencies:
     path: ../feature_atlas
   word_atlas_feature_learn:
     path: ../feature_learn
+  cached_network_image: ^4.0.7
   flutter_riverpod: ^3.5.0
   riverpod_annotation: ^4.0.8
   auto_route: ^11.2.0

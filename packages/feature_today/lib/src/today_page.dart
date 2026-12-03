@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_feature_atlas/feature_atlas.dart' show showWordDetail;
 import 'package:word_atlas_feature_learn/feature_learn.dart';
@@ -169,7 +170,13 @@ class _TodayPageState extends ConsumerState<TodayPage> {
           prefetchWordIds(due: s.dueIds, fresh: s.newIds).take(10).toList();
       if (ids.isEmpty) return;
       try {
-        WordPrefetcher(source: ref.read(atlasSourceProvider)).warmThumbnails(
+        // 预取按当前插画风格取 URL：切到 classic 后预取的也是 classic 图。
+        WordPrefetcher(
+          source: ref.read(atlasSourceProvider),
+          thumbnail: (id) => CachedNetworkImageProvider(
+            ref.read(illusImageUrlProvider((id: id, thumb: true))),
+          ),
+        ).warmThumbnails(
           context,
           ids: ids,
         );

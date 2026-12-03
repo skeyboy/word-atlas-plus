@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
@@ -14,7 +15,13 @@ Future<void> todayPrefetch(Ref ref) async {
   if (ids.isEmpty) return;
   await Future<void>.delayed(const Duration(milliseconds: 800));
   if (!ref.mounted) return;
-  await WordPrefetcher(source: ref.read(atlasSourceProvider)).warm(
+  // 预取按当前插画风格取 URL：切到 classic 后预取的也是 classic 图。
+  await WordPrefetcher(
+    source: ref.read(atlasSourceProvider),
+    thumbnail: (id) => CachedNetworkImageProvider(
+      ref.read(illusImageUrlProvider((id: id, thumb: true))),
+    ),
+  ).warm(
     refs: state.wordRefs,
     ids: ids,
     chunkSize: state.info.chunk,

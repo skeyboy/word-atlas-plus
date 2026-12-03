@@ -48,13 +48,8 @@ class AtlasWordTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef widgetRef) {
     // 字段 [ref] 是 WordRef，Riverpod 的 WidgetRef 参数改名避开撞名。
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final style = widgetRef.watch(appSettingsProvider.select((s) => s.illus));
-    final classicIds = widgetRef.watch(classicIllusIdsProvider).value;
-    final thumbUrl = illusImageUrl(
-      classicIds,
-      ref.id,
-      thumb: true,
-      style: style,
+    final thumbUrl = widgetRef.watch(
+      illusImageUrlProvider((id: ref.id, thumb: true)),
     );
     return Semantics(
       button: true,

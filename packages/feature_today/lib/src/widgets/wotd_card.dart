@@ -66,7 +66,8 @@ class _WordOfDayCardState extends ConsumerState<WordOfDayCard> {
     final word = widget.word;
     final entry = _entry ?? _fallbackEntry(word);
     final source = ref.read(atlasSourceProvider);
-    final image = source.imageUrl(word.id, thumb: true);
+    // 插画风格与图鉴/词卡统一跟随 AppSettings.illus（私有词库透传词条地址）。
+    final image = ref.watch(illusImageUrlProvider((id: word.id, thumb: true)));
 
     return Card(
       clipBehavior: Clip.antiAlias,

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 
-import '../state/app_providers.dart';
 import '../state/illus_style.dart';
 import '../theme/app_theme.dart';
 
@@ -28,9 +27,9 @@ class WordTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef widgetRef) {
     // 字段 [ref] 是 WordRef，Riverpod 的 WidgetRef 参数改名避开撞名。
-    final style = widgetRef.watch(appSettingsProvider.select((s) => s.illus));
-    final classicIds = widgetRef.watch(classicIllusIdsProvider).value;
-    final source = illusImageUrl(classicIds, ref.id, thumb: true, style: style);
+    final source = widgetRef.watch(
+      illusImageUrlProvider((id: ref.id, thumb: true)),
+    );
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

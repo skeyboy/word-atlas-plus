@@ -114,15 +114,14 @@ class WordLookupDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final source = ref.read(atlasSourceProvider);
     final wordFont = ref.watch(appSettingsProvider.select((s) => s.wordFont));
-    // 缩略图风格与词卡/网格统一跟随 AppSettings.illus。
-    final illusStyle = ref.watch(appSettingsProvider.select((s) => s.illus));
-    final classicIds = ref.watch(classicIllusIdsProvider).value;
     final word = entry.w.isEmpty ? (fallbackWord ?? id) : entry.w;
     final ipa = _trimSlashes(entry.uk.isNotEmpty ? entry.uk : entry.us);
     final sense = entry.senses.isEmpty ? null : entry.senses.first;
-    final imageUrl =
-        entry.media?.img ??
-        illusImageUrl(classicIds, id, thumb: true, style: illusStyle);
+    // 缩略图风格与词卡/网格统一跟随 AppSettings.illus（统一解析入口）。
+    final String fallbackUrl = ref.watch(
+      illusImageUrlProvider((id: id, thumb: true)),
+    );
+    final String imageUrl = entry.media?.img ?? fallbackUrl;
     final hasImage =
         entry.media?.img != null || MediaFlag.has(entry.m, MediaFlag.img);
 

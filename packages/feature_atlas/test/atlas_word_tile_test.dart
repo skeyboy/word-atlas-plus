@@ -39,11 +39,31 @@ class _FakeProgressStore implements ProgressStore {
   int importedDatasetCount() => 0;
 }
 
+/// 私有词库形态的假源（非 RemoteAtlasSource）：统一入口会透传其 URL。
+class _FakeAtlasSource implements AtlasSource {
+  @override
+  String imageUrl(String id, {bool thumb = false}) =>
+      'https://local.example/${thumb ? 'thumb' : 'img'}/$id.webp';
+
+  @override
+  Future<AtlasInfo> loadIndex() => throw UnimplementedError();
+
+  @override
+  Future<List<WordRef>> loadWordRefs() => throw UnimplementedError();
+
+  @override
+  Future<List<WordEntry>> loadChunk(int chunkIndex) =>
+      throw UnimplementedError();
+
+  @override
+  String? audioUrl(String id, String kind, int mediaFlags) => null;
+}
+
 Widget _scope(Widget child) {
   final container = ProviderContainer(
     overrides: [
       progressStoreProvider.overrideWithValue(_FakeProgressStore()),
-      classicIllusIdsProvider.overrideWith((ref) async => const <String>{}),
+      atlasSourceProvider.overrideWithValue(_FakeAtlasSource()),
     ],
   );
   return UncontrolledProviderScope(container: container, child: child);

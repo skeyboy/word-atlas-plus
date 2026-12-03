@@ -10,6 +10,7 @@ import 'package:word_atlas_feature_atlas/src/atlas_word_tile.dart';
 import 'package:word_atlas_feature_atlas/src/widgets/word_image.dart';
 import 'package:word_atlas_feature_atlas/src/widgets/word_illus_image.dart';
 import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 /// 内存版 ProgressStore：可读回 settings，验证持久化写入。
@@ -79,6 +80,49 @@ String? _thumbUrlOf(WidgetTester tester) {
   return (image.image as _UrlProvider).url;
 }
 
+/// classic 清单可配置的假 API。
+class _FakeAtlasApi implements AtlasApi {
+  _FakeAtlasApi(this.classicIds);
+
+  final Set<String> classicIds;
+
+  @override
+  Future<AtlasIndexDto> fetchIndex() => throw UnimplementedError();
+
+  @override
+  Future<List<WordEntry>> fetchEntries(int chunk) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ClassicIndexDto> fetchClassicIds() async =>
+      ClassicIndexDto(ids: classicIds.toList());
+}
+
+/// 真实 RemoteAtlasSource 子类：走统一的 illusImageUrlProvider 判定分支。
+class _TestRemoteSource extends RemoteAtlasSource {
+  _TestRemoteSource(Set<String> classicIds) : super(_FakeAtlasApi(classicIds));
+}
+
+/// 私有词库（非 RemoteAtlasSource）：词条自带绝对地址。
+class _FakeLocalSource implements AtlasSource {
+  @override
+  String imageUrl(String id, {bool thumb = false}) =>
+      'https://local.example/media/$id.webp';
+
+  @override
+  Future<AtlasInfo> loadIndex() => throw UnimplementedError();
+
+  @override
+  Future<List<WordRef>> loadWordRefs() => throw UnimplementedError();
+
+  @override
+  Future<List<WordEntry>> loadChunk(int chunkIndex) =>
+      throw UnimplementedError();
+
+  @override
+  String? audioUrl(String id, String kind, int mediaFlags) => null;
+}
+
 void main() {
   late ui.Image image;
 
@@ -93,11 +137,14 @@ void main() {
     required Set<String> classicIds,
     required double width,
     required double height,
+    AtlasSource? source,
   }) async {
     final container = ProviderContainer(
       overrides: [
         progressStoreProvider.overrideWithValue(store),
-        classicIllusIdsProvider.overrideWith((ref) async => classicIds),
+        atlasSourceProvider.overrideWithValue(
+          source ?? _TestRemoteSource(classicIds),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -220,7 +267,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         progressStoreProvider.overrideWithValue(store),
-        classicIllusIdsProvider.overrideWith((ref) async => {'library'}),
+        atlasSourceProvider.overrideWithValue(
+          _TestRemoteSource({'library'}),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -284,6 +333,47 @@ void main() {
       gridThumb.imageUrl,
       'https://0xlei.tech/words/atlas/classic/thumb/library.webp',
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('私有词库（非 RemoteAtlasSource）：透传词条地址，不掺 classic', (tester) async {
+    final store = _FakeProgressStore(
+      settings: const AppSettings(illus: 'classic'),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        progressStoreProvider.overrideWithValue(store),
+        atlasSourceProvider.overrideWithValue(_FakeLocalSource()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TranslationProvider(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: WordIllusImage(
+                    id: 'library',
+                    maxHeight: 200,
+                    providerFactory: (url, {memCacheWidth}) =>
+                        _UrlProvider(url, image),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 即使设置是 classic，私有词库也必须用词条自带地址。
+    expect(_thumbUrlOf(tester), 'https://local.example/media/library.webp');
     expect(tester.takeException(), isNull);
   });
 }
