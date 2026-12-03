@@ -29,10 +29,10 @@
 
 | 端 | 文件 | 导航 |
 | --- | --- | --- |
-| PC | `apps/desktop/lib/src/shell.dart` | `_DesktopSidebar`：品牌头 → 分隔线 → 5 项导航 → 底部折叠工具；展开 220px / 折叠 72px，`AnimatedContainer` 过渡。内容区 `ContentWidth(maxWidth: 1320)`。 |
+| PC | `apps/desktop/lib/src/shell.dart` | `_DesktopSidebar`：品牌头 → 分隔线 → 5 项导航 → 底部折叠工具；展开 220px / 折叠 72px，`AnimatedContainer` 过渡。内容区 `ContentWidth(maxWidth: 1440)`。 |
 | 移动 | `apps/mobile/lib/src/shell.dart` | `NavigationBar`（5 个 `NavigationDestination`，`height:64`，`labelBehavior: alwaysShow`）；内容区 `ContentWidth(maxWidth: 900)`。 |
 
-两端均通过 `AutoTabsRouter` 管理 Today / Atlas / Galaxy / Practice / Me 五个页签，路由聚合在 `apps/{desktop,mobile}/lib/src/routes.dart`、`router.dart`。
+两端均通过 `AutoTabsRouter` 管理「今日 / 图鉴 / 书房 / 练习 / 我的」五个页签，路由聚合在 `apps/{desktop,mobile}/lib/src/routes.dart`、`router.dart`。原「星图」已并入图鉴的星图视图（`/galaxy` 重定向到 `/atlas?view=galaxy`）；「书房」内再分短文与原版书两个子 tab，书架内容由 `BooksView` 内嵌复用，独立深链为 `/books`、`/books/:id`、`/books/:id/chapter/:chapter`。
 
 ### 3.2 响应式断点
 

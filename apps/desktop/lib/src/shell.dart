@@ -79,10 +79,18 @@ class _MainShellState extends State<MainShell> {
             },
             actions: {
               _SelectTabIntent: CallbackAction<_SelectTabIntent>(
-                onInvoke: (intent) => tabs.setActiveIndex(intent.index),
+                onInvoke: (intent) {
+                  if (_isEditableFocused()) return null;
+                  tabs.setActiveIndex(intent.index);
+                  return null;
+                },
               ),
               _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
-                onInvoke: (_) => _toggleCollapsed(),
+                onInvoke: (_) {
+                  if (_isEditableFocused()) return null;
+                  _toggleCollapsed();
+                  return null;
+                },
               ),
             },
             child: Row(
@@ -100,7 +108,7 @@ class _MainShellState extends State<MainShell> {
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(
-                  child: ContentWidth(maxWidth: 1320, child: child),
+                  child: ContentWidth(maxWidth: 1440, child: child),
                 ),
               ],
             ),
@@ -118,6 +126,17 @@ class _SelectTabIntent extends Intent {
 
 class _ToggleSidebarIntent extends Intent {
   const _ToggleSidebarIntent();
+}
+
+/// 输入框聚焦时不响应全局快捷键，避免抢占搜索/批注等输入。
+///
+/// 与 `feature_books` 的按键处理保持同一判定：primaryFocus 落在 EditableText
+/// 或其后代（即找到 EditableText 祖先）时视为正在输入。
+bool _isEditableFocused() {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  return focused != null &&
+      (focused.widget is EditableText ||
+          focused.findAncestorWidgetOfExactType<EditableText>() != null);
 }
 
 /// PC 端真正的侧边栏：品牌头部 + 分隔线 + 导航区 + 底部工具区。
@@ -156,7 +175,9 @@ class _DesktopSidebar extends StatelessWidget {
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       width: collapsed ? 72 : 220,
-      color: cs.surface,
+      // 与 mobile NavigationBar 的 backgroundColor(palette.card) 取同一令牌：
+      // AppTheme 构建 ColorScheme 时把 palette.card 写入 surfaceContainerHighest。
+      color: cs.surfaceContainerHighest,
       child: Column(
         mainAxisSize: MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -247,14 +268,18 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final foreground = selected ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    // palette.accentSoft 在 AppTheme 中写入 navigationBarTheme.indicatorColor；
+    // 取同一令牌让桌面选中态与 mobile NavigationBar 指示器一致。
+    final indicator = theme.navigationBarTheme.indicatorColor ?? cs.secondaryContainer;
+    final foreground = selected ? cs.onSurface : cs.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: Tooltip(
         message: label,
         child: Material(
-          color: selected ? cs.primaryContainer : Colors.transparent,
+          color: selected ? indicator : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -273,11 +298,7 @@ class _NavItem extends StatelessWidget {
                     Expanded(
                       child: Text(
                         label,
-                        style: TextStyle(
-                          color: foreground,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                          fontSize: 14,
-                        ),
+                        style: theme.textTheme.labelLarge?.copyWith(color: foreground),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),

@@ -4,7 +4,9 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
 
+import 'backup_file_picker.dart';
 import 'di.config.dart';
 
 /// 宿主依赖装配：injectable 生成的配置 + 显式注册跨包依赖。
@@ -14,6 +16,15 @@ import 'di.config.dart';
 @InjectableInit(rootDir: '../..')
 Future<void> configureDependencies() async {
   appLocator.init();
+
+  // ---- 备份文件选择：宿主实现覆盖 feature_me 的 Noop 默认实现 ----
+  // 生成配置若被重新生成可能带上 NoopFilePicker，这里无条件替换为真实实现。
+  if (appLocator.isRegistered<BackupFilePicker>()) {
+    await appLocator.unregister<BackupFilePicker>();
+  }
+  appLocator.registerLazySingleton<BackupFilePicker>(
+    () => const MobileFilePicker(),
+  );
 
   // ---- storage ----
   if (!appLocator.isRegistered<ProgressStore>()) {

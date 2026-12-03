@@ -1069,3 +1069,62 @@ TBD
   - §8.5 低电量（4min/10min）：前台服务持续、通知存续、电量无异常通过；进度与通知未人工观察。
   - 两处缺陷迹象均不作为已确认产品缺陷提交修复：`pause()` 已用 `_generation++` 阻断句间推进的迟到恢复，DEF-01/02 需在正常 UI 入口与无 REMOTE_SUBMIX/音量键噪声环境下复现后再定位。
 - iOS §13 与 Web/素材授权仍阻塞或属产品决策。
+
+## 22. 2026-12-03 批次 12 验证（Books 入口 / PC 业务闭环 / 主题对齐 / 模拟器与真机复核）
+
+本批把 §21 的「Books 正常导航入口」与「PC 端业务/UI 对齐」做实，并按用户要求用 iOS 模拟器替代真机做可覆盖的 UI 冒烟；Android 侧先在干净 Android 15 模拟器复现并修复 DEF-01/DEF-02，再用 MIUI 物理机正常入口复核。
+
+#### 22.0 总览
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| Books 正常导航与深链 | ✅ | `BooksView` + 书房内嵌 + `/books` 系列路由；两端路由契约测试 |
+| 备份文件选择器 | ✅ | 桌面/移动真实实现 + DI + macOS entitlement；取消保存不再误报成功 |
+| PC 主题/窗口对齐 | ✅ | Sidebar 令牌、1440 内容宽、焦点保护、macOS `Word Atlas` 900×600 |
+| 共享 UI 平台适配 | ✅ | 词卡桌面 Dialog + Esc；Learn 键位角标/Esc/i18n |
+| iOS 模拟器验证 | ✅（有限） | 五 tab/书房/词卡/学习页冒烟通过；§13 六场景全部待真机 |
+| Android DEF-01 | ✅ 已修 | 根因 `await play()` 时序；模拟器 + 真机句子 1→17→31→46 |
+| Android DEF-02 | ✅ 已修（缩短版） | 暂停 3 min 保持 PAUSED；恢复 PLAYING + FGS 正常 |
+| 阅读页英文不可见 | ✅ 已修 | `RichText` 补 `onSurface`；真机截图复验 |
+| 全仓回归 | ✅ | analyze 0 issue；14 目录 **651** 条全绿；macOS/iOS 模拟器/Android 构建通过 |
+
+#### 22.1 Books 正常导航入口
+- `feature_books` 抽出无 Scaffold/AppBar 的 `BooksView`，`BooksPage` 变为薄壳；`ReadingPage` 的 `_BooksPlaceholderTab` 删除，第二子 tab 直接 `const BooksView()`，解决「书房建设中」死胡同且无双层 AppBar。
+- 两端 `routes.dart` 新增 `BooksRoute`，`router.dart` 注册 `/books`（fullMatch）、`/books/:id`（fullMatch）、`/books/:id/chapter/:chapter`；`BookDetailRoute`/`ChapterRoute` 构造时补 `rawPathParams`，builder 用 `argsAs(orElse:)` 同时兼容应用内 args 与深链路径参数；`/read?tab=books` 通过 `DefaultTabController.initialIndex` 一次性生效。
+- 两端 `router_paths_test.dart` 各 +3 条契约（路径/参数、命名路由展开、query 透传）；mobile 10/10、desktop 21/21、feature_reading 25/25、feature_books 22/22。
+
+#### 22.2 备份文件选择器与依赖兼容
+- 桌面 `DesktopFilePicker` 用 `file_picker` 原生对话框导入/保存；移动 `MobileFilePicker` 写入应用文档目录 `backups/` 后经 `share_plus` 分享；两端 `di.dart` 显式注册，`di_smoke_test` 断言实例类型。
+- `BackupFilePicker.saveJson` 改为 `Future<bool>`：桌面保存对话框取消返回 false，`data_section` 与 `exportTemplate` 不再误报「已保存」。
+- 依赖兼容（真实构建阻塞）：`file_picker 11.0.3` 的 Android 插件在 AGP 9 + `android.builtInKotlin=false` 下不编译 Kotlin，报 `FilePickerPlugin` 找不到；升级 `file_picker 13.3.2`，并把 `share_plus` 12.0.2 → 13.3.1（win32 ^6）以解决 Windows 侧 `win32 ^5/^6` 冲突。升级后首次 Gradle 增量缓存仍失败（`SharePlusPendingIntent` 未解析），`flutter clean` 后重建成功。
+- macOS 沙盒补 `com.apple.security.files.user-selected.read-write`，`Podfile.lock` 增 `file_picker` pod；`flutter build macos --debug` 产出 `Word Atlas.app`。
+
+#### 22.3 桌面主题/窗口与共享 UI
+- `apps/desktop/lib/src/shell.dart`：侧栏背景 `surfaceContainerHighest`（AppTheme 映射 palette.card）、选中态 `navigationBarTheme.indicatorColor`（palette.accentSoft）、标签 `labelLarge`；内容宽度 1320 → 1440；`_isEditableFocused()` 在输入框聚焦时短路 Ctrl/⌘+1–5、Ctrl/⌘+B、Alt+S。新增 3 条 widget 测试（令牌断言、无焦点切 tab、搜索框聚焦不抢 tab）。
+- macOS：`PRODUCT_NAME` → `Word Atlas`，补 `CFBundleDisplayName`，`minSize` 900×600；`project.pbxproj`/scheme 同步产品名，构建验证通过。
+- `showWordDetail` 桌面改有界 `Dialog`（maxWidth 320–720、maxHeight 0.82 屏高）+ Esc/外部关闭，移动端保留底部抽屉；`WordDetailSheet.inset` 跳过 `DraggableScrollableSheet`。
+- Learn：宽屏选项显示 1–4 键位角标、Esc 退出；`quiz.knownIt/correctAnswer/nextInterval/typeEnglish` 四条中英词条落地；关于页快捷键拆为学习/听书/练习三段。移动端系统导航栏颜色改为 `surfaceContainerHighest`，随 aurora/starlight 主题变化。
+
+#### 22.4 iOS 模拟器替代验证
+- 模拟器 `QA-iPhone17Pro-iOS272`（iPhone 17 Pro / iOS 27.2）Booted；`flutter build ios --debug --simulator --no-pub` + `simctl install/launch` 成功。
+- 冒烟通过：冷启动与导览、五 tab、书房短文 732 篇、原版书入口（小王子 27 章）、词卡弹层、短文正文、练习、学习页；「我的」设置分区未逐项点击，记部分通过。
+- macOS 锁屏且无可用的辅助功能/屏幕录制权限，改用临时 Flutter 驱动合成指针事件；临时 `qa_smoke_main.dart` 已删除，最终安装正式入口包。9 张截图在 `docs/qa/screenshots/`。
+- §13 六场景（锁屏媒体卡、Control Center、后台切 App、来电/Siri/拔耳机、静音键、低电量）模拟器全部不可覆盖，均未标通过；报告 `docs/qa/ios-simulator-stress-2026-12-03.md`。
+
+#### 22.5 Android 正常入口与 DEF-01/DEF-02 修复
+- 构建：`flutter build apk --debug --no-pub`（默认入口，无 harness）；安装到干净 `qa_pixel_api35`（Android 15）与 MIUI 物理机 `192.168.0.26:37493`（Android 16）。正常 UI 路径：书房 → 原版书 → 小王子 → 第 1 章 → 播放。
+- DEF-01 复现：两台设备均出现 `PLAYING` + position 冻结（37758 / 1989）+ 句子停在第 2 / 第 1 句、无新的 AudioTrack start。根因是 `reader_audio.dart` 在 `await _player.play()` 之后才置 `playing`；`just_audio` 的该 Future 到播放结束/暂停才完成，导致 `completed` 在 `loading` 状态被忽略，且暂停后旧 Future 继续发布 PLAYING（同时解释 DEF-02）。
+- 修复：先置 `playing` 并 `publish`，再 `unawaited(_player.play().catchError(...))`；`_onPlayerState` 的 completed 分支恢复正常触发 `_advanceAfterGap()`。
+- 修复后：模拟器 13:43–13:45 句子 17 → 31 → 46、position 5820→23220→32495 后章末 PAUSED；MIUI 真机 13:53–13:55 同样 17 → 31 → 46、position 5820→0→32480 后 PAUSED。缩短版通过。
+- DEF-02：暂停后 3 分钟三次采样均 PAUSED、FGS 未回前台、wakelock 保持 REL；`keyevent 126` 恢复后 PLAYING(24200) 且 `isForeground=true types=0x2`，无 `ForegroundServiceStartNotAllowedException`/`DENIED`。
+- 未执行：§8.1 完整 30 min 锁屏、§8.3 真人划卡、§8.4 拔耳机、§8.5 低电量 10 min；真人听感未判定。报告 `docs/qa/android-normal-entry-stress-2026-12-03.md`。
+
+#### 22.6 阅读页英文不可见修复
+- 真机截图确认：英文正文白色、与浅色背景重合；中文正常。
+- 根因：`chapter_page.dart::_english()` 的 `RichText` 基础 `TextStyle` 未设 `color`，`RichText` 不继承 `DefaultTextStyle`，底层按白色渲染。
+- 修复：英文基础样式取 `Theme.of(context).colorScheme.onSurface`，与中文一致；真机截图复验英文深色可读，高亮句/普通句均正常。
+
+#### 22.7 全仓回归与构建
+- `flutter analyze --no-pub` → No issues found!
+- 14 个测试目录全绿，合计 **651 条**（批次 11 的 642 → 651：desktop 15→21、mobile 7→10，其余不变）。
+- `flutter build macos --debug --no-pub` → `Word Atlas.app`；`flutter build ios --debug --simulator --no-pub` → `Runner.app`；`flutter build apk --debug --no-pub` → `app-debug.apk` 并安装两机。
+- 遗留：§8.1/8.3/8.4/8.5 完整场景、§13 真机六场景、Web/字体/插画授权、桌面保存取消以外的文件选择原生端到端（iOS/Android 真机）仍待补。

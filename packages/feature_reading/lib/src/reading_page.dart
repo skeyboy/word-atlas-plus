@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_atlas/feature_atlas.dart';
+import 'package:word_atlas_feature_books/feature_books.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
@@ -11,31 +12,32 @@ import 'reading_controller.dart';
 import 'reading_recommend.dart';
 
 String _cefrLabel(Translations t, int cefr) => switch (cefr) {
-      0 => t.reading.cefr0,
-      1 => t.reading.cefr1,
-      2 => t.reading.cefr2,
-      3 => t.reading.cefr3,
-      4 => t.reading.cefr4,
-      5 => t.reading.cefr5,
-      _ => 'CEFR $cefr',
-    };
+  0 => t.reading.cefr0,
+  1 => t.reading.cefr1,
+  2 => t.reading.cefr2,
+  3 => t.reading.cefr3,
+  4 => t.reading.cefr4,
+  5 => t.reading.cefr5,
+  _ => 'CEFR $cefr',
+};
 
 // 离线包文案：slang 为纯字符串 getter，占位符用 replaceAll 回填。
-String readingOfflinePackLabelI18n(Translations t, int cached, int total) =>
-    t.reading.offlinePackLabel
-        .replaceAll('{cached}', '$cached')
-        .replaceAll('{total}', '$total');
+String readingOfflinePackLabelI18n(Translations t, int cached, int total) => t
+    .reading
+    .offlinePackLabel
+    .replaceAll('{cached}', '$cached')
+    .replaceAll('{total}', '$total');
 
 String readingOfflineBadgeI18n(Translations t) => t.reading.offlineBadge;
 
-String readingOfflineProgressI18n(Translations t, int done, int total) =>
-    t.reading.offlineProgress
-        .replaceAll('{done}', '$done')
-        .replaceAll('{total}', '$total');
+String readingOfflineProgressI18n(Translations t, int done, int total) => t
+    .reading
+    .offlineProgress
+    .replaceAll('{done}', '$done')
+    .replaceAll('{total}', '$total');
 
-String? readingOfflineFailureI18n(Translations t, int failed) => failed == 0
-    ? null
-    : t.reading.offlineFailed.replaceAll('{n}', '$failed');
+String? readingOfflineFailureI18n(Translations t, int failed) =>
+    failed == 0 ? null : t.reading.offlineFailed.replaceAll('{n}', '$failed');
 
 @RoutePage()
 class ReadingPage extends ConsumerWidget {
@@ -44,8 +46,12 @@ class ReadingPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
+    // 深链 ?tab=books 只在控制器首次创建时生效，后续手动切 tab 不会被覆盖。
+    final initialIndex =
+        context.routeData.queryParams.optString('tab') == 'books' ? 1 : 0;
     return DefaultTabController(
       length: 2,
+      initialIndex: initialIndex,
       child: Scaffold(
         appBar: AppBar(
           title: Text(t.nav.read),
@@ -57,12 +63,7 @@ class ReadingPage extends ConsumerWidget {
             ],
           ),
         ),
-        body: const TabBarView(
-          children: [
-            _ShortReadingTab(),
-            _BooksPlaceholderTab(),
-          ],
-        ),
+        body: const TabBarView(children: [_ShortReadingTab(), BooksView()]),
       ),
     );
   }
@@ -101,10 +102,12 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
     final t = Translations.of(context);
     final async = ref.watch(readingControllerProvider);
     final manager = ref.watch(readingOfflineManagerProvider);
-    final progress = ref.watch(progressStreamProvider).value ?? const Progress();
+    final progress =
+        ref.watch(progressStreamProvider).value ?? const Progress();
     final refs = ref.watch(atlasControllerProvider).value?.refs;
     final orderMap = <String, int>{
-      for (final wordRef in refs ?? const <WordRef>[]) wordRef.id: wordRef.order,
+      for (final wordRef in refs ?? const <WordRef>[])
+        wordRef.id: wordRef.order,
     };
     int order(String id) => orderMap[id] ?? -1;
 
@@ -145,16 +148,12 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
         }
 
         final kinds = state.items.map((e) => e.cefr).toSet().toList()..sort();
-        final selected =
-            _cefrFilter != null && kinds.contains(_cefrFilter) ? _cefrFilter : null;
+        final selected = _cefrFilter != null && kinds.contains(_cefrFilter)
+            ? _cefrFilter
+            : null;
         final learned = progress.cards.keys.toSet();
         final filtered = filterReadings(state.items, selected);
-        final ranked = rankReadings(
-          filtered,
-          learned,
-          progress.drills,
-          order,
-        );
+        final ranked = rankReadings(filtered, learned, progress.drills, order);
         final visible = visibleReadings(ranked, _visibleCount);
         final remaining = ranked.length - visible.length;
         final practiced = practicedReadingCount(state.items, progress.drills);
@@ -194,10 +193,10 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                             onPressed: offlineProgress != null
                                 ? null
                                 : () => ref
-                                    .read(readingControllerProvider.notifier)
-                                    .downloadOfflinePack(
-                                      state.items.map((e) => e.id).toList(),
-                                    ),
+                                      .read(readingControllerProvider.notifier)
+                                      .downloadOfflinePack(
+                                        state.items.map((e) => e.id).toList(),
+                                      ),
                             icon: const Icon(Icons.download_outlined, size: 16),
                             label: Text(
                               readingOfflinePackLabelI18n(
@@ -217,10 +216,11 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                                       offlineProgress.$2,
                                     )
                                   : readingOfflineFailureI18n(
-                                        t,
-                                        state.offlineResult?.failed.length ?? 0,
-                                      ) ??
-                                      '',
+                                          t,
+                                          state.offlineResult?.failed.length ??
+                                              0,
+                                        ) ??
+                                        '',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: offlineProgress != null
@@ -237,8 +237,8 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                           value: offlineProgress.$2 == 0
                               ? null
                               : (offlineProgress.$1 / offlineProgress.$2)
-                                  .clamp(0.0, 1.0)
-                                  .toDouble(),
+                                    .clamp(0.0, 1.0)
+                                    .toDouble(),
                           minHeight: 4,
                           color: AppColors.gold,
                           backgroundColor: AppColors.border,
@@ -313,10 +313,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                       item: item,
                       learned: learnedWordCount(item, learned),
                       total: item.ids.length,
-                      practiced: isReadingPracticed(
-                        progress.drills,
-                        item.id,
-                      ),
+                      practiced: isReadingPracticed(progress.drills, item.id),
                       current: state.detail?.id == item.id,
                       offline: state.offlineIds.contains(item.id),
                       onTap: () => Navigator.of(context).push(
@@ -358,8 +355,9 @@ class _ReadingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
-    final double ratio =
-        total == 0 ? 0.0 : (learned / total).clamp(0.0, 1.0).toDouble();
+    final double ratio = total == 0
+        ? 0.0
+        : (learned / total).clamp(0.0, 1.0).toDouble();
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -400,7 +398,8 @@ class _ReadingCard extends StatelessWidget {
                             style: const TextStyle(fontSize: 11),
                           ),
                           visualDensity: VisualDensity.compact,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                         ),
                         ConstrainedBox(
@@ -463,9 +462,13 @@ class _ReadingCard extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          practiced ? Icons.check_circle : Icons.circle_outlined,
+                          practiced
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
                           size: 14,
-                          color: practiced ? AppColors.success : AppColors.muted,
+                          color: practiced
+                              ? AppColors.success
+                              : AppColors.muted,
                         ),
                         const SizedBox(width: 4),
                         Text(
@@ -541,88 +544,47 @@ class _StatusView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: ContentWidth(
-          maxWidth: 480,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Icon(icon, size: 48, color: iconColor),
-                const SizedBox(height: 14),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  body,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: AppColors.muted),
-                ),
-                if (detail != null && detail!.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    detail!,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: actions,
-                ),
-              ],
+    child: ContentWidth(
+      maxWidth: 480,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(icon, size: 48, color: iconColor),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
-          ),
-        ),
-      );
-}
-
-class _BooksPlaceholderTab extends StatelessWidget {
-  const _BooksPlaceholderTab();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Translations.of(context);
-    return Center(
-      child: ContentWidth(
-        maxWidth: 480,
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.auto_stories, size: 56, color: AppColors.gold),
-              const SizedBox(height: 16),
-              Text(
-                t.reading.booksWipTitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            const SizedBox(height: 8),
+            Text(
+              body,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+            if (detail != null && detail!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                t.reading.booksWipBody,
+                detail!,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
-          ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: actions,
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

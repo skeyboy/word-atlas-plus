@@ -60,12 +60,25 @@ class AboutPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // 3. 快捷键
+            // 3. 快捷键（学习 / 听书 / 练习分别说明）
             SectionHeader(title: t.me.aboutShortcuts),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(t.me.aboutShortcutsBody, style: body),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in [
+                      t.me.aboutShortcutsLearn,
+                      t.me.aboutShortcutsListen,
+                      t.me.aboutShortcutsPractice,
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(line, style: body),
+                      ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),

@@ -11,10 +11,14 @@ import 'shell.dart';
 
 /// 显式路由类：跨 package 的 @RoutePage 由各 feature 维护，宿主在此聚合。
 class MainRoute extends PageRouteInfo<void> {
-  const MainRoute({List<PageRouteInfo>? initialChildren}) : super(name, initialChildren: initialChildren);
+  const MainRoute({List<PageRouteInfo>? initialChildren})
+    : super(name, initialChildren: initialChildren);
 
   static const String name = 'MainShell';
-  static PageInfo page = PageInfo(name, builder: (_) => const WrappedRoute(child: MainShell()));
+  static PageInfo page = PageInfo(
+    name,
+    builder: (_) => const WrappedRoute(child: MainShell()),
+  );
 }
 
 class TodayRoute extends PageRouteInfo<void> {
@@ -60,16 +64,29 @@ class LearnRoute extends PageRouteInfo<void> {
   static PageInfo page = PageInfo(name, builder: (_) => const LearnPage());
 }
 
-/// 书籍章节列表：通过 args 传 bookId（Book 详情可由 controller 按 id 查找）。
+/// 书架独立入口（深链 `/books`）， BooksPage 自带 Scaffold / AppBar。
+class BooksRoute extends PageRouteInfo<void> {
+  const BooksRoute() : super(name);
+
+  static const String name = 'Books';
+  static PageInfo page = PageInfo(name, builder: (_) => const BooksPage());
+}
+
+/// 书籍章节列表：args 供应用内跳转，path 参数供 `/books/:id` 深链还原。
 class BookDetailRoute extends PageRouteInfo<BookDetailArgs> {
   BookDetailRoute({required String bookId})
-      : super(name, args: BookDetailArgs(bookId));
+    : super(name, args: BookDetailArgs(bookId), rawPathParams: {'id': bookId});
 
   static const String name = 'BookDetail';
-  static PageInfo page = PageInfo(name, builder: (data) {
-    final args = data.argsAs<BookDetailArgs>();
-    return BookChaptersPage(bookId: args.bookId);
-  });
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<BookDetailArgs>(
+        orElse: () => BookDetailArgs(data.params.getString('id')),
+      );
+      return BookChaptersPage(bookId: args.bookId);
+    },
+  );
 }
 
 class BookDetailArgs {
@@ -77,23 +94,34 @@ class BookDetailArgs {
   final String bookId;
 }
 
-/// 章节阅读器：通过 args 传 bookId / chapter / titleZh。
+/// 章节阅读器：args 供应用内跳转，path 参数供
+/// `/books/:id/chapter/:chapter` 深链还原（titleZh 走 query）。
 class ChapterRoute extends PageRouteInfo<ChapterArgs> {
-  ChapterRoute({
-    required String bookId,
-    required int chapter,
-    String? titleZh,
-  }) : super(name, args: ChapterArgs(bookId, chapter, titleZh));
+  ChapterRoute({required String bookId, required int chapter, String? titleZh})
+    : super(
+        name,
+        args: ChapterArgs(bookId, chapter, titleZh),
+        rawPathParams: {'id': bookId, 'chapter': '$chapter'},
+      );
 
   static const String name = 'Chapter';
-  static PageInfo page = PageInfo(name, builder: (data) {
-    final args = data.argsAs<ChapterArgs>();
-    return ChapterPage(
-      bookId: args.bookId,
-      chapter: args.chapter,
-      titleZh: args.titleZh,
-    );
-  });
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<ChapterArgs>(
+        orElse: () => ChapterArgs(
+          data.params.getString('id'),
+          data.params.getInt('chapter'),
+          data.queryParams.optString('titleZh'),
+        ),
+      );
+      return ChapterPage(
+        bookId: args.bookId,
+        chapter: args.chapter,
+        titleZh: args.titleZh,
+      );
+    },
+  );
 }
 
 class ChapterArgs {
@@ -105,14 +133,16 @@ class ChapterArgs {
 
 /// 短文文章 + 答题：通过 args 传 id。
 class ArticleRoute extends PageRouteInfo<ArticleArgs> {
-  ArticleRoute({required String id})
-      : super(name, args: ArticleArgs(id));
+  ArticleRoute({required String id}) : super(name, args: ArticleArgs(id));
 
   static const String name = 'Article';
-  static PageInfo page = PageInfo(name, builder: (data) {
-    final args = data.argsAs<ArticleArgs>();
-    return ArticlePage(id: args.id);
-  });
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<ArticleArgs>();
+      return ArticlePage(id: args.id);
+    },
+  );
 }
 
 class ArticleArgs {

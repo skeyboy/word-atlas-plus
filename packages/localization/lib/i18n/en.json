@@ -132,7 +132,14 @@
     "wrong": "Try again",
     "hint": "Hint",
     "check": "Check",
-    "next": "Next"
+    "next": "Next",
+    "practiceNoProgress": "This practice round does not count toward review progress",
+    "nextSoon": "Next question in a moment…",
+    "revealAnswer": "I don't know, show the answer",
+    "knownIt": "Got it",
+    "correctAnswer": "Answer: {word} · /{ipa}/ · {zh}",
+    "nextInterval": "Choose the next review interval",
+    "typeEnglish": "Type the English word"
   },
   "galaxy": {
     "title": "Vocabulary Galaxy",
@@ -433,7 +440,9 @@
     "aboutFirstAnswer": "Your first answer sets the initial difficulty of a card.",
     "aboutLocal": "Progress stays on this device and can be exported any time.",
     "aboutShortcuts": "Keyboard shortcuts",
-    "aboutShortcutsBody": "Space play/pause · ← → sentence · 1–4 rate · Esc exit",
+    "aboutShortcutsLearn": "Learn: 1–4 pick an answer · Enter/Space continue · Esc exit",
+    "aboutShortcutsListen": "Listen: Space play/pause · ←/→ change sentence · Esc exit",
+    "aboutShortcutsPractice": "Practice: Space (empty input) play · Ctrl+Enter replay · Ctrl+Shift+S slow",
     "aboutContent": "Where the content comes from",
     "aboutContentBody": "Vocabulary and illustrations come from the public Word Atlas dataset; book texts, translations and audio are protected and require licensing before distribution.",
     "aboutDev": "For developers",

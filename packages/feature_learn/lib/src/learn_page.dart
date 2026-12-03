@@ -57,7 +57,7 @@ class LearnPage extends ConsumerWidget {
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) =>
-          _onKey(ref, key, s, event) ? KeyEventResult.handled : KeyEventResult.ignored,
+          _onKey(context, ref, key, s, event) ? KeyEventResult.handled : KeyEventResult.ignored,
       child: SafeArea(
         child: ContentWidth(
           child: SingleChildScrollView(
@@ -87,9 +87,13 @@ class LearnPage extends ConsumerWidget {
     );
   }
 
-  /// 桌面端键盘：1~4 选对应选项；Enter/Space 在揭示后推进（专家模式按推荐等级评分）。
-  bool _onKey(WidgetRef ref, String key, LearnState s, KeyEvent event) {
+  /// 桌面端键盘：1~4 选对应选项；Enter/Space 在揭示后推进（专家模式按推荐等级评分）；Esc 关闭页面。
+  bool _onKey(BuildContext context, WidgetRef ref, String key, LearnState s, KeyEvent event) {
     if (event is! KeyDownEvent) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      context.router.pop();
+      return true;
+    }
     final step = s.step;
     if (step == null) return false;
     final notifier = ref.read(learnControllerProvider(key).notifier);
@@ -211,7 +215,7 @@ class LearnPage extends ConsumerWidget {
         const SizedBox(height: 24),
         FilledButton(
           onPressed: notifier.next,
-          child: const Text('我认识了'),
+          child: Text(t.quiz.knownIt),
         ),
       ],
     );
@@ -247,22 +251,25 @@ class LearnPage extends ConsumerWidget {
         _prompt(context, s, step, source, t),
         const SizedBox(height: 24),
         if (kind != QuizKind.spell)
-          for (final optionId in s.options)
+          for (var i = 0; i < s.options.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: OutlinedButton(
-                onPressed: s.revealed ? null : () => notifier.select(optionId),
+                onPressed: s.revealed ? null : () => notifier.select(s.options[i]),
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: s.revealed && optionId == id
+                  backgroundColor: s.revealed && s.options[i] == id
                       ? AppColors.success.withValues(alpha: 0.2)
-                      : s.revealed && optionId == s.selected
+                      : s.revealed && s.options[i] == s.selected
                           ? AppColors.danger.withValues(alpha: 0.2)
                           : null,
                 ),
-                child: Text(
-                  kind == QuizKind.picture
-                      ? (s.byId[optionId]?.word ?? optionId)
-                      : (s.byId[optionId]?.zh ?? optionId),
+                child: _optionLabel(
+                  context,
+                  index: i,
+                  showKeyHint: Responsive.of(context) != ScreenSize.compact,
+                  label: kind == QuizKind.picture
+                      ? (s.byId[s.options[i]]?.word ?? s.options[i])
+                      : (s.byId[s.options[i]]?.zh ?? s.options[i]),
                 ),
               ),
             )
@@ -309,7 +316,10 @@ class LearnPage extends ConsumerWidget {
                   if (word != null) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '正确答案：${word.word} · /${word.ipa}/ · ${word.zh}',
+                      t.quiz.correctAnswer
+                          .replaceAll('{word}', word.word)
+                          .replaceAll('{ipa}', word.ipa)
+                          .replaceAll('{zh}', word.zh),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ],
@@ -350,7 +360,7 @@ class LearnPage extends ConsumerWidget {
             const SizedBox(height: 16),
             Text(
               // practice 语义：FSRS preview 间隔对不计入进度的会话有误导。
-              s.session.progressExempt ? '本次练习不计入复习进度' : '选择下次复习间隔',
+              s.session.progressExempt ? t.quiz.practiceNoProgress : t.quiz.nextInterval,
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -399,7 +409,7 @@ class LearnPage extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '即将进入下一题…',
+                    t.quiz.nextSoon,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
@@ -424,11 +434,37 @@ class LearnPage extends ConsumerWidget {
               TextButton.icon(
                 onPressed: notifier.reveal,
                 icon: const Icon(Icons.visibility_outlined, size: 18),
-                label: const Text('不会，看答案'),
+                label: Text(t.quiz.revealAnswer),
               ),
             ],
           ),
         ],
+      ],
+    );
+  }
+
+  /// 宽屏选项左侧显示 1–4 键位角标，与键盘 1~4 选答案对应；窄屏不展示。
+  Widget _optionLabel(
+    BuildContext context, {
+    required int index,
+    required bool showKeyHint,
+    required String label,
+  }) {
+    if (!showKeyHint || index > 3) return Text(label);
+    return Row(
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.goldSoft,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text('${index + 1}', style: Theme.of(context).textTheme.labelSmall),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(label, textAlign: TextAlign.center)),
       ],
     );
   }
@@ -675,7 +711,9 @@ class _SpellInputState extends State<_SpellInput> {
             enableSuggestions: false,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(hintText: '输入英文单词'),
+            decoration: InputDecoration(
+              hintText: Translations.of(context).quiz.typeEnglish,
+            ),
           ),
         ),
         const SizedBox(width: 8),

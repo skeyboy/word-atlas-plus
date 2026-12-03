@@ -144,8 +144,8 @@ class DataSection extends ConsumerWidget {
       final store = ref.read(progressStoreProvider);
       final picker = appLocator<BackupFilePicker>();
       final name = backupFileName(DateTime.now());
-      await picker.saveJson(store.exportBackup(), name);
-      if (!context.mounted) return;
+      final saved = await picker.saveJson(store.exportBackup(), name);
+      if (!saved || !context.mounted) return;
       _showTip(context, t.me.backupSaved);
     } catch (_) {
       _showTip(context, t.me.backupSaveFailed, error: true);
@@ -172,8 +172,8 @@ class DataSection extends ConsumerWidget {
         _showTip(context, t.me.backupAllNoneExported, error: true);
         return;
       }
-      await picker.saveJson(json, name);
-      if (!context.mounted) return;
+      final saved = await picker.saveJson(json, name);
+      if (!saved || !context.mounted) return;
       _showTip(
         context,
         skipped.isEmpty

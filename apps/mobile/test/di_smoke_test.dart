@@ -5,7 +5,9 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
 
+import 'package:word_atlas_mobile/src/backup_file_picker.dart';
 import 'package:word_atlas_mobile/src/di.dart';
 
 /// 冒烟测试：宿主 DI 容器必须能解析所有跨包依赖。
@@ -33,6 +35,9 @@ void main() {
     expect(appLocator.isRegistered<AtlasSource>(), isTrue);
     expect(appLocator.isRegistered<BooksSource>(), isTrue);
     expect(appLocator.isRegistered<ReadingSource>(), isTrue);
+    // 备份文件选择器必须由宿主注册真实实现，而不是 feature_me 的 Noop。
+    expect(appLocator.isRegistered<BackupFilePicker>(), isTrue);
+    expect(appLocator<BackupFilePicker>(), isA<MobileFilePicker>());
   });
 
   test('解析出的实例类型正确且核心端口可用', () async {

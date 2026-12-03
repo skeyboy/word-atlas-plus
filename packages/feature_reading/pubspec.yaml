@@ -13,6 +13,8 @@ dependencies:
     path: ../core
   word_atlas_feature_atlas:
     path: ../feature_atlas
+  word_atlas_feature_books:
+    path: ../feature_books
   word_atlas_network:
     path: ../network
   word_atlas_storage:

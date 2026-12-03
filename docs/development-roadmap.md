@@ -399,3 +399,21 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 11 验收：全仓 analyze No issues；14 个测试目录 642 条全绿（630 → 642：storage +7、me +5）；macOS desktop 15/15。明细见 verification.md §21。
 
 **下一批候选**：补齐 Books 正常导航入口后在无 MIUI 噪声环境下复核 DEF-01/DEF-02；iOS §13 真机（需解锁 + macOS 辅助功能/屏幕录制授权）；Web 平台配置与字体/插画授权（产品决策）；只读保护在导出单库 `exportBackup()` 的语义复核。
+
+### §20 批次 12（2026-12-03，Books 入口 / PC 业务闭环 / 主题对齐 / 模拟器验证）
+
+承接 §19 的「Books 正常导航入口」与「PC 端业务和 UI 对齐」，并用 iOS 模拟器替代真机做可覆盖的 UI 冒烟；Android 侧先用干净的 Android 15 模拟器复核音频缺陷，MIUI 物理机仅作对照。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Books | 正常导航入口与深链 | ✅ | `feature_books` 抽出无 Scaffold 的 `BooksView`，`BooksPage` 变薄壳；书房「原版书」tab 直接内嵌 `BooksView`；两端注册 `/books`、`/books/:id`、`/books/:id/chapter/:chapter`，支持 `/read?tab=books`；两端各 +3 条路由契约测试 |
+| Me/备份 | `BackupFilePicker` 真实接线 | ✅ | 桌面 `file_picker` 原生对话框 + macOS `user-selected.read-write` entitlement；移动端落盘后 `share_plus` 分享；两端 DI 显式注册；`saveJson` 改为 `Future<bool>`，桌面取消保存不再误报「已保存」 |
+| Desktop | 主题令牌与窗口对齐 | ✅ | 侧栏背景 `surfaceContainerHighest`（=palette.card）、选中态 `navigationBarTheme.indicatorColor`（=palette.accentSoft）、标签走 `labelLarge`；内容宽度 1440；快捷键在输入框聚焦时不抢 tab；macOS `Word Atlas` + 900×600 最小窗口 |
+| 共享 UI | 词卡弹层与学习键位 | ✅ | `showWordDetail` 桌面有界 Dialog + Esc、移动端保留抽屉；Learn 宽屏显示 1–4 键位角标、Esc 退出；补齐 `quiz.*` 4 条与关于页三段快捷键文案 |
+| iOS | 模拟器替代验证 | ✅ | `QA-iPhone17Pro-iOS272` 上 debug 包安装/启动/五 tab/书房短文与原版书/词卡/学习页冒烟通过；9 张截图；§13 六场景全部标注「模拟器不可覆盖、待真机」，无一标通过 |
+| Android | 正常入口 DEF-01/DEF-02 复核 | ✅ | 默认入口 APK 装到干净 Android 15 模拟器 + MIUI 真机，经正常 UI 进入小王子第 1 章。复现 DEF-01/DEF-02 并定位到 `reader_audio.dart` 的 `await play()` 时序错误；修复后两机句子 1→17→31→46、暂停 3 min 不自恢复、恢复可重进前台。报告 `docs/qa/android-normal-entry-stress-2026-12-03.md` |
+| Books | 阅读页英文不可见 | ✅ | `RichText` 基础样式缺 `color`，浅色主题按白色渲染；补 `onSurface` 后真机截图复验英文可读 |
+| 构建 | 依赖兼容修复 | ✅ | `file_picker 11` 与 AGP 9 内置 Kotlin 不兼容；升级 `file_picker 13.3.2` + `share_plus 13.3.1` 解决 Windows `win32` 冲突，`flutter clean` 清除 Gradle 增量缓存后三端构建通过 |
+| 验收 | 全仓回归 | ✅ | analyze No issues；14 个测试目录 651 条全绿（642 → 651：desktop 15→21、mobile 7→10，其余不变）；macOS debug 构建产出 `Word Atlas.app` |
+
+> 批次 12 验收：Books 在两端正常 UI 可达，PC 备份导入/导出与主题对齐闭环；Android DEF-01/DEF-02 已定位并修复（缩短版复核），阅读页英文可见性修复；iOS 模拟器冒烟通过但不能替代 §13 真机判定。明细见 verification.md §22。

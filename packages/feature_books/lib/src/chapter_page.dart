@@ -667,7 +667,13 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     double lineHeight,
     bool speaking,
   ) {
-    final base = TextStyle(fontSize: fontSize, height: lineHeight);
+    // RichText 不继承 DefaultTextStyle；不显式给 color 时底层按白色渲染，
+    // 浅色主题下正文会「只剩中文」。与中文正文统一取 onSurface。
+    final base = TextStyle(
+      fontSize: fontSize,
+      height: lineHeight,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
     final spans = <InlineSpan>[];
     var cursor = 0;
     final current = _engine.current;

@@ -78,3 +78,11 @@
 - 根 `.gitattributes`：文本 LF、bat/cmd CRLF、二进制 binary；`gradlew` 必须保留 `100755`。跨平台切换先 pub get 再生成。
 - Android 真机压测报告 `docs/qa/android-audio-stress-2026-12-03.md`：前台服务接线基本正确；DEF-01（PLAYING 但无解码、句子停滞）与 DEF-02（暂停静置后 FGS 被 Android 16 拒绝重启）待人工复核，勿无证据改代码。
 - 验收基线：642 条测试；文档 verification §21、roadmap §19。Release `v1.0.0-rc.3` 三平台产物全绿。
+
+## 批次 12 关键不变量（2026-12-03）
+- Books 正常入口：`feature_books` 的 `BooksView` 是无 Scaffold 的书架内容，`BooksPage` 只是薄壳；书房第二 sub-tab 内嵌 `BooksView`，独立深链 `/books`、`/books/:id`、`/books/:id/chapter/:chapter`，`/read?tab=books` 走 `DefaultTabController.initialIndex`。
+- 备份保存契约：`BackupFilePicker.saveJson` 返回 `Future<bool>`，false=用户取消，UI 不得提示「已保存」；桌面 file_picker 13 的 `pickFiles` 返回 `List<PlatformFile>`、`saveFile` 返回 `Uri?`。
+- 依赖：file_picker 13.3.2 + share_plus 13.3.1（win32 ^6）是 AGP 9 + `builtInKotlin=false` 的可用组合；file_picker 11 的 Android 插件不会编译 Kotlin。升级后若 Gradle 报插件类未解析，先 `flutter clean` 再 build。
+- 朗读引擎：just_audio 的 `play()` Future 在播放结束/暂停才完成；**必须先置 playing/publish，再 unawaited(play())**，否则 completed 在 loading 被忽略（DEF-01），暂停后旧 Future 还会重新 publish PLAYING（DEF-02）。
+- RichText 不继承 DefaultTextStyle：正文英文必须显式 `color: colorScheme.onSurface`，否则浅色主题按白色渲染，表现为「只能看到中文」。
+- 批次 12 验收基线：651 条测试；文档 verification §22、roadmap §20；QA `android-normal-entry-stress-2026-12-03.md`、`ios-simulator-stress-2026-12-03.md`。

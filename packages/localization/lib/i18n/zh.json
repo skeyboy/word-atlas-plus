@@ -132,7 +132,14 @@
     "wrong": "再想想",
     "hint": "提示",
     "check": "检查",
-    "next": "下一题"
+    "next": "下一题",
+    "practiceNoProgress": "本次练习不计入复习进度",
+    "nextSoon": "即将进入下一题…",
+    "revealAnswer": "不会，看答案",
+    "knownIt": "我认识了",
+    "correctAnswer": "正确答案：{word} · /{ipa}/ · {zh}",
+    "nextInterval": "选择下次复习间隔",
+    "typeEnglish": "输入英文单词"
   },
   "galaxy": {
     "title": "词汇星图",
@@ -433,7 +440,9 @@
     "aboutFirstAnswer": "首次作答决定这张卡的初始难度。",
     "aboutLocal": "进度只存在本机，可随时导出备份。",
     "aboutShortcuts": "快捷键",
-    "aboutShortcutsBody": "空格 播放/暂停 · ← → 切句 · 1–4 评分 · Esc 退出",
+    "aboutShortcutsLearn": "学习：1–4 选答案 · Enter/空格 继续 · Esc 退出",
+    "aboutShortcutsListen": "听书：空格 播放/暂停 · ←/→ 切换句子 · Esc 退出",
+    "aboutShortcutsPractice": "练习：空格（输入框为空）播放 · Ctrl+Enter 重播 · Ctrl+Shift+S 慢速",
     "aboutContent": "内容从哪里来",
     "aboutContentBody": "词汇与插画来自词光公开数据集；书房正文、译文与音频为受保护内容，需完成授权后才可对外分发。",
     "aboutDev": "给开发者",

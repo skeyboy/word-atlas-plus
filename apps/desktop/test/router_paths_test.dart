@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_desktop/src/router.dart';
+import 'package:word_atlas_desktop/src/routes.dart';
 
 /// 路由路径契约：主 tab 深链与旧 `/galaxy` 入口必须可达。
 ///
@@ -47,7 +48,11 @@ void main() {
     for (final path in ['/read', '/me', '/practice']) {
       final matches = router.matcher.match(path);
       expect(matches, isNotNull, reason: '$path 应可匹配');
-      expect((matches!.last.children ?? const []), isNotEmpty, reason: '$path 应匹配到子路由');
+      expect(
+        (matches!.last.children ?? const []),
+        isNotEmpty,
+        reason: '$path 应匹配到子路由',
+      );
     }
   });
 
@@ -63,5 +68,44 @@ void main() {
     final atlas = (matches!.last.children ?? const []).last;
     expect(atlas.path, 'atlas');
     expect(atlas.queryParams.getString('level'), 'B1');
+  });
+
+  test('书架 /books 与详情/章节深链可达且携带路径参数', () {
+    final books = router.matcher.match('/books');
+    expect(books, isNotNull);
+    expect(books!.last.name, 'Books');
+    expect(books.last.path, '/books');
+
+    final detail = router.matcher.match('/books/book-1');
+    expect(detail, isNotNull);
+    expect(detail!.last.name, 'BookDetail');
+    expect(detail.last.path, '/books/:id');
+    expect(detail.last.params.getString('id'), 'book-1');
+
+    final chapter = router.matcher.match('/books/book-1/chapter/3');
+    expect(chapter, isNotNull);
+    expect(chapter!.last.name, 'Chapter');
+    expect(chapter.last.path, '/books/:id/chapter/:chapter');
+    expect(chapter.last.params.getString('id'), 'book-1');
+    expect(chapter.last.params.getInt('chapter'), 3);
+  });
+
+  test('命名路由按 path 参数展开为详情/章节路径', () {
+    final detail = router.matcher.matchByRoute(
+      BookDetailRoute(bookId: 'book-1'),
+    );
+    expect(detail?.stringMatch, '/books/book-1');
+    final chapter = router.matcher.matchByRoute(
+      ChapterRoute(bookId: 'book-1', chapter: 3),
+    );
+    expect(chapter?.stringMatch, '/books/book-1/chapter/3');
+  });
+
+  test('书房 ?tab=books 深链把 query 带到 Read 子路由', () {
+    final matches = router.matcher.match('/read?tab=books');
+    expect(matches, isNotNull);
+    final read = (matches!.last.children ?? const []).last;
+    expect(read.path, 'read');
+    expect(read.queryParams.getString('tab'), 'books');
   });
 }

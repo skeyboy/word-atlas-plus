@@ -175,11 +175,23 @@ class ReadingEngine extends ChangeNotifier {
       await _player.seek(Duration(milliseconds: (from * 1000).round()));
       if (gen != _generation || _disposed) return;
       await _player.setSpeed(_speed);
-      await _player.play();
       if (gen != _generation || _disposed) return;
+      // just_audio 的 play() Future 在播放结束或暂停时才完成；若 await 后才
+      // 置 playing，completed 事件到达时状态仍是 loading 会被忽略，表现为
+      // 「PLAYING 但句子停在边界、position 不再推进」（DEF-01）。先提交状态，
+      // 再让播放 Future 在后台运行，由 _onPlayerState / _onPosition 推进句子。
       _status = ReadingStatus.playing;
       notifyListeners();
       _publish();
+      unawaited(
+        _player.play().catchError((Object _) {
+          if (gen != _generation || _disposed) return;
+          _loadedUrl = null;
+          _status = ReadingStatus.unavailable;
+          notifyListeners();
+          _publish();
+        }),
+      );
     } on Object {
       if (gen != _generation || _disposed) return;
       _loadedUrl = null;

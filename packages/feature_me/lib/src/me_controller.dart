@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:injectable/injectable.dart';
@@ -255,12 +254,11 @@ class MeActions extends _$MeActions {
     return kind == 2 ? -2 : store.progress.cards.length;
   }
 
-  /// 导出私有词库模板（3 条示例），成功返回 true。
+  /// 导出私有词库模板（3 条示例），成功返回 true；用户取消保存返回 false。
   Future<bool> exportTemplate() async {
     try {
-      await appLocator<BackupFilePicker>()
+      return await appLocator<BackupFilePicker>()
           .saveJson(wordbookTemplate(), 'wordbook-template.json');
-      return true;
     } catch (_) {
       return false;
     }
@@ -302,7 +300,10 @@ class MeActions extends _$MeActions {
 /// 文件选择/保存由宿主注入（移动端与桌面端实现不同）。
 abstract interface class BackupFilePicker {
   Future<String?> pickJson();
-  Future<void> saveJson(String content, String name);
+
+  /// 返回 false 表示用户取消了保存（例如桌面保存对话框点「取消」），
+  /// 调用方不应提示「已保存」。
+  Future<bool> saveJson(String content, String name);
 }
 
 @LazySingleton(as: BackupFilePicker)
@@ -311,7 +312,5 @@ class NoopFilePicker implements BackupFilePicker {
   Future<String?> pickJson() async => null;
 
   @override
-  Future<void> saveJson(String content, String name) async {
-    if (Platform.isIOS || Platform.isAndroid) return;
-  }
+  Future<bool> saveJson(String content, String name) async => false;
 }

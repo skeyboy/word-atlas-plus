@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,12 +45,12 @@ void main() {
     await appLocator<LocalProgressStore>().initialize();
   });
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(WidgetTester tester, {ThemeData? theme}) async {
     final router = AppRouter();
     await tester.pumpWidget(
       ProviderScope(
         child: TranslationProvider(
-          child: MaterialApp.router(routerConfig: router.config()),
+          child: MaterialApp.router(theme: theme, routerConfig: router.config()),
         ),
       ),
     );
@@ -166,6 +167,102 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
     }
     expect(find.byType(MainShell), findsOneWidget);
+  });
+
+  Finder sidebarFinder() => find.byWidgetPredicate(
+        (widget) =>
+            widget is AnimatedContainer &&
+            widget.duration == const Duration(milliseconds: 180),
+      );
+
+  testWidgets('桌面侧栏与选中态复用 mobile 主题令牌', (tester) async {
+    await pumpApp(tester, theme: AppTheme.light());
+
+    final theme = Theme.of(tester.element(find.byType(MainShell)));
+    expect(sidebarFinder(), findsOneWidget);
+    expect(
+      find.descendant(
+        of: sidebarFinder(),
+        matching: find.byWidgetPredicate((widget) {
+          final decoration = widget is DecoratedBox ? widget.decoration : null;
+          return decoration is BoxDecoration &&
+              decoration.color == theme.colorScheme.surfaceContainerHighest;
+        }),
+      ),
+      findsOneWidget,
+      reason: '侧栏背景应与 mobile NavigationBar 的 palette.card 取同一 ColorScheme 令牌',
+    );
+
+    final indicator = theme.navigationBarTheme.indicatorColor;
+    expect(indicator, isNotNull, reason: 'AppTheme 应显式设置 indicatorColor');
+    final selectedMaterial = tester.widget<Material>(
+      find.descendant(
+        of: sidebarFinder(),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Material && widget.color == indicator,
+        ),
+      ),
+    );
+    expect(
+      selectedMaterial.color,
+      indicator,
+      reason: '选中态应与 mobile 指示器共用 palette.accentSoft 令牌',
+    );
+
+    final label = tester.widget<Text>(
+      find.descendant(of: sidebarFinder(), matching: find.text('今日')),
+    );
+    expect(label.style?.fontSize, theme.textTheme.labelLarge?.fontSize);
+  });
+
+  testWidgets('Ctrl+数字 在无输入框焦点时可切 tab', (tester) async {
+    await pumpApp(tester, theme: AppTheme.light());
+    final tabs = AutoTabsRouter.of(
+      tester.element(find.byType(FocusableActionDetector)),
+    );
+    expect(tabs.activeIndex, 0);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+    await tester.pump();
+
+    expect(tabs.activeIndex, 2, reason: 'Ctrl+3 应切到第 3 个 tab（书房）');
+  });
+
+  testWidgets('输入框聚焦时 Ctrl+数字 不抢占 tab', (tester) async {
+    await pumpApp(tester, theme: AppTheme.light());
+    final tabs = AutoTabsRouter.of(
+      tester.element(find.byType(FocusableActionDetector)),
+    );
+
+    // 切到图鉴 tab，其搜索框是真实 TextField。
+    tabs.setActiveIndex(1);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    expect(tabs.activeIndex, 1);
+
+    final searchField = find.byType(TextField);
+    expect(searchField, findsOneWidget);
+    await tester.tap(searchField);
+    await tester.pump();
+
+    final focused = FocusManager.instance.primaryFocus?.context;
+    expect(focused, isNotNull);
+    expect(
+      focused!.widget is EditableText ||
+          focused.findAncestorWidgetOfExactType<EditableText>() != null,
+      isTrue,
+      reason: '搜索框应已获得输入焦点',
+    );
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+    await tester.pump();
+
+    expect(tabs.activeIndex, 1, reason: '输入框聚焦时 Ctrl+3 不应切 tab');
   });
 
   test('Practice 变体表随共享包在 desktop 生效（395 条）', () {

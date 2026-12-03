@@ -33,7 +33,10 @@ class WordAtlasApp extends ConsumerWidget {
                 statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
                 statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
                 systemStatusBarContrastEnforced: false,
-                systemNavigationBarColor: isDark ? AppColors.nightCard : Colors.white,
+                // 与 NavigationBar 背景共用 palette.card（AppTheme 映射到该令牌），
+                // 切换 aurora / starlight 时系统导航栏不再固定为白/夜间色。
+                systemNavigationBarColor:
+                    Theme.of(context).colorScheme.surfaceContainerHighest,
                 systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
                 systemNavigationBarDividerColor: Colors.transparent,
                 systemNavigationBarContrastEnforced: false,
