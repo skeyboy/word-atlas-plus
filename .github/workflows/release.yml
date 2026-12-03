@@ -201,11 +201,16 @@ jobs:
             CONFIG="Debug"
             SUFFIX="-debug-fallback"
           fi
-          APP="apps/desktop/build/macos/Build/Products/$CONFIG/word_atlas_desktop.app"
-          if [ ! -d "$APP" ]; then
-            echo "macOS 构建产物缺失: $APP" >&2
+          PRODUCTS="apps/desktop/build/macos/Build/Products/$CONFIG"
+          # PRODUCT_NAME 自批次 12 起为 "Word Atlas"，产物不再叫
+          # word_atlas_desktop.app；按实际 *.app 发现，兼容两种命名。
+          APP="$(find "$PRODUCTS" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
+            echo "macOS 构建产物缺失: $PRODUCTS/*.app" >&2
+            find "$PRODUCTS" -maxdepth 2 -type d -print >&2 || true
             exit 1
           fi
+          echo "macOS app: $APP"
           ASSET="word-atlas-macos-${{ needs.prepare.outputs.version }}${SUFFIX}.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$ASSET"
           echo "asset=$ASSET" >> dist/macos.meta
