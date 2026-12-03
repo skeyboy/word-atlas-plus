@@ -1029,4 +1029,36 @@ TBD
 - `python scripts/test_release_notes.py` → 8 条全绿（含三份 workflow YAML 结构校验，`release.yml` 改动后仍通过）。
 - 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；`exportAllBackups` 会把 v3 键原样导出（导入端已能识别并拒绝）；Web 平台与字体/插画授权仍属产品决策。
 
+#### 20.6 Release 流水线实跑结果（v1.0.0-rc.3）
+- tag `v1.0.0-rc.3` 推送后 GitHub Actions run `47021621193`：六个 job 全部 success（解析发布元数据、静态分析与全仓测试、构建 Windows/macOS/Android、生成发布说明并创建 Release）。
+- Release `v1.0.0-rc.3` 标记为 **prerelease=true**、非草稿，附 4 个产物：`word-atlas-android-1.0.0-rc.3.apk`（62,729,860 字节）、`word-atlas-macos-1.0.0-rc.3.zip`（21,023,434 字节）、`word-atlas-windows-1.0.0-rc.3.zip`（13,510,265 字节）、`SHA256SUMS.txt`。
+- 对照：rc.1（run `47014720931`）verify 失败于 submodule 依赖；rc.2（run `47017513256`）verify 通过但三平台构建因工作目录错误失败；rc.3 证明 §20.4 两处修复生效。
+- CI（main）run `47021588552` 同步 success。
+- `SHA256SUMS.txt` 已核对（发布资源 id `825279859`）：Android `fd1847396aae8e71c50161b5051d541c422377f28cda1e13bbaeef706c493c13`、macOS `dae8b37d47868bba068083a029637e26735fe9025a3b1e7ad2b8c5b28d828c59`、Windows `e320b58fc4f8dab00bd08b6de1fb77e25cda1bfc16acd3bd632b1508198d47a2`。
 
+
+## 21. 2026-12-03 批次 11 验证（macOS PC 环境 / 备份门禁 / 只读横幅测试）
+
+本批在 macOS 工作副本执行：Android 物理机在线，iOS GUI 权限仍未授予。承接 §18 的候选，先做不依赖 GUI 的备份可用性与测试基建，同时由独立 agent 跑 Android 真机压测。
+
+#### 21.1 分组备份跳过不可支持词库键
+- `LocalProgressStore.exportAllBackups()` 对每个 `word-atlas:v2:<datasetId>` 原文先用 `progressVersionStatus` 判定：仅导出 `supported`（v2）与 `legacyNoVersion`（缺 version 的旧格式）；`unsupportedNewer` / `malformed` / 非 Map / `Progress.fromJson` 抛错一律跳过并记录原因。
+- 导出 JSON 新增自包含元信息 `skippedDatasetIds` / `skippedReasons`（取值 `unsupportedNewer` / `malformed` / `parseFailed`）；store 提供只读访问器 `lastExportSkippedDatasetIds` / `lastExportSkippedReasons`。导入端忽略未知顶层字段，兼容既有备份。
+- 原有 `app/version/exported/exportedAt/kind/settings` 与 `session: null` 契约不变；导出全程只读 prefs，磁盘原文零改动。
+- UI（`data_section.dart`）：全部键被跳过时不再保存无法导入的文件，给出错误提示；部分跳过时保存成功并提示跳过数量。新增 `t.me.backupAllNoneExported` / `backupAllPartialSkipped` 中英词条，占位符仍用 `replaceAll('{n}')`。
+- 7 条新增测试直接断言真实 `SharedPreferences` 键与原文快照，覆盖 v2/v3/畸形版本/非法 JSON/旧格式/导入回环/反向拒绝。
+
+#### 21.2 只读横幅 widget 测试与 MeActions 生命周期
+- `feature_me` 新增 `flutter_test` dev 依赖；新增 5 条 `testWidgets`，通过 fake `ProgressStore + ProgressReadOnlyGuard` 覆盖 newerVersion / malformed / none 三态文案、二次确认→确认解除、取消不改状态。未引入新测试框架，未硬编码文案。
+- 测试暴露 `MeActions` 是 autoDispose 且全仓仅 `ref.read(notifier)`：二次确认跨帧 await 后 notifier 可能被回收，`_refresh()` 抛 `UnmountedRefException`。修复为 `MeActions.build()` 调 `ref.keepAlive()`，并把只读原因提升为 provider state（`ProgressReadOnlyReason`），`DataSection` 改为 `ref.watch(meActionsProvider)`；`_refresh()` 仅在原因变化时同步 state。测试中的 keepAlive 订阅绕过已移除。
+- 注：最初怀疑「确认后横幅不消失」是身份比较 bug，经复现确认是测试夹具未镜像真实祖先（真实 MePage watch meStatsProvider），已更正；上述改动只针对真实的生命周期隐患。
+
+#### 21.3 跨平台仓库治理
+- 新增根 `.gitattributes`：文本按 LF 入库，`*.bat` / `*.cmd` 保留 CRLF，二进制资源声明 `binary`；消除 Windows/macOS 切换时的整文件换行噪声。
+- 恢复 `apps/mobile/android/gradlew` 可执行位（`100755`），`docs/configuration.md` 补换行符与可执行位约定。
+
+#### 21.4 全仓回归
+- `flutter analyze --no-pub` → No issues found!
+- 14 个测试目录全绿，合计 **642 条**（批次 10 的 630 → 642：storage 76 → 83、me 52 → 57）。
+- macOS（PC 宿主）desktop 测试 15/15 通过，路由/深链/Practice 395 条变体表复用正常。
+- Android 真机压测结果见 `docs/qa/android-audio-stress-2026-12-03.md`（报告生成后回填）；iOS §13 与 Web/素材授权仍阻塞或属产品决策。

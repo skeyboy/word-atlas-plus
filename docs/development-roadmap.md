@@ -384,3 +384,18 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 
 **下一批候选**：只读横幅的 widget 测试基建（当前只有纯函数与 controller 层覆盖）；`exportAllBackups` 是否应跳过只读词库键；Android §8 / iOS §13 真机压测（需设备与 macOS 权限）；Web 平台配置与字体/插画授权（产品决策）。
 
+
+### §19 批次 11（2026-12-03，macOS PC 环境 / 备份门禁 / widget 测试 / Android 真机）
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Release | v1.0.0-rc.3 实跑 | ✅ | run `47021621193` 六 job 全 success，预发布含 Android/macOS/Windows 三产物 + SHA256SUMS；见 verification §20.6 |
+| storage | `exportAllBackups` 版本门禁 | ✅ | 跳过 v3/畸形键并显式报告；导出自包含 `skippedDatasetIds` / `skippedReasons`；7 条测试 |
+| feature_me | 导出跳过提示 | ✅ | 全部跳过时拒绝保存，部分跳过提示数量；2 条中英 i18n 词条 |
+| feature_me | 只读横幅 widget 测试 | ✅ | 5 条 testWidgets（52 → 57）；`MeActions` 保活 + 只读原因作为 provider state，消除跨帧 `UnmountedRefException` |
+| 仓库 | `.gitattributes` / gradlew 可执行位 | ✅ | 统一 LF/CRLF 策略，文档补约定 |
+| Android | §8 五场景真机压测 | 进行中 | 物理机 23113RKC6C 在线，临时 harness 直达章节页；报告生成后回填 |
+
+> 批次 11 验收：全仓 analyze No issues；14 个测试目录 642 条全绿（630 → 642：storage +7、me +5）；macOS desktop 15/15。明细见 verification.md §21。
+
+**下一批候选**：Android §8 报告结论与缺陷修复；iOS §13 真机（需解锁 + macOS 辅助功能/屏幕录制授权）；Web 平台配置与字体/插画授权（产品决策）；只读保护在导出单库 `exportBackup()` 的语义复核。

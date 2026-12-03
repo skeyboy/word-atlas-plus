@@ -145,6 +145,11 @@ git config --global --add safe.directory '%(prefix)///Mac/PSSD/own/word-atlas-pl
 
 - **Flutter Gradle 不支持 UNC**：直接在共享盘上构建 Android APK 会报 `UNC path is missing hostname`。Windows 本机构建 APK 的标准流程是：把副本（**连同生成文件**）导出到本地 NTFS 路径（如 `C:\Users\lee\wa-build2`），再在该目录内执行 `melos run build:mobile`。
 
+### 换行符与可执行位
+
+- 根 `.gitattributes` 统一策略：文本文件按 LF 入库（`* text=auto eol=lf`），Windows 批处理文件（`*.bat` / `*.cmd`）保留 CRLF；二进制资源声明为 `binary`，不做转换。此前跨 Windows/macOS 切副本会产成整文件 CRLF↔LF 噪声 diff（如 `reading_offline_test.dart`、`gradlew.bat`），现在按此规则不再出现。
+- `apps/mobile/android/gradlew` 在 Git 中必须保留可执行位（`100755`）；Windows 检出偶尔会把它重置为 `100644`，提交前用 `git update-index --chmod=+x apps/mobile/android/gradlew` 恢复，CI 的 Android job 也会显式 chmod。
+
 ### 双平台 melos / PATH
 
 `melos.yaml` 已 PATH 化，脚本本身跨平台通用：Windows 直接用 PATH 中的 `flutter` / `dart`；macOS 需先 `export PATH=/Users/lee/fvm/versions/3.47.8/bin:$PATH`（详见上文「SDK 与版本」）。切换平台时只需保证 PATH 指向 3.47.8，无需改动 `melos.yaml`。
