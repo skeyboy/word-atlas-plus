@@ -1,55 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_localization/localization.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'word_image.dart';
 
-/// 「经典插画」呈现矩阵：同一张资源降饱和（s = 0.30）+ 提对比（c = 1.12）。
-///
-/// 服务端实测没有第二套插画资源（`atlas/classic|img-classic|illus|alt/*.webp`
-/// 均 404，只有 `img/` 与 `thumb/`），因此 classic = atlas 原图的过滤呈现，
-/// 不额外请求图片、不扩展 `AtlasSource.imageUrl` 端口。
-///
-/// 矩阵推导（行和为 1.12，offset 把对比锚定在中灰 0.5）：
-/// 饱和度行（s=0.30，基准亮度系数 0.213/0.715/0.072）：
-///   R: [0.4461, 0.5005, 0.0504]  G: [0.1491, 0.9511, 0.0504]
-///   B: [0.1491, 0.5005, 0.3081]
-/// 每行乘对比系数 c=1.12，offset = 0.5 - 0.5×1.12 = -0.06。
-const ColorFilter classicIllusColorFilter = ColorFilter.matrix(<double>[
-  0.499632, 0.56056, 0.056448, 0, -0.06, //
-  0.166992, 1.065232, 0.056448, 0, -0.06, //
-  0.166992, 0.56056, 0.345072, 0, -0.06, //
-  0, 0, 0, 1, 0,
-]);
-
-/// 插画风格取值，对应 [AppSettings.illus]：atlas 新版（原图）/ classic 经典
-/// （降饱和矩阵）。
+/// 插画风格取值，对应 [AppSettings.illus]：atlas 新版 / classic 经典
+/// （服务端第二套插画 `atlas/classic/{img,thumb}/`）。
 const String kIllusAtlas = 'atlas';
 const String kIllusClassic = 'classic';
 
-/// 词卡插画：`contain` 修复裁切 + 容器内右下角的双风格切换。
+/// classic 插画可用 id 清单：私有词库（LocalAtlasSource）没有 classic
+/// 概念，返回空集合；清单未就绪/失败时为空，UI 回落 atlas 插画。
+final classicIllusIdsProvider = FutureProvider<Set<String>>((ref) async {
+  final source = ref.watch(atlasSourceProvider);
+  return source is RemoteAtlasSource
+      ? source.loadClassicIllusIds()
+      : const <String>{};
+});
+
+/// 词卡插画：按容器比例填满（不拉伸、不露底色）+ 容器内右下角双风格切换。
 ///
-/// 点击切换按钮会写 `AppSettings.illus`（经 progressStoreProvider 持久化）
-/// 并刷新 `appSettingsProvider`，词卡立即生效，与设置页「插画风格」共用
-/// 同一存储字段；feature_atlas 不依赖 feature_me，走等价的设置写入路径。
+/// 服务端两种风格插画实测全部为 512×512 正方形（atlas/classic 各抽样 6 张），
+/// 因此容器取正方形、`BoxFit.cover` 填充：填满整个容器、零裁切、零变形；
+/// 可用高度不足一个正方形（窄屏横屏）时高度钳到可用值、宽度随比例收窄，
+/// 主体居中、裁切对称。背景底色仅在加载中/失败时可见。
+///
+/// 点击切换按钮写 `AppSettings.illus`（经 progressStoreProvider 持久化）
+/// 并刷新 `appSettingsProvider`，与设置页「插画风格」共用同一字段；
+/// feature_atlas 不依赖 feature_me，走等价的设置写入路径。
 class WordIllusImage extends ConsumerWidget {
   const WordIllusImage({
     super.key,
-    required this.fullUrl,
-    this.thumbUrl,
-    this.height = 200,
+    required this.id,
+    this.mediaUrl,
+    this.maxHeight,
     this.radius = 16,
     this.providerFactory = defaultWordImageProviderFactory,
   });
 
-  /// 大图 URL（`entry.media?.img` 或 `AtlasSource.imageUrl(id)`）。
-  final String fullUrl;
+  /// 词条 id，用于拼插画 URL（atlas / classic 两套）。
+  final String id;
 
-  /// 缩略图 URL（与 [fullUrl] 同源时传 `imageUrl(id, thumb: true)`）。
-  final String? thumbUrl;
+  /// 词条自带媒体地址时直接使用（私有词库），没有 classic/缩略图概念。
+  final String? mediaUrl;
 
-  final double height;
+  /// 可用高度上限：容器边长钳到 min(可用宽, [maxHeight])。
+  final double? maxHeight;
+
   final double radius;
   final WordImageProviderFactory providerFactory;
 
@@ -58,39 +57,65 @@ class WordIllusImage extends ConsumerWidget {
     final t = Translations.of(context);
     final palette = AppPalette.of(context);
     final style = ref.watch(appSettingsProvider.select((s) => s.illus));
-    final isClassic = style == kIllusClassic;
-    final filter = isClassic ? classicIllusColorFilter : null;
+    final classicIds = ref.watch(classicIllusIdsProvider);
+    // 清单未就绪/不含该 id 时按 atlas 处理，不能 404；清单到货后本组件
+    // 随 provider 自动重建，切到 classic URL。
+    final useClassic =
+        mediaUrl == null &&
+        style == kIllusClassic &&
+        (classicIds.value?.contains(id) ?? false);
+    final styleArg = useClassic ? kIllusClassic : null;
+    final fullUrl = mediaUrl ?? RemoteAtlasSource.imageUrlStatic(id, style: styleArg);
+    final thumbUrl = mediaUrl == null
+        ? RemoteAtlasSource.imageUrlStatic(id, thumb: true, style: styleArg)
+        : null;
 
-    return SizedBox(
-      height: height,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: WordImage(
-              thumbUrl: thumbUrl ?? fullUrl,
-              fullUrl: thumbUrl == null ? null : fullUrl,
-              height: height,
-              // 插画是完整构图，contain 才不裁切；留白用主题底色填充，
-              // 不露刺眼白块。
-              fit: BoxFit.contain,
-              colorFilter: filter,
-              placeholderColor: palette.card,
-              providerFactory: providerFactory,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final maxH = maxHeight;
+        // 窄屏横屏等高度不足时钳到可用高度，宽度随比例收窄并居中。
+        final side =
+            maxH != null && maxH.isFinite && maxH < width ? maxH : width;
+        return Center(
+          child: SizedBox(
+            width: side,
+            height: side,
+            // 比例取 1：服务端两种风格插画实测全部 512×512 正方形
+            // （atlas/classic 各抽样 6 张）；若未来出现非方形资源，
+            // 改由解码后的固有尺寸驱动此值。
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(radius),
+                    child: WordImage(
+                      thumbUrl: thumbUrl ?? fullUrl,
+                      fullUrl: thumbUrl == null ? null : fullUrl,
+                      // cover + 同比例容器：填满整个容器、同比例下零裁切、
+                      // 不拉伸变形。
+                      fit: BoxFit.cover,
+                      placeholderColor: palette.card,
+                      providerFactory: providerFactory,
+                    ),
+                  ),
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: _StyleToggle(
+                      isClassic: useClassic,
+                      label: useClassic ? t.me.illusAtlas : t.me.illusClassic,
+                      onTap: () => _toggle(ref, useClassic: useClassic),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          Positioned(
-            right: 10,
-            bottom: 10,
-            child: _StyleToggle(
-              isClassic: isClassic,
-              label: isClassic ? t.me.illusAtlas : t.me.illusClassic,
-              onTap: () => _toggle(ref, isClassic: isClassic),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -98,10 +123,10 @@ class WordIllusImage extends ConsumerWidget {
   /// 本组件与设置页立即读到新值。
   Future<void> _toggle(
     WidgetRef ref, {
-    required bool isClassic,
+    required bool useClassic,
   }) async {
     final store = ref.read(progressStoreProvider);
-    final next = isClassic ? kIllusAtlas : kIllusClassic;
+    final next = useClassic ? kIllusAtlas : kIllusClassic;
     await store.saveSettings(store.settings.copyWith(illus: next));
     ref.invalidate(appSettingsProvider);
   }

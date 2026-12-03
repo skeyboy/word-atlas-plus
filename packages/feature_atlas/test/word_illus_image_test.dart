@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_feature_atlas/src/widgets/word_image.dart';
 import 'package:word_atlas_feature_atlas/src/widgets/word_illus_image.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -42,10 +43,12 @@ class _FakeProgressStore implements ProgressStore {
   int importedDatasetCount() => 0;
 }
 
-/// 立即完成的测试 provider，不依赖真实网络。
-class _StaticProvider extends ImageProvider<Object> {
-  const _StaticProvider(this._image);
+/// 携带真实 URL 的测试 provider：URL 不同 → provider 不同，用于断言
+/// 「换的是另一张图」而非同一 URL 加滤镜。
+class _UrlProvider extends ImageProvider<Object> {
+  const _UrlProvider(this.url, this._image);
 
+  final String url;
   final ui.Image _image;
 
   @override
@@ -57,21 +60,43 @@ class _StaticProvider extends ImageProvider<Object> {
       OneFrameImageStreamCompleter(
         Future<ImageInfo>.value(ImageInfo(image: _image.clone())),
       );
+
+  @override
+  bool operator ==(Object other) => other is _UrlProvider && other.url == url;
+
+  @override
+  int get hashCode => url.hashCode;
+}
+
+final thumbKey = find.byKey(const ValueKey('word-image-thumb'));
+final fullKey = find.byKey(const ValueKey('word-image-full'));
+
+/// 当前缩略图层的真实 URL。
+String? _thumbUrlOf(WidgetTester tester) {
+  final image = tester.widget<Image>(thumbKey);
+  return (image.image as _UrlProvider).url;
 }
 
 void main() {
   late ui.Image image;
 
+  // createTestImage 需要真实异步，放在 setUpAll（FakeAsync 之外）执行。
   setUpAll(() async {
     image = await createTestImage(width: 8, height: 8);
   });
 
   Future<void> _pump(
     WidgetTester tester,
-    _FakeProgressStore store,
-  ) async {
+    _FakeProgressStore store, {
+    required Set<String> classicIds,
+    required double width,
+    required double height,
+  }) async {
     final container = ProviderContainer(
-      overrides: [progressStoreProvider.overrideWithValue(store)],
+      overrides: [
+        progressStoreProvider.overrideWithValue(store),
+        classicIllusIdsProvider.overrideWith((ref) async => classicIds),
+      ],
     );
     addTearDown(container.dispose);
     await tester.pumpWidget(
@@ -80,12 +105,17 @@ void main() {
         child: TranslationProvider(
           child: MaterialApp(
             home: Scaffold(
-              body: WordIllusImage(
-                fullUrl: 'full',
-                thumbUrl: 'thumb',
-                height: 200,
-                providerFactory: (url, {memCacheWidth}) =>
-                    _StaticProvider(image),
+              body: Center(
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: WordIllusImage(
+                    id: 'library',
+                    maxHeight: height,
+                    providerFactory: (url, {memCacheWidth}) =>
+                        _UrlProvider(url, image),
+                  ),
+                ),
               ),
             ),
           ),
@@ -95,37 +125,86 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('插画默认 atlas：按钮语义指向 classic，点按后持久化并立即生效', (tester) async {
+  testWidgets('默认 atlas：URL 为 atlas 集，点按后切到 classic 的真实图片 URL 并持久化', (
+    tester,
+  ) async {
     final store = _FakeProgressStore();
-    await _pump(tester, store);
+    await _pump(tester, store, classicIds: {'library'}, width: 300, height: 200);
 
-    // 默认 atlas：语义/tooltip 指向切换目标「经典插画」。
+    // 默认 atlas：thumb/img 均为原路径，按钮语义指向 classic。
+    expect(_thumbUrlOf(tester), 'https://0xlei.tech/words/atlas/thumb/library.webp');
     expect(find.byTooltip(t.me.illusClassic), findsOneWidget);
     expect(store.settings.illus, 'atlas');
 
     await tester.tap(find.byTooltip(t.me.illusClassic));
     await tester.pumpAndSettle();
 
-    // 持久化：写回 store（读回确认，而非只看 widget 状态）。
+    // 持久化：写回 store（读回确认）。
     expect(store.settings.illus, 'classic');
-    // UI 立即生效：切换目标变为「新版插画」。
+    // 换的是另一张图：thumb 与 full 都是 classic 路径，而非同 URL 加滤镜。
+    expect(
+      _thumbUrlOf(tester),
+      'https://0xlei.tech/words/atlas/classic/thumb/library.webp',
+    );
+    final full = tester.widget<Image>(
+      find.descendant(of: fullKey, matching: find.byType(Image)),
+    );
+    expect(
+      (full.image as _UrlProvider).url,
+      'https://0xlei.tech/words/atlas/classic/img/library.webp',
+    );
     expect(find.byTooltip(t.me.illusAtlas), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('classic 风格：点按切回 atlas 并持久化', (tester) async {
+  testWidgets('classic 设置但清单不含该 id：URL 回落 atlas，不能 404', (tester) async {
     final store = _FakeProgressStore(
       settings: const AppSettings(illus: 'classic'),
     );
-    await _pump(tester, store);
+    await _pump(tester, store, classicIds: {'other'}, width: 300, height: 200);
 
-    expect(find.byTooltip(t.me.illusAtlas), findsOneWidget);
+    expect(
+      _thumbUrlOf(tester),
+      'https://0xlei.tech/words/atlas/thumb/library.webp',
+    );
+    expect(find.byTooltip(t.me.illusClassic), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点按切回 atlas：URL 回到原路径并持久化', (tester) async {
+    final store = _FakeProgressStore(
+      settings: const AppSettings(illus: 'classic'),
+    );
+    await _pump(tester, store, classicIds: {'library'}, width: 300, height: 200);
+
+    expect(
+      _thumbUrlOf(tester),
+      'https://0xlei.tech/words/atlas/classic/thumb/library.webp',
+    );
 
     await tester.tap(find.byTooltip(t.me.illusAtlas));
     await tester.pumpAndSettle();
 
     expect(store.settings.illus, 'atlas');
-    expect(find.byTooltip(t.me.illusClassic), findsOneWidget);
+    expect(
+      _thumbUrlOf(tester),
+      'https://0xlei.tech/words/atlas/thumb/library.webp',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('填充模式：容器为正方形（AspectRatio 1），可用高度不足时钳高，cover 填满', (
+    tester,
+  ) async {
+    final store = _FakeProgressStore();
+    await _pump(tester, store, classicIds: const {}, width: 300, height: 150);
+
+    // 可用 300×150，钳高后容器 150×150，仍为正方形。
+    final aspect = tester.widget<AspectRatio>(find.byType(AspectRatio));
+    expect(aspect.aspectRatio, 1);
+    expect(tester.getSize(find.byType(AspectRatio)), const Size(150, 150));
+    // 填满容器且不拉伸：fit 为 cover（容器与图片同比例，cover 零裁切）。
+    expect(tester.widget<WordImage>(find.byType(WordImage)).fit, BoxFit.cover);
     expect(tester.takeException(), isNull);
   });
 }

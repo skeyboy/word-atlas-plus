@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
-import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
@@ -66,12 +65,6 @@ class WordDetailContent extends ConsumerWidget {
   ) {
     final source = ref.read(atlasSourceProvider);
     final theme = Theme.of(context);
-    final imageUrl = entry.media?.img ?? RemoteAtlasSource.imageUrlStatic(id);
-    // 大图与静态全图同源时启用缩略图渐进加载；自定义媒体地址没有缩略图。
-    final thumbUrl =
-        imageUrl == RemoteAtlasSource.imageUrlStatic(id)
-        ? RemoteAtlasSource.imageUrlStatic(id, thumb: true)
-        : null;
     final hasImage =
         MediaFlag.has(entry.m, MediaFlag.img) || entry.media?.img != null;
 
@@ -83,9 +76,12 @@ class WordDetailContent extends ConsumerWidget {
         children: [
           if (showImage && hasImage)
             WordIllusImage(
-              fullUrl: imageUrl,
-              thumbUrl: thumbUrl,
-              height: imageHeight,
+              id: id,
+              // 词条自带媒体地址（私有词库）直接使用，无双风格/缩略图。
+              mediaUrl: entry.media?.img,
+              // 插画为正方形容器（cover 填满），高度钳到原设定值避免
+              // 桌面端出现全宽巨图。
+              maxHeight: imageHeight,
             ),
           const SizedBox(height: 16),
           Row(
