@@ -25,9 +25,7 @@ class DataSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
     final settings = ref.watch(appSettingsProvider);
-    // 只读原因随 store 状态变化；discardReadOnly 会 invalidate appSettingsProvider
-    // 触发本节点重建，因此这里用 read 读取即可。
-    final readOnly = ref.read(meActionsProvider.notifier).progressReadOnlyReason;
+    final readOnly = ref.watch(meActionsProvider);
 
     return Card(
       child: Column(
@@ -162,9 +160,26 @@ class DataSection extends ConsumerWidget {
       final picker = appLocator<BackupFilePicker>();
       final name = backupFileName(DateTime.now())
           .replaceFirst('word-atlas-backup-', 'word-atlas-all-');
-      await picker.saveJson(store.exportAllBackups(), name);
+      final json = store.exportAllBackups();
+      // 版本门禁跳过的词库必须让用户知道：全被跳过时文件即使保存也无法导入。
+      final skipped = store is LocalProgressStore
+          ? store.lastExportSkippedDatasetIds
+          : const <String>[];
+      final root = jsonDecode(json) as Map<String, dynamic>;
+      final exportedCount = (root['progresses'] as Map?)?.length ?? 0;
+      if (exportedCount == 0) {
+        if (!context.mounted) return;
+        _showTip(context, t.me.backupAllNoneExported, error: true);
+        return;
+      }
+      await picker.saveJson(json, name);
       if (!context.mounted) return;
-      _showTip(context, t.me.backupSaved);
+      _showTip(
+        context,
+        skipped.isEmpty
+            ? t.me.backupSaved
+            : t.me.backupAllPartialSkipped.replaceAll('{n}', '${skipped.length}'),
+      );
     } catch (_) {
       _showTip(context, t.me.backupSaveFailed, error: true);
     }

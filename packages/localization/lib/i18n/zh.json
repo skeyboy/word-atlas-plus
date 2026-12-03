@@ -473,7 +473,9 @@
     "progressReadOnlyNewer": "当前进度由更新版本的 Word Atlas 写入，本版本不会改动它，以免覆盖丢失。升级 App 后可继续记录。",
     "progressReadOnlyMalformed": "当前进度文件无法解析，已开启只读保护，避免覆盖原始数据。",
     "progressReadOnlyDiscard": "以当前版本覆盖",
-    "progressReadOnlyDiscardBody": "将放弃原进度并改由当前版本重写，原数据不可恢复。建议先导出备份（若可读取）。"
+    "progressReadOnlyDiscardBody": "将放弃原进度并改由当前版本重写，原数据不可恢复。建议先导出备份（若可读取）。",
+    "backupAllNoneExported": "没有可导出的词库进度（高版本或数据损坏），已取消保存。",
+    "backupAllPartialSkipped": "备份已保存；{n} 个词库因版本不兼容被跳过。"
   },
   "theme": {
     "system": "跟随系统",

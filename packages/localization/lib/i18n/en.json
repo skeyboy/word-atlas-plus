@@ -473,7 +473,9 @@
     "progressReadOnlyNewer": "This progress was written by a newer version of Word Atlas. This build will not modify it, so nothing is lost. Update the app to keep recording.",
     "progressReadOnlyMalformed": "The progress file cannot be parsed, so it is protected from being overwritten.",
     "progressReadOnlyDiscard": "Overwrite with this version",
-    "progressReadOnlyDiscardBody": "The original progress will be dropped and rewritten by this version. This cannot be undone. Export a backup first if it can still be read."
+    "progressReadOnlyDiscardBody": "The original progress will be dropped and rewritten by this version. This cannot be undone. Export a backup first if it can still be read.",
+    "backupAllNoneExported": "Nothing can be exported (newer-version or damaged data). No file was saved.",
+    "backupAllPartialSkipped": "Backup saved; {n} dataset(s) were skipped because their version is unsupported."
   },
   "theme": {
     "system": "System",

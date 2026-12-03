@@ -128,7 +128,12 @@ final examPlanProvider = FutureProvider<ExamPlan>((ref) async {
 @riverpod
 class MeActions extends _$MeActions {
   @override
-  void build() {}
+  ProgressReadOnlyReason build() {
+    // 全仓多以 ref.read(notifier) 发起异步写入；保活避免跨帧 await 后
+    // 被 autoDispose 回收，导致 _refresh() 抛 UnmountedRefException。
+    ref.keepAlive();
+    return _readOnlyGuard()?.progressReadOnlyReason ?? ProgressReadOnlyReason.none;
+  }
 
   Future<void> setAccent(String v) => _update((s) => s.copyWith(accent: v));
   Future<void> setTheme(String v) => _update((s) => s.copyWith(theme: v));
@@ -189,6 +194,9 @@ class MeActions extends _$MeActions {
     ref.invalidate(progressStreamProvider);
     ref.invalidate(appSettingsProvider);
     ref.invalidate(fsrsSchedulerProvider);
+    final reason =
+        _readOnlyGuard()?.progressReadOnlyReason ?? ProgressReadOnlyReason.none;
+    if (state != reason) state = reason;
   }
 
   /// 清除全部学习进度（设置保留）。
