@@ -995,3 +995,38 @@ TBD
 - 逐包 `flutter test --no-pub` → 14 个测试目录全绿，合计 **596 条**（批次 8 的 543 → 596）：core 78 → 108、storage 52 → 64、me 19 → 30，其余目录不变。
 - 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；`load()` 门禁接入与 Web 平台、字体/插画授权仍未处理。
 
+## 20. 2026-12-03 批次 10 验证（进度只读保护 / 更新版本导入提示 / 三平台构建目录修复）
+
+承接 §19 遗留的「`load()` 门禁接入」与「`_backupKind` 区分更新版本」，并把 §19 未完成的 Release 流水线失败定位到真实原因。
+
+#### 20.1 只读保护能力（core）
+- 新增 `packages/core/lib/src/domain/progress_readonly.dart`：`ProgressReadOnlyReason { none, newerVersion, malformed }` 与 `abstract interface class ProgressReadOnlyGuard { progressReadOnlyReason, discardReadOnlyProgress() }`。
+- 刻意不进 `ProgressStore`：该端口语义是读写，塞入只读会让全仓 fake 连锁改动；改为可选能力，用 `store is ProgressReadOnlyGuard` 探测，未实现方无感（`packages/core/lib/core.dart` 追加 export）。
+
+#### 20.2 存储层接入（storage）
+- `LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard`；`initialize()` / `switchDataset()` 改用 `tryParseProgress` / `tryParseAppSettings`，并用 `progressVersionStatus` 对磁盘原文判定 `_readOnly`。
+- 只读期间磁盘**逐字节零改动**：`saveProgress` / `saveSettings` / `clear` / `importBackup`（含分组）全部短路，`switchDataset` 不回写当前词库键；只读标志按「当前打开词库」维度在每次切换时重算。
+- 高版本数据不塞进当前模型：内存保持 `const Progress()`，避免 UI 展示半截数据再被写回。
+- `discardReadOnlyProgress()` 只清标志不落盘，把「是否覆盖」的决定权留给用户。
+- 新增 12 条测试（`packages/storage/test/progress_readonly_test.dart`）：v3 判只读、只读下四条写路径零改动（含重启后原文逐字节比对）、跨词库切换不回写、切到可读词库后回落 `none`、畸形版本、v2 正常载入、无版本旧格式兼容、能力可被探测。
+
+#### 20.3 只读状态与导入提示（feature_me / localization）
+- `me_controller`：新增 `progressReadOnlyReason` 与 `discardReadOnly()`；因 `ProgressReadOnlyGuard` 与 `ProgressStore` 是两条独立接口，Dart 不做类型提升，统一经 `_readOnlyGuard()` 显式转换。
+- `data_section.dart`：数据区顶部常驻 `_ReadOnlyBanner`（金色描边 + 锁图标），说明「由更新版本写入」或「文件无法解析」，并提供「以当前版本覆盖」二次确认。设计取舍：沉默的只读比报错更危险——用户会以为新学的词已保存。
+- 导入新增版本门禁：`backupVersionStatus(String)` 从原文判定（单库看 `progress`，分组看 `progresses` 并取最严重者）；`decideBackupImport(info, version:)` 新增 `rejectNewer`；controller `importBackup` 同一道门禁返回 `-3`，防止绕过 UI 直接导入降级覆盖。
+- `backupSchemaVersion(String)` 供弹窗填 `{version}` 占位；slang 占位符按仓库惯例用 `replaceAll`，非函数调用。
+- 新增词条（中英各 5 条）：`t.me.progressReadOnlyTitle/Newer/Malformed/Discard/DiscardBody`、`t.me.backupFromNewerTitle/Body`。
+- 新增 22 条测试：`backup_version_test.dart` 13 条、`backup_import_decision_test.dart` +5 条、`import_backup_version_gate_test.dart` 4 条（含 v3 备份返回 `-3` 且 `SharedPreferences` 无键写入）。
+
+#### 20.4 Release 流水线失败的真实原因
+- run `47014720931`（`v1.0.0-rc.1`）verify 失败：`atlas_flow_test.dart` 依赖 1.4G 的 `reference/word-atlas` submodule，CI 不拉取即 `StateError`。改为缺失时显式 `skip` 并说明原因（本地初始化子模块后仍跑真实回归）。
+- run `47017513256`（`v1.0.0-rc.2`）verify 通过，但三个构建 job 全部失败：`Target file "lib/main.dart" not found`。根因是 `windows` / `macos` / `android` 的 Build 步骤都在仓库根执行 `flutter build`，而应用位于 `apps/desktop` / `apps/mobile`；macOS 那条「历史 AOT 工具链问题」的 warning 属误判，debug 兜底同样找不到 `main.dart`。
+- 修复：三个 Build 步骤统一 `cd` 进应用目录构建、回到 `$ROOT` 再写 `dist/*.meta`，并加 `--no-pub`（bootstrap 已在根完成 workspace `pub get`）。
+
+#### 20.5 全仓回归
+- `flutter analyze --no-pub` → No issues found!（43.8s）
+- 逐目录 `flutter test --no-pub` → 14 个测试目录全绿，合计 **630 条**（批次 9 的 596 → 630）：storage 64 → 76、me 30 → 52，其余不变。
+- `python scripts/test_release_notes.py` → 8 条全绿（含三份 workflow YAML 结构校验，`release.yml` 改动后仍通过）。
+- 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；`exportAllBackups` 会把 v3 键原样导出（导入端已能识别并拒绝）；Web 平台与字体/插画授权仍属产品决策。
+
+

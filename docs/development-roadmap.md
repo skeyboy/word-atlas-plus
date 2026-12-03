@@ -366,3 +366,21 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 9 验收：全仓 analyze No issues；14 个测试目录 596 条全绿（543 → 596：core 108、storage 64、me 30）。真机压测、`load()` 门禁接入、Web 平台与素材授权仍未完成，不在本批范围。
 
 **下一批候选**：`LocalProgressStore.load()` 接入 `tryParseProgress` 并对未来版本进入只读保护；`me_controller._backupKind` 改用版本门禁并区分「由更新版本写入」提示；Android §8 / iOS §13 真机压测（需设备与 macOS 权限）；Web 平台配置与字体/插画授权（产品决策）。
+
+### §18 批次 10（2026-12-03，进度只读保护 / 更新版本导入提示 / 三平台构建修复）
+
+把 §17 的两条「下一批候选」做实，并顺手定位了 §17 Release 预发布流水线三个构建 job 全失败的真实原因。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| core | 只读保护能力 | ✅ | 新增 `progress_readonly.dart`：`ProgressReadOnlyReason` + `ProgressReadOnlyGuard`（原因 + 显式放弃）。刻意不进 `ProgressStore`，避免全仓 fake 连锁改动 |
+| storage | `load()` / `switchDataset()` 接入门禁 | ✅ | 改走 `tryParseProgress`；判定 `unsupportedNewer` / `malformed` 时只读，写路径全短路、磁盘逐字节零改动；只读按当前词库维度重算；12 条测试 |
+| feature_me | 只读状态可见 | ✅ | 数据区顶部常驻横幅 + 「以当前版本覆盖」二次确认；`me_controller` 新增 `progressReadOnlyReason` / `discardReadOnly()` |
+| feature_me | 更新版本备份提示 | ✅ | `backupVersionStatus` 从原文判定（分组取最严重者）；`decideBackupImport` 新增 `rejectNewer`；controller 同一道门禁返回 `-3`；22 条测试 |
+| CI | 三平台构建目录修复 | ✅ | 三个 Build 步骤在仓库根跑 `flutter build`，应用却在 `apps/desktop` / `apps/mobile`，报 `Target file "lib/main.dart" not found`；改为进入应用目录构建并加 `--no-pub` |
+| CI | 真实词库回归不再挂 CI | ✅ | `atlas_flow_test.dart` 依赖 1.4G submodule，缺失时显式 `skip` 并说明原因 |
+
+> 批次 10 验收：全仓 analyze No issues；14 个测试目录 630 条全绿（596 → 630：storage 76、me 52）；`test_release_notes.py` 8 条全绿。真机压测与 Web/授权仍阻塞，不在本批范围。
+
+**下一批候选**：只读横幅的 widget 测试基建（当前只有纯函数与 controller 层覆盖）；`exportAllBackups` 是否应跳过只读词库键；Android §8 / iOS §13 真机压测（需设备与 macOS 权限）；Web 平台配置与字体/插画授权（产品决策）。
+

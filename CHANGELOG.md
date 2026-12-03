@@ -10,7 +10,7 @@
 | `fix:` / `fix(scope):` | 问题修复 |
 | `chore:` / `docs:` / `refactor:` / `test:` / `ci:` / `perf:` | 其他变更 |
 
-## 未发布（批次 7–9，基于 `f88721c..HEAD`）
+## 未发布（批次 7–10，基于 `f88721c..HEAD`）
 
 ### 本版新增内容
 
@@ -27,6 +27,9 @@
 - **跨词库导入确认**：导入跨词库单库备份时弹窗说明「来源词库 → 当前词库」的覆盖语义，可取消；`decideBackupImport` 纯函数解耦判定，11 条测试。
 - **进度 schema 版本门禁**：core 新增 `progress_guard.dart`，提供版本状态判定、支持性检查与安全解析；未来版本标记为 `unsupportedNewer`，为后续「只读保护」铺路。
 - **Release 预发布支持**：`v1.0.0-rc.1` 这类带后缀 tag 自动标记预发布，可用它完整验证三平台流水线而不误发正式版。
+- **进度只读保护**：core 新增可选能力 `ProgressReadOnlyGuard`（原因 + 显式放弃），`LocalProgressStore` 在检测到「由更新版本写入」或「结构畸形」时进入只读，所有写路径短路。
+- **只读状态可见**：设置页数据区顶部常驻横幅说明原因，并提供「以当前版本覆盖」二次确认；不会出现「新学的词没保存却毫无提示」。
+- **更新版本备份提示**：导入由更高 schema 版本写出的备份时，提示「请先升级 App」而非笼统的格式错误；新增 `backupVersionStatus` / `backupSchemaVersion` 纯函数，controller 层同一道门禁（返回 `-3`）。
 
 ### 问题修复
 
@@ -38,11 +41,14 @@
 - **发布说明漏掉首个无正文 commit**：`release_notes.py` 用 `str.strip()` 剥掉了 `\x1e`/`\x1f` 分隔符，导致区间内最早的无正文 commit 消失；改为 `rstrip('\n')` 并加回归测试。
 - **跨词库导入重启后丢数据**：单库备份不含 `settings` 段时，`progress.datasetId` 变成来源词库而 `settings.dataset` 仍是当前词库，写盘键与启动读盘键不一致——导入的进度重启后消失，来源词库原有进度还被覆盖。现在单库导入一律并入当前词库并强制对齐 `datasetId`。
 - **跨库导入静默覆盖**：此前备份里的 `settings.dataset` 会把用户当前词库悄悄换掉；现在只采纳除 `dataset` 外的设置字段，词库选择保持不变，并在导入前明确提示。
+- **降级覆盖不可逆丢数据**：更高 schema 版本的进度在旧版本里被 `fromJson` 宽容解析后，任意一次保存都会把它降级成当前版本。现在判定为 `unsupportedNewer` 即只读，磁盘零改动，需用户显式选择覆盖。
+- **发布流水线三平台构建失败**：三个 Build 步骤都在仓库根执行 `flutter build`，而应用位于 `apps/desktop` / `apps/mobile`，报 `Target file "lib/main.dart" not found`；macOS 因此被误判为 AOT 工具链问题并走 debug 兜底后仍失败。已改为在应用目录内构建。
+- **真实词库回归在 CI 失败**：`atlas_flow_test.dart` 依赖 1.4G 的 `reference/word-atlas` submodule，CI 不拉取即 `StateError`；改为数据缺失时显式跳过并说明原因，本地初始化子模块后照常跑。
 
 ### 验证摘要
 
 - `flutter analyze --no-pub`：No issues found。
-- 14 个测试目录合计 **596** 条测试全绿（批次 8 为 543 条）：core 78 → 108、storage 52 → 64、me 19 → 30，其余目录不变。
+- 14 个测试目录合计 **630** 条测试全绿（批次 9 为 596 条）：storage 64 → 76、me 30 → 52，其余目录不变。
 - `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。
 - 真机交互压测与 iOS GUI 自动化仍待设备 / macOS 授权，不在 CI 覆盖范围。
