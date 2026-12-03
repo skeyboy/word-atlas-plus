@@ -83,21 +83,65 @@ Base：`https://0xlei.tech/words/`，全静态 JSON，无鉴权、无分页。
 
 ## 3. 架构决策
 
-### 3.1 选 drift，版本组合取「不带 hooks」的老式打包
+### 3.1 选 drift，但必须锁在 2.31.x 且不做代码生成（已实测）
 
 | 方案 | 依赖组合 | 原生库来源 | 判定 |
 | --- | --- | --- | --- |
-| **A（采用）** | `drift 2.35.4` + `drift_flutter 0.2.8` + `sqlite3 2.9.4` + `sqlite3_flutter_libs 0.5.42` | 随 pub 包自带的四平台插件 | ✅ 构建期不需联网 |
-| B（不采用） | `drift_flutter 0.3.1` + `sqlite3 3.9.1` | 构建期从 GitHub Releases 下载预编译库（hooks + sha256） | ❌ 弱网/离线构建直接失败 |
+| **A（采用，已落地）** | `drift ">=2.31.0 <2.32.0"` + `drift_flutter ^0.2.8` + `sqlite3 ^2.9.4` + `sqlite3_flutter_libs ^0.5.42`；**无 `drift_dev`、无 codegen**，DDL 手写 | 走平台工具链（Maven / CocoaPods / CMake），边界见 §3.1.1 | ✅ `pub get --offline` 与 `flutter test` 完全离线 |
+| B（已验证不可行） | `drift 2.35.4` + `drift_flutter 0.2.8` + `drift_dev ^2.35.3` + `sqlite3 2.9.4` | — | ❌ 版本约束自相矛盾，见下方实测报错 |
+| C（不采用） | `drift_flutter 0.3.1` + `sqlite3 3.9.1` | 构建期 hooks 从 GitHub Releases 下载预编译库（sha256 校验） | ❌ 弱网/离线构建直接失败 |
 
-理由：
+**实测不可行的组合**（原方案 A 的组合，2026-12-03 spike 真跑）：
 
-1. **构建可重复**。本仓既定流程是 `flutter pub get --offline` + 逐包 `build_runner`，跨工作副本频繁切换。`sqlite3_flutter_libs 0.6.0+eol` 是空包（README 明写「0.6.0 起不再做任何事」），配套的 `sqlite3` 3.x 把原生库获取挪到构建期从 GitHub 下载——引入「构建期必须访问 github.com」的硬依赖不可接受。
-2. **Windows 是一等发布目标**。`release.yml` 有独立 windows job；sqflite 官方不含 Windows（要另接 `sqflite_common_ffi` + 手动 factory 初始化），drift 一套 API 覆盖 Android / iOS / macOS / Windows。
-3. **不打乱 build_runner 约定**。`drift_dev` 是标准 build_runner 生成器，`*.g.dart` 已被 `.gitignore` 忽略，bootstrap 的 `melos exec build_runner build` 自动覆盖。`drift_schemas/`（迁移快照）不命中任何 ignore 规则，**入库**。
-4. **测试可跑**。`NativeDatabase.memory()` 纯 Dart 单测无需平台通道。
+1. `drift` 自身也换轨了：`drift 2.35.4` 依赖 `sqlite3 ^3.4.0`，`drift 2.31.0` 才是最后一个 `sqlite3 ^2.6.0`。所以「drift 2.35.x + sqlite3 2.9.4」本身就不成立，`drift_dev` 更进不来：
 
-> 待 spike 验证：`sqlite3_flutter_libs 0.5.42` 在 AGP 9 + `builtInKotlin=false` 下能否编译（批次 12 曾因插件 Kotlin 问题踩坑）。若不通过，回退方案见 §10.3。
+   ```text
+   Because drift_dev >=2.35.1 depends on sqlite3 ^3.0.0 and word_atlas_storage depends on sqlite3 ^2.9.4, drift_dev >=2.35.1 is forbidden.
+   So, because word_atlas_storage depends on drift_dev ^2.35.3, version solving failed.
+   ```
+
+2. 退到唯一兼容 `sqlite3 2.x` 的 `drift_dev 2.31.0`，又撞两处：
+
+   ```text
+   Because word_atlas_storage depends on drift_dev 2.31.0 which depends on cli_util ^0.4.0, cli_util ^0.4.0 is required.
+   And because melos 8.10.1 depends on cli_util >=0.5.0 <0.7.0, melos 8.10.1 is forbidden.
+   ```
+
+   并且 `drift_dev 2.31.0` 约束 `analyzer >=8.1.0 <11.0.0`，工作区是 `analyzer 13.3.0`（`freezed 4.0.1` 要求 `>=13.0.0`）。
+
+3. 查 pub.dev 全量版本表确认：`drift_dev 2.32.0` 起一律 `sqlite3 ^3.0.0`。结论是**「留在 sqlite3 2.x」与「drift 代码生成」在本工作区不可兼得**。
+
+**取舍**：drift 只当 `QueryExecutor` 用——测试走 `NativeDatabase.memory()`，宿主走 `driftDatabase()`（落到 `<appSupport>/offline/offline.sqlite`）；schema 用与 §4 逐字对应的手写 DDL，原因写在 `packages/storage/lib/src/offline/cache_database.dart` 文件头。将来若能接受 `sqlite3 3.x`，补上 `drift_dev` 生成表类即可，表名列名不变、无需迁移。
+
+仍然成立的理由：
+
+1. **构建可重复**：`sqlite3_flutter_libs 0.6.0+eol` 是空包（README 明写「0.6.0 起不再做任何事」），配套的 `sqlite3 3.x` 把原生库获取挪到构建期 hooks（`downloadIntoOutputDirectoryShared`）。方案 A 至少保证 pub 解析与测试阶段离线，边界见 §3.1.1。
+2. **Windows 是一等发布目标**：`release.yml` 有独立 windows job；sqflite 官方不含 Windows，drift 一套 API 覆盖 Android / iOS / macOS / Windows。
+3. **不新增 build_runner 步骤**：没有 `drift_dev`，bootstrap 的 `melos exec build_runner build` 列表不变，也不产生 `drift_schemas/` 迁移快照。
+4. **测试可跑**：`NativeDatabase.memory()` 纯 Dart 单测无需平台通道。
+
+> 已核（推翻批注）：`sqlite3_flutter_libs 0.5.42` 的 `android/` 目录没有任何 Kotlin/Java 源，`build.gradle` 只 `implementation` 引 AAR 装 jniLibs，因此批次 12 踩过的 AGP 9 + `builtInKotlin=false` Kotlin 编译问题不适用于它。
+
+### 3.1.1 构建期联网的真实边界（实测，勿再宣称「全离线」）
+
+`sqlite3_flutter_libs 0.5.42` 不是自包含的下载替代品：
+
+| 平台 | 原生库来源 | 构建期联网 |
+| --- | --- | --- |
+| Android | Maven `eu.simonbinder:sqlite3-native-library:3.52.0` | 是（Maven） |
+| iOS / macOS | CocoaPods `sqlite3 ~> 3.52.0`（含 fts5 / rtree 等 subspec） | 是（CocoaPods） |
+| Windows | `windows/CMakeLists.txt` 的 `FetchContent_Declare` 拉 `https://sqlite.org/2026/sqlite-autoconf-3520000.tar.gz` | 是 |
+| Linux | `linux/CMakeLists.txt` 同样 `FetchContent_Declare` | 是 |
+
+准确口径分两条独立链路：
+
+- **`flutter pub get --offline` 与 `flutter test`：完全离线**。测试进程里 `package:sqlite3 2.x` 的库解析顺序是（`lib/src/ffi/load_library.dart`）
+  - macOS：插件 framework → 进程内符号 → `/usr/lib/libsqlite3.dylib`；
+  - Linux：可执行文件里的插件符号 → `DynamicLibrary.open('libsqlite3.so')`，GitHub Actions 的 `ubuntu-latest`（24.04 镜像）预装 `libsqlite3-dev`，unversioned 软链存在，**CI 的 verify job 无需 `apt install`**；
+  - Windows：`sqlite3.dll` → 系统 `winsqlite3.dll` 回落。
+- **平台构建（含 Windows）：仍与所有插件一样需要联网**。相对 `sqlite3 3.x` hooks 的收益是去掉「pub 解析与测试阶段的下载」，不是平台构建全离线。
+
+> 2026-11 起 `ubuntu-latest` 切 26.04，届时要复核该镜像是否仍预装 `libsqlite3-dev`。
 
 ### 3.2 进度与设置不搬
 
@@ -225,6 +269,17 @@ CREATE TABLE cache_selection (
 - `media.rel_path` 永不越出 `offline/` 根：落盘前做与 `BooksAssetCache` 相同的路径白名单校验。
 - `entry.payload` 存原始 JSON 而非拆表，避免 WordEntry 结构演进时二次迁移；查询需求（等级/话题）由 `word` 表承担。
 
+### 4.1 实施偏差（P0/P1 落地时定稿）
+
+1. **无 codegen**：`drift_dev` 加不进来（§3.1），表定义改为手写 DDL；schema 仍是上面这 8 张表 + 4 个索引，`schemaVersion = 1` 由 `PRAGMA user_version` 承载。drift 只负责执行器与跨平台库路径。
+2. **`evictToLimit` 返回 `EvictionResult`**（`bytesFreed` + `removed: List<MediaRow>`）而不是 `int`：需要把被删行的 `rel_path` 交回调用方删文件，`int` 表达不了。约定仍是「只删行、不碰文件」。
+3. **extras 不建第 9 张表**：`paraphrase` / `confusables` 存 `meta` 的 `extras:<kind>` 键，保持「8 张表」口径；未授权清理是 `DELETE FROM meta WHERE key LIKE 'extras:%'`。授权门控用与 network 包同款注入（`OfflineCacheStore(db, copyrightGate: ...)`，默认读 `ContentPolicy.remoteCopyrightedEnabled`），`putExtras` 第一句即检查，未授权抛 `StateError` 且零写入。
+
+### 4.2 实现坑（后来人必读）
+
+- drift 传给 `beforeOpen` 的是 `_BeforeOpeningExecutor`，**不先 `ensureOpen` 直接 `runCustom`** 会抛 `Bad state: Tried to run an operation without first calling QueryExecutor.ensureOpen()`；`beginTransaction()` 拿到的 `TransactionExecutor` 同理。`CacheDatabase` 已经把这两处包好了，别绕过它直接拿 `executor` 发语句。
+- 损坏的 DB 文件在 `NativeDatabase(file)` 上**不是打开即抛**，而是首个查询抛 `SqliteException`。测试按「异常可捕获且类型明确」断言，不要断言具体消息（SQLite 版本间措辞会变）。
+
 ## 5. 缓存范围模型
 
 三维：**等级 × 媒体类型 × 动作**。
@@ -347,9 +402,16 @@ MemoryCache → SQLite(index/entry) → 网络 → 回填 SQLite
 - 容量：超上限淘汰后 `totalBytes` 收敛。
 - 全仓 14 目录回归 + 三平台构建。
 
-### 10.3 回退预案
+### 10.3 回退预案（spike 结论：不启用）
 
-若 `sqlite3_flutter_libs 0.5.42` 编译失败：改用 `sembast`（纯 Dart，无原生依赖）或 `hive_ce`，代价是失去 SQL 查询能力，需在 `word` 表上用内存索引替代「按等级筛选」。**此回退不会让方案失效，只让查询性能下降。**
+P0/P1 数据层已在 `packages/storage` 跑通（8 表 4 索引、107 条测试全绿、`dart analyze` 零 issue），**未触发回退条件，不切换到 `sembast` / `hive_ce`**。
+
+原预案的两点更正：
+
+- 触发条件不再是「`sqlite3_flutter_libs 0.5.42` 编译失败」：该插件 `android/` 无 Kotlin/Java 源、只引 AAR，AGP 9 的 Kotlin 编译风险不适用（§3.1）。
+- 真正可能先破的是 **Windows / Linux 的 CMake `FetchContent` 在受限网络下拉不到 sqlite.org 的 sqlite3 源码**。若发生，优先**预置 sqlite3 源码缓存**（把 `sqlite-autoconf-3520000.tar.gz` 放进构建机 / CMake 离线目录），而不是换数据库。
+
+只有「`sqlite3` 这条原生链在本仓所有目标平台都不可用」时，才考虑 `sembast` / `hive_ce`：代价是失去 SQL 查询能力，需在 `word` 上用内存索引替代「按等级筛选」，方案不会失效、只是查询性能下降。
 
 ## 11. 验收标准
 
