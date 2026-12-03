@@ -39,6 +39,13 @@
 - 词库：`settings.dataset` 真实生效——core `dataset.dart`/`wordbook.dart`、storage 进度键 `word-atlas:v2:<datasetId>` 与 `switchDataset`、network `LocalAtlasSource`、Me 导入/即时切换（私有库空则拒绝）。备份仍只含当前词库。
 - 验收基线：252 条测试（analyze 0 issue）；文档 `docs/verification.md` §6。
 
+## 进度持久化与备份不变量（2026-12-03 起）
+- 进度键固定为 `word-atlas:v2:<datasetId>`；**`progress.datasetId` 必须始终等于 `progressDatasetId(settings.dataset)`**。两者错位会导致 `saveProgress` 写到 A 键、启动 `load()` 读 B 键 —— 表现为「导入的进度重启后消失」并覆盖另一词库。`switchDataset` 与 `importBackup` 都必须在提交前对齐该字段。
+- 单库备份导入语义：**一律并入当前词库**（`datasetId` 对齐、`settings.dataset` 保留用户当前选择），不再隐式切换词库；跨库时 UI 用 `LocalProgressStore.inspectBackup` + `decideBackupImport` 弹确认。
+- 备份契约：`app='word-atlas'`、外层 `version=2`、`progress.version=2`；缺这些字段视为旧格式兼容读取；不支持版本一律拒绝且**拒绝时零改动**（内存 + 磁盘）。
+- core `progress_guard.dart` 是版本门禁唯一入口（`ProgressVersionStatus` / `tryParseProgress`）；`load()` 与 `me_controller._backupKind` 尚未接入，属已知待办。
+- 测试必须断言真实 `SharedPreferences` 键（`word-atlas:v2:word-atlas-open` / `-private`），不能只断言内存对象。
+
 ## 已落地能力（2026-12-01 P5 追加）
 - Today：话题磁贴（`topic_tiles.dart` + Atlas `?topic=` 深链）、`TeaserStrip` 今日新词缩略图、`TodayState.recentMistakes` 已删。
 - ui_kit：`StarlightSplashGate` 星光开场（`AppSettings.splashDate` 每日一次；`splashStarPositions` 确定性布局），Today 点星按计划词序开词卡。
