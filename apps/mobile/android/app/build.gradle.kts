@@ -17,7 +17,7 @@ val keystoreProperties = Properties().apply {
 val hasReleaseSigning = keystoreProperties.getProperty("storeFile")?.isNotBlank() == true
 
 android {
-    namespace = "com.example.word_atlas_mobile"
+    namespace = "com.skeyboy.wordAtlasMobile"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.word_atlas_mobile"
+        applicationId = "com.skeyboy.wordAtlasMobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

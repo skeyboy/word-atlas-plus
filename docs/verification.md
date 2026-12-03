@@ -308,7 +308,7 @@ dart test test/atlas_flow_test.dart
 - 统一变量与观察命令：
 
 ```bash
-PKG=com.example.word_atlas_mobile
+PKG=com.skeyboy.wordAtlasMobile
 # 前台服务状态：重点看 isForeground / foregroundServiceType / startRequested
 adb shell dumpsys activity services $PKG | grep -i -A12 audioservice
 # 媒体会话状态：重点看 state=PlaybackState {state=3(PLAYING)/2(PAUSED)}

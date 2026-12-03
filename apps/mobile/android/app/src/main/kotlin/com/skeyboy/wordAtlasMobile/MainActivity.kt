@@ -1,4 +1,4 @@
-package com.example.word_atlas_mobile
+package com.skeyboy.wordAtlasMobile
 
 import com.ryanheise.audioservice.AudioServiceActivity
 

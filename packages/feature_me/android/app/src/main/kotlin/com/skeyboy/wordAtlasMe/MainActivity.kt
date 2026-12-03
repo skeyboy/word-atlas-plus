@@ -1,4 +1,4 @@
-package com.example.word_atlas_me
+package com.skeyboy.wordAtlasMe
 
 import io.flutter.embedding.android.FlutterActivity
 

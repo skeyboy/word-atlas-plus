@@ -8,7 +8,7 @@
 PRODUCT_NAME = Word Atlas
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.wordAtlasDesktop
+PRODUCT_BUNDLE_IDENTIFIER = com.skeyboy.wordAtlasDesktop
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 skeyboy. All rights reserved.
