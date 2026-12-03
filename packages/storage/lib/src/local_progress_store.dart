@@ -4,6 +4,69 @@ import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:word_atlas_core/core.dart';
 
+/// 备份的种类。
+enum BackupKind {
+  /// JSON 非法或校验不通过。
+  invalid,
+
+  /// 单库备份（含 `progress` 段）。
+  single,
+
+  /// 分组备份（含 `progresses` 段）。
+  grouped,
+}
+
+/// [LocalProgressStore.inspectBackup] 的只读检查结果。
+class BackupInspection {
+  const BackupInspection({
+    required this.kind,
+    this.sourceDatasetId,
+    this.cardCount = 0,
+    this.datasetIds = const <String>[],
+    this.datasetMismatch = false,
+  });
+
+  /// 备份种类。
+  final BackupKind kind;
+
+  /// 仅 [BackupKind.single] 有值：备份 `progress.datasetId`，缺失为 null。
+  final String? sourceDatasetId;
+
+  /// 仅 [BackupKind.single] 有意义：`progress.cards` 的条目数，缺失为 0。
+  final int cardCount;
+
+  /// 仅 [BackupKind.grouped] 有值：分组里的 datasetId，按字典序排序。
+  final List<String> datasetIds;
+
+  /// single 备份且来源词库与当前词库不一致（跨库导入提示）。
+  final bool datasetMismatch;
+
+  bool get isValid => kind != BackupKind.invalid;
+  bool get isGrouped => kind == BackupKind.grouped;
+}
+
+/// 内部解析结果：校验通过后的备份内容。
+class _BackupParse {
+  const _BackupParse.grouped(this.settings, this.grouped)
+      : single = null,
+        singleJson = null;
+
+  const _BackupParse.single(this.settings, this.single, this.singleJson)
+      : grouped = null;
+
+  /// 备份中的 settings 段；缺失为 null。
+  final AppSettings? settings;
+
+  /// 分组备份：datasetId → 已解析并对齐 key 的进度。
+  final Map<String, Progress>? grouped;
+
+  /// 单库备份：已解析的进度。
+  final Progress? single;
+
+  /// 单库备份的原始 progress JSON（供 inspectBackup 读取缺失字段）。
+  final Map<String, dynamic>? singleJson;
+}
+
 /// 基于 shared_preferences 的本地进度存储，JSON 直接对应备份格式。
 /// 宿主 App 启动时调用 [initialize]。
 @LazySingleton(as: ProgressStore)
@@ -168,79 +231,130 @@ class LocalProgressStore implements ProgressStore {
   static bool _versionPresentAndUnsupported(Map<String, dynamic> json) =>
       json.containsKey('version') && json['version'] != 2;
 
-  /// 导入备份，兼容单库（`progress`）与分组（`progresses`）两种格式。
-  ///
-  /// 校验参考仓库 v2 契约：`app` / 外层 `version` / `progress.version`
+  /// 共享的备份解析与校验：`app` / 外层 `version` / `progress.version`
   /// 只要“存在”就必须是认可的值（app=word-atlas、version=2），
   /// 缺失时兼容旧 Flutter 备份；`exported` / `exportedAt` 只是元信息。
-  /// 所有校验与解析都在提交之前完成，拒绝时内存状态与磁盘均不被改动。
+  /// 所有校验与解析都在返回结果前完成；返回 null 表示校验失败。
   ///
-  /// 分组格式会按 key 写回各自的词库键（未知 datasetId 也接受），
-  /// 并把内存进度切到当前 `settings.dataset` 对应的那份；缺失时保持不变。
-  /// 分组写盘是异步的，需要落盘完成请用 [importAndSave]。
-  @override
-  bool importBackup(String json) {
+  /// 含 `progresses` 视为分组（非法则拒绝），否则含 `progress` 视为单库，
+  /// 两者都没有视为非法。此方法只读，不改任何内存状态。
+  _BackupParse? _parseBackup(String json) {
     final Map<String, dynamic> root;
     try {
       root = jsonDecode(json) as Map<String, dynamic>;
     } catch (_) {
-      return false;
+      return null;
     }
 
-    // 先校验、后提交：以下任何一处失败都不能触碰现有进度与设置。
-    if (root.containsKey('app') && root['app'] != 'word-atlas') return false;
-    if (_versionPresentAndUnsupported(root)) return false;
+    if (root.containsKey('app') && root['app'] != 'word-atlas') return null;
+    if (_versionPresentAndUnsupported(root)) return null;
 
     final rawSettings = root['settings'];
     if (rawSettings != null && rawSettings is! Map<String, dynamic>) {
-      return false;
+      return null;
     }
     final AppSettings? settings;
     try {
       settings =
           rawSettings == null ? null : AppSettings.fromJson(rawSettings);
     } catch (_) {
-      return false;
+      return null;
     }
 
     final progresses = root['progresses'];
     if (progresses != null) {
-      if (progresses is! Map<String, dynamic>) return false;
-      // 空分组与版本/app 校验一样属于拒绝：不重置计数、不写盘。
-      if (progresses.isEmpty) return false;
+      if (progresses is! Map<String, dynamic>) return null;
+      // 空分组与版本/app 校验一样属于拒绝。
+      if (progresses.isEmpty) return null;
       final parsed = <String, Progress>{};
       try {
         for (final entry in progresses.entries) {
           final value = entry.value;
-          if (value is! Map<String, dynamic>) return false;
-          if (_versionPresentAndUnsupported(value)) return false;
+          if (value is! Map<String, dynamic>) return null;
+          if (_versionPresentAndUnsupported(value)) return null;
           parsed[entry.key] =
               Progress.fromJson(value).copyWith(datasetId: entry.key);
         }
       } catch (_) {
-        return false;
+        return null;
       }
-      if (settings != null) _settings = settings;
-      _importedDatasets = parsed.length;
-      _groupedImport = true;
-      _pendingWrites = _writeDatasets(parsed);
-      final current = progressDatasetId(_settings.dataset);
-      final restored = parsed[current];
-      if (restored != null) _progress = restored;
-      return true;
+      return _BackupParse.grouped(settings, parsed);
     }
 
     final p = root['progress'];
-    if (p is! Map<String, dynamic>) return false;
-    if (_versionPresentAndUnsupported(p)) return false;
+    if (p is! Map<String, dynamic>) return null;
+    if (_versionPresentAndUnsupported(p)) return null;
     final Progress progress;
     try {
       progress = Progress.fromJson(p);
     } catch (_) {
-      return false;
+      return null;
     }
-    if (settings != null) _settings = settings;
-    _progress = progress;
+    return _BackupParse.single(settings, progress, p);
+  }
+
+  /// 只读检查备份：判定种类、来源词库与卡片数，供导入前 UI 提示。
+  ///
+  /// 与 [importBackup] 使用相同的校验口径；绝不修改内存状态、绝不写盘。
+  BackupInspection inspectBackup(String json) {
+    final parsed = _parseBackup(json);
+    if (parsed == null) {
+      return const BackupInspection(kind: BackupKind.invalid);
+    }
+    final grouped = parsed.grouped;
+    if (grouped != null) {
+      final ids = grouped.keys.toList()..sort();
+      return BackupInspection(kind: BackupKind.grouped, datasetIds: ids);
+    }
+    final progressJson = parsed.singleJson!;
+    final rawDatasetId = progressJson['datasetId'];
+    final sourceDatasetId = rawDatasetId is String ? rawDatasetId : null;
+    final cards = progressJson['cards'];
+    final cardCount = cards is Map ? cards.length : 0;
+    return BackupInspection(
+      kind: BackupKind.single,
+      sourceDatasetId: sourceDatasetId,
+      cardCount: cardCount,
+      datasetMismatch:
+          sourceDatasetId != null && sourceDatasetId != _progress.datasetId,
+    );
+  }
+
+  /// 导入备份，兼容单库（`progress`）与分组（`progresses`）两种格式。
+  ///
+  /// 校验参考仓库 v2 契约（见 [_parseBackup]）。
+  /// 所有校验与解析都在提交之前完成，拒绝时内存状态与磁盘均不被改动。
+  ///
+  /// 单库格式一律并入当前词库：`datasetId` 强制对齐当前进度，
+  /// 备份 settings 除 `dataset` 外的字段被采纳但词库选择保持不变，
+  /// 因此写盘键与启动读盘键始终一致。
+  ///
+  /// 分组格式会按 key 写回各自的词库键（未知 datasetId 也接受），
+  /// 并把内存进度切到当前 `settings.dataset` 对应的那份；缺失时保持不变。
+  /// 分组写盘是异步的，需要落盘完成请用 [importAndSave]。
+  @override
+  bool importBackup(String json) {
+    final parsed = _parseBackup(json);
+    if (parsed == null) return false;
+
+    final grouped = parsed.grouped;
+    if (grouped != null) {
+      if (parsed.settings != null) _settings = parsed.settings!;
+      _importedDatasets = grouped.length;
+      _groupedImport = true;
+      _pendingWrites = _writeDatasets(grouped);
+      final current = progressDatasetId(_settings.dataset);
+      final restored = grouped[current];
+      if (restored != null) _progress = restored;
+      return true;
+    }
+
+    // 单库导入并入当前词库：先记住当前 datasetId，再提交。
+    final currentDatasetId = _progress.datasetId;
+    if (parsed.settings != null) {
+      _settings = parsed.settings!.copyWith(dataset: _settings.dataset);
+    }
+    _progress = parsed.single!.copyWith(datasetId: currentDatasetId);
     _importedDatasets = 1;
     _groupedImport = false;
     return true;
