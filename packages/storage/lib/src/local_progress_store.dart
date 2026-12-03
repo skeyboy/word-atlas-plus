@@ -105,6 +105,20 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
   /// 当前打开词库的只读原因；非 none 时所有写路径短路，磁盘零改动。
   ProgressReadOnlyReason _readOnly = ProgressReadOnlyReason.none;
 
+  /// 最近一次分组导出跳过的词库键（版本不支持/畸形/解析失败）。
+  List<String> _lastExportSkippedDatasetIds = const <String>[];
+
+  /// 最近一次分组导出跳过原因：datasetId → 版本状态名或 `parseFailed`。
+  Map<String, String> _lastExportSkippedReasons = const <String, String>{};
+
+  /// 最近一次 [exportAllBackups] 跳过的词库键（只读快照）。
+  List<String> get lastExportSkippedDatasetIds =>
+      List<String>.unmodifiable(_lastExportSkippedDatasetIds);
+
+  /// 最近一次 [exportAllBackups] 的跳过原因（只读快照）。
+  Map<String, String> get lastExportSkippedReasons =>
+      Map<String, String>.unmodifiable(_lastExportSkippedReasons);
+
   @override
   Progress get progress => _progress;
 
@@ -233,22 +247,41 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
   @override
   String exportAllBackups() {
     final progresses = <String, dynamic>{};
+    final skippedIds = <String>[];
+    final skippedReasons = <String, String>{};
     final prefs = _prefs;
     if (prefs != null) {
       for (final id in _knownDatasetIds) {
         final raw = prefs.getString(_keyFor(id));
         if (raw == null) continue;
-        try {
-          final json = jsonDecode(raw);
-          if (json is! Map<String, dynamic>) continue;
-          // 先验证可解析，避免把损坏的键写进备份。
-          Progress.fromJson(json);
-          progresses[id] = <String, dynamic>{...json, 'session': null};
-        } catch (_) {
+        final decoded = _decodeOrNull(raw);
+        final status = progressVersionStatus(decoded);
+        // 版本门禁与导入端口径一致：只导出当前版本与无版本的旧格式。
+        // 高版本/畸形原文若原样写入 progresses，导入端会整包拒绝。
+        if (status != ProgressVersionStatus.supported &&
+            status != ProgressVersionStatus.legacyNoVersion) {
+          skippedIds.add(id);
+          skippedReasons[id] = status.name;
           continue;
         }
+        if (decoded is! Map<String, dynamic>) {
+          skippedIds.add(id);
+          skippedReasons[id] = ProgressVersionStatus.malformed.name;
+          continue;
+        }
+        // 先验证可解析，避免把损坏的键写进备份。
+        try {
+          Progress.fromJson(decoded);
+        } catch (_) {
+          skippedIds.add(id);
+          skippedReasons[id] = 'parseFailed';
+          continue;
+        }
+        progresses[id] = <String, dynamic>{...decoded, 'session': null};
       }
     }
+    _lastExportSkippedDatasetIds = skippedIds;
+    _lastExportSkippedReasons = skippedReasons;
     final exported = DateTime.now().toIso8601String();
     return jsonEncode({
       'app': 'word-atlas',
@@ -259,6 +292,9 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
       'kind': 'grouped',
       'progresses': progresses,
       'settings': _settings.toJson(),
+      // 新增元信息：跳过项对外可见，导入端忽略未知字段，兼容既有备份。
+      'skippedDatasetIds': skippedIds,
+      'skippedReasons': skippedReasons,
     });
   }
 
