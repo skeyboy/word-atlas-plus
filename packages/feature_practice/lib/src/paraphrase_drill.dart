@@ -47,7 +47,9 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
       data: (levels) {
         final usable = _usable(levels);
         if (_view != _ParaView.map) {
-          final level = _levelIndex < usable.length ? usable[_levelIndex] : null;
+          final level = _levelIndex < usable.length
+              ? usable[_levelIndex]
+              : null;
           if (level == null || _run == null) return _empty(t);
           return _view == _ParaView.run
               ? _runView(t, level)
@@ -60,38 +62,40 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
   }
 
   Widget _empty(Translations t) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.swap_horiz_outlined,
-                size: 40,
-                color: Theme.of(context).colorScheme.outline,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                t.practice.paraphraseNoData,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _stars(int count, {double size = 22}) => Row(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (var i = 0; i < 3; i++)
-            Icon(
-              i < count ? Icons.star : Icons.star_border,
-              size: size,
-              color: i < count ? AppColors.goldDeep : AppColors.muted,
-            ),
+          Icon(
+            Icons.swap_horiz_outlined,
+            size: 40,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.practice.paraphraseNoData,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
         ],
-      );
+      ),
+    ),
+  );
+
+  Widget _stars(int count, {double size = 22}) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < 3; i++)
+        Icon(
+          i < count ? Icons.star : Icons.star_border,
+          size: size,
+          color: i < count
+              ? AppPalette.of(context).accentText
+              : AppPalette.of(context).muted,
+        ),
+    ],
+  );
 
   Widget _mapView(Translations t, List<ParaphraseLevel> levels) {
     final drills = ref.read(progressStoreProvider).progress.drills;
@@ -241,10 +245,7 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
                   ),
                   if (question.note.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(
-                      question.note,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    Text(question.note, style: theme.textTheme.bodySmall),
                   ],
                 ],
               ],
@@ -253,43 +254,43 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
         ),
         const SizedBox(height: 14),
         ...options.asMap().entries.map(
-              (entry) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: run.checked
-                        ? (entry.key == paraphraseCorrectIndex(question)
-                              ? theme.colorScheme.primaryContainer
-                              : theme.colorScheme.errorContainer)
-                        : null,
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                  ),
-                  onPressed: run.checked
-                      ? null
-                      : () => setState(() => _run = run.select(entry.key)),
-                  child: Row(
-                    children: [
-                      Text(
-                        '${entry.key + 1}. ${entry.value}',
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                      if (run.currentSelection == entry.key) ...[
-                        const Spacer(),
-                        Icon(
-                          Icons.radio_button_checked,
-                          size: 18,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ],
-                    ],
-                  ),
+          (entry) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: run.checked
+                    ? (entry.key == paraphraseCorrectIndex(question)
+                          ? theme.colorScheme.primaryContainer
+                          : theme.colorScheme.errorContainer)
+                    : null,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
                 ),
               ),
+              onPressed: run.checked
+                  ? null
+                  : () => setState(() => _run = run.select(entry.key)),
+              child: Row(
+                children: [
+                  Text(
+                    '${entry.key + 1}. ${entry.value}',
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                  if (run.currentSelection == entry.key) ...[
+                    const Spacer(),
+                    Icon(
+                      Icons.radio_button_checked,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ],
+                ],
+              ),
             ),
+          ),
+        ),
         const SizedBox(height: 8),
         if (!run.checked)
           FilledButton.icon(
@@ -310,10 +311,7 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
             ),
           ),
         const SizedBox(height: 12),
-        Text(
-          t.practice.paraphraseNote,
-          style: theme.textTheme.bodySmall,
-        ),
+        Text(t.practice.paraphraseNote, style: theme.textTheme.bodySmall),
       ],
     );
   }
@@ -326,7 +324,9 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
     }
     if (_saving) return;
     setState(() => _saving = true);
-    await ref.read(specialtyDrillWriterProvider).write(
+    await ref
+        .read(specialtyDrillWriterProvider)
+        .write(
           paraphraseDrillKey(level.word),
           correct: run.correctCount,
           total: run.total,
@@ -391,14 +391,17 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
             }),
             icon: const Icon(Icons.replay),
             label: Text(
-              t.practice.paraphraseRetryWrong
-                  .replaceAll('{n}', '${run.wrongIndices.length}'),
+              t.practice.paraphraseRetryWrong.replaceAll(
+                '{n}',
+                '${run.wrongIndices.length}',
+              ),
             ),
           ),
         if (hasNext) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => _openLevel(_levelIndex + 1, levels[_levelIndex + 1]),
+            onPressed: () =>
+                _openLevel(_levelIndex + 1, levels[_levelIndex + 1]),
             icon: const Icon(Icons.arrow_forward),
             label: Text(t.practice.paraphraseNext),
           ),

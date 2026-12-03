@@ -18,7 +18,10 @@ class StreakPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final target = max(1, state.answeredTarget);
     final ratio = (state.todayAnswered / target).clamp(0.0, 1.0);
-    final scale = max(40, state.weekBars.fold<int>(0, (m, b) => max(m, b.answered)));
+    final scale = max(
+      40,
+      state.weekBars.fold<int>(0, (m, b) => max(m, b.answered)),
+    );
 
     return Card(
       child: Padding(
@@ -52,8 +55,15 @@ class StreakPanel extends StatelessWidget {
                         center: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('${state.todayAnswered}', style: theme.textTheme.titleMedium),
-                            Text('/$target', style: theme.textTheme.bodySmall, maxLines: 1),
+                            Text(
+                              '${state.todayAnswered}',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            Text(
+                              '/$target',
+                              style: theme.textTheme.bodySmall,
+                              maxLines: 1,
+                            ),
                           ],
                         ),
                       ),
@@ -80,7 +90,9 @@ class StreakPanel extends StatelessWidget {
                 _MiniStat(value: '${state.mastered}', label: t.me.mastered),
                 _MiniStat(
                   value: '${state.totalWords}',
-                  label: Localizations.localeOf(context).languageCode == 'zh' ? '全部词汇' : 'All words',
+                  label: Localizations.localeOf(context).languageCode == 'zh'
+                      ? '全部词汇'
+                      : 'All words',
                 ),
               ],
             ),
@@ -116,8 +128,8 @@ class StreakPanel extends StatelessWidget {
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         color: bar.isToday
-                            ? AppColors.gold
-                            : AppColors.gold.withValues(alpha: 0.35),
+                            ? AppPalette.of(context).accent
+                            : AppPalette.of(context).accentSoft,
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
@@ -126,7 +138,9 @@ class StreakPanel extends StatelessWidget {
                       _weekday(bar.day.weekday, zh: zh),
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 10,
-                        color: bar.isToday ? AppColors.gold : null,
+                        color: bar.isToday
+                            ? AppPalette.of(context).accentText
+                            : null,
                       ),
                       maxLines: 1,
                     ),
@@ -161,7 +175,12 @@ class _MiniStat extends StatelessWidget {
         children: [
           Text(value, style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text(label, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );

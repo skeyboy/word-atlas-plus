@@ -23,8 +23,9 @@ class MePage extends ConsumerWidget {
     final stats = ref.watch(meStatsProvider);
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final maxF =
-        stats.forecast.isEmpty ? 0 : stats.forecast.reduce((a, b) => a > b ? a : b);
+    final maxF = stats.forecast.isEmpty
+        ? 0
+        : stats.forecast.reduce((a, b) => a > b ? a : b);
 
     return Scaffold(
       appBar: AppBar(title: Text(t.me.title)),
@@ -38,17 +39,22 @@ class MePage extends ConsumerWidget {
                   child: StatCard(
                     value: '${stats.streak} ${t.me.days}',
                     label: t.me.streak,
-                    color: AppColors.success,
+                    color: AppPalette.of(context).success,
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: StatCard(value: '${stats.learned}', label: t.me.learned)),
+                Expanded(
+                  child: StatCard(
+                    value: '${stats.learned}',
+                    label: t.me.learned,
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: StatCard(
                     value: '${stats.mastered}',
                     label: t.me.mastered,
-                    color: AppColors.gold,
+                    color: AppPalette.of(context).accentText,
                   ),
                 ),
               ],
@@ -65,7 +71,12 @@ class MePage extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: StatCard(value: '${stats.minutes}', label: t.me.minutes)),
+                Expanded(
+                  child: StatCard(
+                    value: '${stats.minutes}',
+                    label: t.me.minutes,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 20),
@@ -117,8 +128,13 @@ class MePage extends ConsumerWidget {
   }
 
   /// 未来 7 天复习柱状预测。
-  Widget _forecastCard(BuildContext context, Translations t, MeStats stats,
-      int maxF, DateTime today) {
+  Widget _forecastCard(
+    BuildContext context,
+    Translations t,
+    MeStats stats,
+    int maxF,
+    DateTime today,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -127,18 +143,22 @@ class MePage extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: maxF == 0
-                ? Text(t.me.forecastEmpty, style: Theme.of(context).textTheme.bodySmall)
+                ? Text(
+                    t.me.forecastEmpty,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
                 : Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       for (var i = 0; i < stats.forecast.length; i++)
                         _forecastColumn(
+                          context,
                           i == 0
                               ? t.me.today
                               : i == 1
-                                  ? t.me.tomorrow
-                                  : '${today.add(Duration(days: i)).month}/${today.add(Duration(days: i)).day}',
+                              ? t.me.tomorrow
+                              : '${today.add(Duration(days: i)).month}/${today.add(Duration(days: i)).day}',
                           stats.forecast[i],
                           maxF,
                         ),
@@ -150,7 +170,7 @@ class MePage extends ConsumerWidget {
     );
   }
 
-  Widget _forecastColumn(String label, int n, int maxF) {
+  Widget _forecastColumn(BuildContext context, String label, int n, int maxF) {
     return Column(
       children: [
         SizedBox(
@@ -158,7 +178,9 @@ class MePage extends ConsumerWidget {
           height: 12 + (maxF == 0 ? 0.0 : n / maxF) * 70,
           child: Container(
             decoration: BoxDecoration(
-              color: n == 0 ? AppColors.muted.withValues(alpha: 0.3) : AppColors.gold,
+              color: n == 0
+                  ? AppPalette.of(context).muted.withValues(alpha: 0.3)
+                  : AppPalette.of(context).accentText,
               borderRadius: BorderRadius.circular(6),
             ),
           ),
@@ -171,6 +193,8 @@ class MePage extends ConsumerWidget {
 
   void _showTip(BuildContext context, String message) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 }

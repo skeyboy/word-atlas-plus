@@ -89,7 +89,7 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                         child: StatCard(
                           value: '${s.learned}',
                           label: t.me.learned,
-                          color: AppColors.gold,
+                          color: AppPalette.of(context).accentText,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -97,7 +97,7 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                         child: StatCard(
                           value: '${s.mastered}',
                           label: t.me.mastered,
-                          color: AppColors.success,
+                          color: AppPalette.of(context).success,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -112,58 +112,64 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                 ),
               ),
             ],
-          Expanded(
-            child: _GalaxyCanvas(
-              state: s,
-              showHud: widget.showHud,
-              focusIds: widget.focusIds,
-              onTopicTap: (topic) => _showTopic(context, s, topic, t),
-              onStarTap: widget.onWordTap == null
-                  ? null
-                  : (star) => widget.onWordTap!(star.id),
-              onConstellationTap: () => _revealConstellationPanel(),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: ContentWidth(
-              child: ConstellationPanel(
-                constellations: constellations,
-                expanded: _constellationExpanded,
-                highlighted: _panelHighlighted,
-                onToggle: _toggleConstellationPanel,
-                onShare: _posterSharing
+            Expanded(
+              child: _GalaxyCanvas(
+                state: s,
+                showHud: widget.showHud,
+                focusIds: widget.focusIds,
+                onTopicTap: (topic) => _showTopic(context, s, topic, t),
+                onStarTap: widget.onWordTap == null
                     ? null
-                    : (c) => _shareConstellationPoster(
+                    : (star) => widget.onWordTap!(star.id),
+                onConstellationTap: () => _revealConstellationPanel(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: ContentWidth(
+                child: ConstellationPanel(
+                  constellations: constellations,
+                  expanded: _constellationExpanded,
+                  highlighted: _panelHighlighted,
+                  onToggle: _toggleConstellationPanel,
+                  onShare: _posterSharing
+                      ? null
+                      : (c) => _shareConstellationPoster(
                           context,
                           s,
                           constellations,
                           c,
                           t,
                         ),
-              ),
-            ),
-          ),
-          if (widget.showStats) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: ContentWidth(
-                child: Column(
-                  children: [
-                    Text(t.galaxy.hint, style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${t.galaxy.learned.replaceAll('{n}', '${s.learned}')}'
-                      '  ·  '
-                      '${t.galaxy.mastered.replaceAll('{n}', '${s.mastered}')}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ],
                 ),
               ),
             ),
+            if (widget.showStats) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: ContentWidth(
+                  child: Column(
+                    children: [
+                      Text(
+                        t.galaxy.hint,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${t.galaxy.learned.replaceAll('{n}', '${s.learned}')}'
+                        '  ·  '
+                        '${t.galaxy.mastered.replaceAll('{n}', '${s.mastered}')}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
         );
       },
     );
@@ -212,8 +218,10 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
             .replaceAll('{i}', '${index + 1}')
             .replaceAll('{n}', '${constellations.length}'),
         name: c.name,
-        progressLabel:
-            t.galaxy.posterProgress.replaceAll('{p}', '${layout.progressPercent}'),
+        progressLabel: t.galaxy.posterProgress.replaceAll(
+          '{p}',
+          '${layout.progressPercent}',
+        ),
         footer: t.galaxy.constellationHint,
         brand: '词光 Word Atlas',
         accent: theme.colorScheme.primary,
@@ -227,15 +235,15 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
         text: t.galaxy.constellationShare.replaceAll('{name}', c.name),
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t.galaxy.shareDone)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(t.galaxy.shareDone)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t.galaxy.shareFailed)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(t.galaxy.shareFailed)));
       }
     } finally {
       if (mounted) setState(() => _posterSharing = false);
@@ -254,16 +262,18 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
     String p2(int v) => v.toString().padLeft(2, '0');
     final stamp =
         '${now.year}${p2(now.month)}${p2(now.day)}-${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
-    await SharePlus.instance.share(ShareParams(
-      text: text,
-      files: [
-        XFile.fromData(
-          bytes,
-          mimeType: 'image/png',
-          name: 'word-atlas-$slug-$stamp.png',
-        ),
-      ],
-    ));
+    await SharePlus.instance.share(
+      ShareParams(
+        text: text,
+        files: [
+          XFile.fromData(
+            bytes,
+            mimeType: 'image/png',
+            name: 'word-atlas-$slug-$stamp.png',
+          ),
+        ],
+      ),
+    );
   }
 
   /// 文件名 slug：仅保留字母数字，中文等退化为连字符；全失效用 constellation。
@@ -308,7 +318,10 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(topic.label, style: Theme.of(context).textTheme.titleMedium),
+                    child: Text(
+                      topic.label,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
                 ],
               ),
@@ -319,7 +332,7 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                     child: StatCard(
                       value: '${topic.learned}/${topic.total}',
                       label: t.me.learned,
-                      color: AppColors.gold,
+                      color: AppPalette.of(context).accentText,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -327,7 +340,7 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                     child: StatCard(
                       value: '${topic.mastered}',
                       label: t.me.mastered,
-                      color: AppColors.success,
+                      color: AppPalette.of(context).success,
                     ),
                   ),
                 ],
@@ -342,7 +355,9 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
               const SizedBox(height: 18),
               if (words.isNotEmpty) ...[
                 SectionHeader(title: topic.label),
-                ...words.take(6).map(
+                ...words
+                    .take(6)
+                    .map(
                       (star) => ListTile(
                         dense: true,
                         leading: Icon(
@@ -353,11 +368,19 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
                           },
                           size: 18,
                           color: star.status == StarStatus.mastered
-                              ? AppColors.gold
+                              ? AppPalette.of(context).accentText
                               : _topicColor(topic.index),
                         ),
-                        title: Text(star.word, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(star.zh, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          star.word,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          star.zh,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         trailing: const Icon(Icons.chevron_right, size: 16),
                         onTap: onWordTap == null
                             ? null
@@ -578,9 +601,7 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
                           ),
                           child: Text(
                             t.galaxy.selected.replaceAll('{word}', star.word),
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: Colors.white),
                           ),
                         ),
@@ -590,7 +611,11 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
                 },
               ),
               if (widget.showHud)
-                _buildHud(context, _size.width <= 400, Translations.of(context)),
+                _buildHud(
+                  context,
+                  _size.width <= 400,
+                  Translations.of(context),
+                ),
             ],
           ),
         );
@@ -602,24 +627,23 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
 
   /// HUD 背景：主题 surface 0.85 不透明度，深浅主题均可读。
   BoxDecoration _hudDecoration(ThemeData theme) => BoxDecoration(
-        color: theme.colorScheme.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(16),
-      );
+    color: theme.colorScheme.surface.withValues(alpha: 0.85),
+    borderRadius: BorderRadius.circular(16),
+  );
 
   Widget _hudButton(
     BuildContext context, {
     required IconData icon,
     required String label,
     VoidCallback? onPressed,
-  }) =>
-      Semantics(
-        button: true,
-        label: label,
-        child: Tooltip(
-          message: label,
-          child: IconButton(icon: Icon(icon), onPressed: onPressed),
-        ),
-      );
+  }) => Semantics(
+    button: true,
+    label: label,
+    child: Tooltip(
+      message: label,
+      child: IconButton(icon: Icon(icon), onPressed: onPressed),
+    ),
+  );
 
   /// 宽屏：右上竖排（缩放组 + 随机已学），右下单颗分享。
   /// 窄屏（≤400px）：收成两行，避免遮挡话题标签。
@@ -678,8 +702,7 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       label: t.galaxy.constellationProgress
           .replaceAll('{x}', '$lit')
           .replaceAll('{n}', '${constellations.length}'),
-      onPressed:
-          constellations.isEmpty ? null : widget.onConstellationTap,
+      onPressed: constellations.isEmpty ? null : widget.onConstellationTap,
     );
 
     Widget content;
@@ -693,11 +716,10 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
           Container(
             padding: const EdgeInsets.all(4),
             decoration: _hudDecoration(theme),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              random,
-              share,
-              constellation,
-            ]),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [random, share, constellation],
+            ),
           ),
         ],
       );
@@ -733,20 +755,16 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       alignment: Alignment.topRight,
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Semantics(
-          container: true,
-          label: t.galaxy.hud,
-          child: content,
-        ),
+        child: Semantics(container: true, label: t.galaxy.hud, child: content),
       ),
     );
   }
 
   /// 缩放边界禁用：包一层 IgnorePointer + 半透明图标提示。
   Widget _withDisabled(Widget button, bool enabled) => IgnorePointer(
-        ignoring: !enabled,
-        child: Opacity(opacity: enabled ? 1 : 0.38, child: button),
-      );
+    ignoring: !enabled,
+    child: Opacity(opacity: enabled ? 1 : 0.38, child: button),
+  );
 
   Widget _buildRandomButton(BuildContext context, Translations t) {
     final learnedIds = widget.state.stars
@@ -856,26 +874,28 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       String p2(int v) => v.toString().padLeft(2, '0');
       final stamp =
           '${now.year}${p2(now.month)}${p2(now.day)}-${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
-      await SharePlus.instance.share(ShareParams(
-        text: t.galaxy.shareText.replaceAll('{n}', '${widget.state.learned}'),
-        files: [
-          XFile.fromData(
-            bytes,
-            mimeType: 'image/png',
-            name: 'word-atlas-galaxy-$stamp.png',
-          ),
-        ],
-      ));
+      await SharePlus.instance.share(
+        ShareParams(
+          text: t.galaxy.shareText.replaceAll('{n}', '${widget.state.learned}'),
+          files: [
+            XFile.fromData(
+              bytes,
+              mimeType: 'image/png',
+              name: 'word-atlas-galaxy-$stamp.png',
+            ),
+          ],
+        ),
+      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t.galaxy.shareDone)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(t.galaxy.shareDone)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t.galaxy.shareFailed)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(t.galaxy.shareFailed)));
       }
     } finally {
       image?.dispose();
@@ -1001,7 +1021,10 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
     if (size.width <= 0 || size.height <= 0) return;
 
     // 第一段：选中；第二段：打开词卡。
-    final star = _pickStar(pos, radiusPx: kind == PointerDeviceKind.mouse ? 16 : 26);
+    final star = _pickStar(
+      pos,
+      radiusPx: kind == PointerDeviceKind.mouse ? 16 : 26,
+    );
     if (star != null) {
       _clearResetPending();
       if (_selectedId.value == star.id) {
@@ -1283,8 +1306,7 @@ class _GalaxyPainter extends CustomPainter {
 
     // 话题名标在簇中心下方。
     for (final topic in state.topics) {
-      final glowCenter =
-          Offset(topic.cx * size.width, topic.cy * size.height);
+      final glowCenter = Offset(topic.cx * size.width, topic.cy * size.height);
       final painter = TextPainter(
         text: TextSpan(
           text: topic.label,
@@ -1318,4 +1340,5 @@ class _GalaxyPainter extends CustomPainter {
       old.breath.value != breath.value;
 }
 
-Color _topicColor(int index) => Colors.primaries[index % Colors.primaries.length];
+Color _topicColor(int index) =>
+    Colors.primaries[index % Colors.primaries.length];

@@ -24,7 +24,11 @@ class MistakePanel extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.replay_rounded, size: 16, color: AppColors.gold),
+                Icon(
+                  Icons.replay_rounded,
+                  size: 16,
+                  color: AppPalette.of(context).accentText,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -34,16 +38,27 @@ class MistakePanel extends StatelessWidget {
                 ),
                 Text(
                   '${stats.mistakeBookCount}',
-                  style: theme.textTheme.titleMedium?.copyWith(color: AppColors.gold),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: AppPalette.of(context).accentText,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 14),
             Row(
               children: [
-                _Stat(value: '${stats.todayWrong}', label: t.today.mistakeToday),
-                _Stat(value: '${stats.totalWrong}', label: t.today.mistakeTotal),
-                _Stat(value: '${stats.todayAccuracy}%', label: t.today.mistakeAccuracyToday),
+                _Stat(
+                  value: '${stats.todayWrong}',
+                  label: t.today.mistakeToday,
+                ),
+                _Stat(
+                  value: '${stats.totalWrong}',
+                  label: t.today.mistakeTotal,
+                ),
+                _Stat(
+                  value: '${stats.todayAccuracy}%',
+                  label: t.today.mistakeAccuracyToday,
+                ),
                 _Stat(value: '${stats.totalAccuracy}%', label: t.me.accuracy),
               ],
             ),
@@ -54,7 +69,10 @@ class MistakePanel extends StatelessWidget {
                 onPressed: stats.canRetry ? onRetry : null,
                 child: Text(
                   stats.canRetry
-                      ? t.today.mistakeRetry.replaceAll('{n}', '${stats.retryIds.length}')
+                      ? t.today.mistakeRetry.replaceAll(
+                          '{n}',
+                          '${stats.retryIds.length}',
+                        )
                       : t.today.mistakeEmpty,
                 ),
               ),
@@ -81,7 +99,12 @@ class _Stat extends StatelessWidget {
         children: [
           Text(value, style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text(label, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );

@@ -50,7 +50,8 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     final cards = progress?.cards ?? const <String, CardState>{};
     final reads = progress?.drills ?? const <String, DrillRecord>{};
     final learned = cards.keys.toSet();
-    final refs = ref.watch(atlasControllerProvider).value?.refs ?? const <WordRef>[];
+    final refs =
+        ref.watch(atlasControllerProvider).value?.refs ?? const <WordRef>[];
     final words = <String, String>{
       for (final wordRef in refs) wordRef.id: wordRef.word,
     };
@@ -60,83 +61,85 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     final sizeIndex = state.size < 0
         ? 0
         : (state.size >= readingFontScales.length
-            ? readingFontScales.length - 1
-            : state.size);
+              ? readingFontScales.length - 1
+              : state.size);
     final fontSize = 16.0 * readingFontScales[sizeIndex];
     final percent = (readingFontScales[sizeIndex] * 100).round();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(t.reading.articleBrand),
-        centerTitle: false,
-      ),
+      appBar: AppBar(title: Text(t.reading.articleBrand), centerTitle: false),
       body: (state.detailError != null || (async.hasError && detail == null))
           ? _error(context, t, state.detailError, async.error)
           : detail == null
-              ? const Center(child: CircularProgressIndicator())
-              : ContentWidth(
-                  maxWidth: 820,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
-                    children: [
-                      _header(context, t, detail, state, cards, reads, words, fontSize),
-                      const SizedBox(height: 14),
-                      _toolbar(t, state, sizeIndex, percent),
-                      const Divider(height: 28),
-                      for (var i = 0; i < detail.paras.length; i++) ...[
-                        _paragraph(context, detail.paras[i], cards, fontSize),
-                        if (state.bilingual &&
-                            i < detail.zh.length &&
-                            detail.zh[i].isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 18),
-                            child: Text(
-                              detail.zh[i],
-                              style: TextStyle(
-                                fontSize: fontSize - 1,
-                                height: 1.6,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 4),
-                      Text(
-                        t.reading.legend,
-                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                      ),
-                      // 题头、选项说明与结果区统一由 ReadingQuizView 呈现，避免重复 eyebrow。
-                      if (detail.quizzes.isNotEmpty)
-                        ReadingQuizView(
-                          articleId: widget.id,
-                          quizzes: detail.quizzes,
-                        ),
-                      _nextCard(
-                        context,
-                        t,
-                        state.items,
-                        learned,
-                        reads,
-                        order,
-                      ),
-                      const SizedBox(height: 20),
-                      Center(
-                        child: Semantics(
-                          button: true,
-                          label: t.reading.backList,
-                          child: Tooltip(
-                            message: t.reading.backList,
-                            child: OutlinedButton.icon(
-                              onPressed: () => Navigator.of(context).maybePop(),
-                              icon: const Icon(Icons.arrow_back),
-                              label: Text(t.reading.backList),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+          ? const Center(child: CircularProgressIndicator())
+          : ContentWidth(
+              maxWidth: 820,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
+                children: [
+                  _header(
+                    context,
+                    t,
+                    detail,
+                    state,
+                    cards,
+                    reads,
+                    words,
+                    fontSize,
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  _toolbar(t, state, sizeIndex, percent),
+                  const Divider(height: 28),
+                  for (var i = 0; i < detail.paras.length; i++) ...[
+                    _paragraph(context, detail.paras[i], cards, fontSize),
+                    if (state.bilingual &&
+                        i < detail.zh.length &&
+                        detail.zh[i].isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 18),
+                        child: Text(
+                          detail.zh[i],
+                          style: TextStyle(
+                            fontSize: fontSize - 1,
+                            height: 1.6,
+                            color: AppPalette.of(context).muted,
+                          ),
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    t.reading.legend,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppPalette.of(context).muted,
+                    ),
+                  ),
+                  // 题头、选项说明与结果区统一由 ReadingQuizView 呈现，避免重复 eyebrow。
+                  if (detail.quizzes.isNotEmpty)
+                    ReadingQuizView(
+                      articleId: widget.id,
+                      quizzes: detail.quizzes,
+                    ),
+                  _nextCard(context, t, state.items, learned, reads, order),
+                  const SizedBox(height: 20),
+                  Center(
+                    child: Semantics(
+                      button: true,
+                      label: t.reading.backList,
+                      child: Tooltip(
+                        message: t.reading.backList,
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.arrow_back),
+                          label: Text(t.reading.backList),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -145,41 +148,43 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     Translations t,
     String? detailError,
     Object? asyncError,
-  ) =>
-      Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                t.reading.detailErrorTitle,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                t.reading.detailErrorBody,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-              ),
-              if (detailError != null || asyncError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    detailError ?? '$asyncError',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              OutlinedButton(
-                onPressed: () => _load(widget.id),
-                child: Text(t.reading.retry),
-              ),
-            ],
+  ) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            t.reading.detailErrorTitle,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
-        ),
-      );
+          const SizedBox(height: 8),
+          Text(
+            t.reading.detailErrorBody,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppPalette.of(context).muted),
+          ),
+          if (detailError != null || asyncError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                detailError ?? '$asyncError',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppPalette.of(context).muted,
+                ),
+              ),
+            ),
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => _load(widget.id),
+            child: Text(t.reading.retry),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _header(
     BuildContext context,
@@ -197,8 +202,11 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          t.reading.articleEyebrow.replaceAll('{n}', '${position < 1 ? 1 : position}'),
-          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          t.reading.articleEyebrow.replaceAll(
+            '{n}',
+            '${position < 1 ? 1 : position}',
+          ),
+          style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
         ),
         const SizedBox(height: 6),
         Text(
@@ -208,7 +216,10 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
         const SizedBox(height: 2),
         Text(
           detail.titleZh,
-          style: TextStyle(fontSize: fontSize + 2, color: AppColors.muted),
+          style: TextStyle(
+            fontSize: fontSize + 2,
+            color: AppPalette.of(context).muted,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -232,7 +243,7 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
           t.reading.keyWords
               .replaceAll('{a}', '$learnedCount')
               .replaceAll('{m}', '${detail.ids.length}'),
-          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
         ),
         const SizedBox(height: 6),
         Wrap(
@@ -250,46 +261,50 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     );
   }
 
-  Widget _toolbar(Translations t, ReadingState state, int sizeIndex, int percent) =>
-      Row(
-        children: [
-          Text(t.reading.bilingual, style: const TextStyle(fontSize: 13)),
-          Switch(
-            value: state.bilingual,
-            onChanged: (value) => _setBilingual(value),
+  Widget _toolbar(
+    Translations t,
+    ReadingState state,
+    int sizeIndex,
+    int percent,
+  ) => Row(
+    children: [
+      Text(t.reading.bilingual, style: const TextStyle(fontSize: 13)),
+      Switch(
+        value: state.bilingual,
+        onChanged: (value) => _setBilingual(value),
+      ),
+      const Spacer(),
+      Text(t.reading.fontSize, style: const TextStyle(fontSize: 13)),
+      const SizedBox(width: 6),
+      Semantics(
+        button: true,
+        label: t.reading.fontSize,
+        child: Tooltip(
+          message: t.reading.fontSize,
+          child: OutlinedButton(
+            onPressed: sizeIndex > 0 ? () => _setSize(sizeIndex - 1) : null,
+            child: const Text('字⁻'),
           ),
-          const Spacer(),
-          Text(t.reading.fontSize, style: const TextStyle(fontSize: 13)),
-          const SizedBox(width: 6),
-          Semantics(
-            button: true,
-            label: t.reading.fontSize,
-            child: Tooltip(
-              message: t.reading.fontSize,
-              child: OutlinedButton(
-                onPressed: sizeIndex > 0 ? () => _setSize(sizeIndex - 1) : null,
-                child: const Text('字⁻'),
-              ),
-            ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Text(t.reading.fontPercent.replaceAll('{n}', '$percent')),
+      const SizedBox(width: 8),
+      Semantics(
+        button: true,
+        label: t.reading.fontSize,
+        child: Tooltip(
+          message: t.reading.fontSize,
+          child: OutlinedButton(
+            onPressed: sizeIndex < readingFontScales.length - 1
+                ? () => _setSize(sizeIndex + 1)
+                : null,
+            child: const Text('字⁺'),
           ),
-          const SizedBox(width: 8),
-          Text(t.reading.fontPercent.replaceAll('{n}', '$percent')),
-          const SizedBox(width: 8),
-          Semantics(
-            button: true,
-            label: t.reading.fontSize,
-            child: Tooltip(
-              message: t.reading.fontSize,
-              child: OutlinedButton(
-                onPressed: sizeIndex < readingFontScales.length - 1
-                    ? () => _setSize(sizeIndex + 1)
-                    : null,
-                child: const Text('字⁺'),
-              ),
-            ),
-          ),
-        ],
-      );
+        ),
+      ),
+    ],
+  );
 
   Widget _paragraph(
     BuildContext context,
@@ -300,8 +315,8 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     // RichText 不继承 DefaultTextStyle；不显式给 color 时底层按白色渲染，
     // 浅色主题下正文会「只剩中文」。统一与正文取同一个 onSurface。
     final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final learnedInk = dark ? AppColors.gold : AppColors.goldDeep;
+    final palette = AppPalette.of(context);
+    final learnedInk = palette.accentText;
     final spans = <InlineSpan>[];
     for (final token in parseReadingTokens(text)) {
       switch (token) {
@@ -309,7 +324,11 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
           spans.add(
             TextSpan(
               text: text,
-              style: TextStyle(fontSize: fontSize, height: 1.65, color: cs.onSurface),
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.65,
+                color: cs.onSurface,
+              ),
             ),
           );
         case ReadingTokenWord(:final String id, :final String text):
@@ -334,7 +353,9 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
                       decorationStyle: learned
                           ? TextDecorationStyle.solid
                           : TextDecorationStyle.dashed,
-                      decorationColor: learned ? AppColors.gold : AppColors.muted,
+                      decorationColor: learned
+                          ? palette.accentText
+                          : palette.muted,
                     ),
                   ),
                 ),
@@ -376,24 +397,36 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
             children: [
               Text(
                 t.reading.nextEyebrow,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 next.title,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 next.titleZh,
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 t.reading.nextWords
                     .replaceAll('{a}', '${learnedWordCount(next, learned)}')
                     .replaceAll('{m}', '${next.ids.length}'),
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               Align(
                 alignment: Alignment.centerRight,
@@ -410,19 +443,25 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
   }
 
   Widget _chip(String label, {VoidCallback? onTap}) => Semantics(
-        button: onTap != null,
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.goldSoft,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(label, style: const TextStyle(fontSize: 12)),
+    button: onTap != null,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppPalette.of(context).accentSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: AppPalette.of(context).onAccentSoft,
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   String _cefrLabel(Translations t, int cefr) {
     final labels = [

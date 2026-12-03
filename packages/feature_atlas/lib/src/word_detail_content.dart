@@ -13,8 +13,10 @@ import 'word_lookup_dialog.dart';
 
 /// 词条详情数据源：按 id 从图鉴数据块中取词条。
 /// 原 `word_detail_sheet.dart` 私有 provider，抽到公共正文组件后随之上移。
-final wordEntryProvider =
-    FutureProvider.family<WordEntry, String>((ref, id) async {
+final wordEntryProvider = FutureProvider.family<WordEntry, String>((
+  ref,
+  id,
+) async {
   final state = ref.watch(atlasControllerProvider).value;
   if (state == null) throw StateError('Atlas not loaded');
   final source = ref.read(atlasSourceProvider);
@@ -84,7 +86,7 @@ class WordDetailContent extends ConsumerWidget {
                 fit: BoxFit.cover,
                 placeholder: (_, __) => Container(
                   height: imageHeight,
-                  color: AppColors.border,
+                  color: AppPalette.of(context).border,
                   child: const Center(child: CircularProgressIndicator()),
                 ),
                 errorWidget: (_, __, ___) => SizedBox(height: imageHeight),
@@ -94,7 +96,9 @@ class WordDetailContent extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: Text(entry.w, style: theme.textTheme.displayLarge)),
+              Expanded(
+                child: Text(entry.w, style: theme.textTheme.displayLarge),
+              ),
               if (entry.cefr.isNotEmpty)
                 Chip(
                   label: Text(entry.cefr),
@@ -107,8 +111,14 @@ class WordDetailContent extends ConsumerWidget {
           Wrap(
             spacing: 16,
             children: [
-              Text('${t.word.uk}  ${entry.uk}', style: theme.textTheme.bodyMedium),
-              Text('${t.word.us}  ${entry.us}', style: theme.textTheme.bodyMedium),
+              Text(
+                '${t.word.uk}  ${entry.uk}',
+                style: theme.textTheme.bodyMedium,
+              ),
+              Text(
+                '${t.word.us}  ${entry.us}',
+                style: theme.textTheme.bodyMedium,
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -116,7 +126,7 @@ class WordDetailContent extends ConsumerWidget {
             entry: entry,
             audioUrl: (kind) => source.audioUrl(id, kind, entry.m),
           ),
-          _senses(entry.senses, t),
+          _senses(context, entry.senses, t),
           if (entry.ex.isNotEmpty) _ExamplesSection(entry: entry),
           if (entry.col.isNotEmpty) _section(t.word.collocations, entry.col),
           if (entry.fam.isNotEmpty) _section(t.word.family, entry.fam),
@@ -129,7 +139,8 @@ class WordDetailContent extends ConsumerWidget {
     );
   }
 
-  Widget _senses(List<Sense> senses, Translations t) => Padding(
+  Widget _senses(BuildContext context, List<Sense> senses, Translations t) =>
+      Padding(
         padding: const EdgeInsets.only(top: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,17 +158,28 @@ class WordDetailContent extends ConsumerWidget {
                         if (s.pos.isNotEmpty)
                           Container(
                             margin: const EdgeInsets.only(right: 8, top: 2),
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
-                              color: AppColors.goldSoft,
+                              color: AppPalette.of(context).accentSoft,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               s.pos,
-                              style: const TextStyle(fontSize: 11, color: AppColors.ink),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppPalette.of(context).onAccentSoft,
+                              ),
                             ),
                           ),
-                        Expanded(child: Text(s.zh, style: const TextStyle(height: 1.5))),
+                        Expanded(
+                          child: Text(
+                            s.zh,
+                            style: const TextStyle(height: 1.5),
+                          ),
+                        ),
                       ],
                     ),
                     if (s.en.isNotEmpty)
@@ -165,7 +187,10 @@ class WordDetailContent extends ConsumerWidget {
                         padding: const EdgeInsets.only(top: 2, left: 2),
                         child: Text(
                           s.en,
-                          style: const TextStyle(height: 1.4, color: AppColors.muted),
+                          style: TextStyle(
+                            height: 1.4,
+                            color: AppPalette.of(context).muted,
+                          ),
                         ),
                       ),
                   ],
@@ -177,20 +202,20 @@ class WordDetailContent extends ConsumerWidget {
       );
 
   Widget _section(String title, List<String> lines) => Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SectionHeader(title: title),
-            ...lines.map(
-              (l) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(l, style: const TextStyle(height: 1.5)),
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.only(top: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(title: title),
+        ...lines.map(
+          (l) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(l, style: const TextStyle(height: 1.5)),
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 /// 例句区：每条例句可单独播放，句中单词点按即弹出查词卡。
@@ -218,7 +243,8 @@ class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
     super.initState();
     _player.playerStateStream.listen((state) {
       if (!mounted) return;
-      if (state.processingState == ProcessingState.completed && _playing != null) {
+      if (state.processingState == ProcessingState.completed &&
+          _playing != null) {
         setState(() => _playing = null);
       }
     });
@@ -231,10 +257,10 @@ class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
   }
 
   String _kindOf(int index) => switch (index) {
-        0 => 'ex',
-        1 => 'ex2',
-        _ => '',
-      };
+    0 => 'ex',
+    1 => 'ex2',
+    _ => '',
+  };
 
   Future<void> _toggle(int index, String url) async {
     final generation = ++_generation;
@@ -275,7 +301,10 @@ class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 t.lookup.tapHint,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
             ),
         ],
@@ -322,10 +351,17 @@ class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
                       iconSize: 18,
                       padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                      color: _playing == position ? AppColors.gold : AppColors.muted,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 32,
+                        height: 32,
+                      ),
+                      color: _playing == position
+                          ? AppPalette.of(context).accentText
+                          : AppPalette.of(context).muted,
                       icon: Icon(
-                        _playing == position ? Icons.graphic_eq : Icons.volume_up,
+                        _playing == position
+                            ? Icons.graphic_eq
+                            : Icons.volume_up,
                       ),
                       onPressed: () => _toggle(position, url),
                     ),
@@ -338,7 +374,7 @@ class _ExamplesSectionState extends ConsumerState<_ExamplesSection> {
           const SizedBox(height: 2),
           Text(
             example.zh,
-            style: const TextStyle(height: 1.5, color: AppColors.muted),
+            style: TextStyle(height: 1.5, color: AppPalette.of(context).muted),
           ),
         ],
       ),
@@ -395,7 +431,7 @@ class _ExampleSentence extends StatelessWidget {
                         ? style.copyWith(
                             fontWeight: FontWeight.w700,
                             decoration: TextDecoration.underline,
-                            decorationColor: AppColors.gold,
+                            decorationColor: AppPalette.of(context).accentText,
                             decorationThickness: 2,
                           )
                         : style,

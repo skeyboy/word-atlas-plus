@@ -41,9 +41,7 @@ class BookChaptersPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(current?.titleZh ?? t.books.chapters),
         centerTitle: false,
-        actions: [
-          if (current != null) _OfflinePackButton(book: current),
-        ],
+        actions: [if (current != null) _OfflinePackButton(book: current)],
       ),
       body: ContentWidth(
         maxWidth: 900,
@@ -62,7 +60,10 @@ class BookChaptersPage extends ConsumerWidget {
               Text(
                 '${current.authorZh} · ${current.level} · '
                 '${current.chapterCount} ${t.books.chaptersUnit}',
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
+                style: TextStyle(
+                  color: AppPalette.of(context).muted,
+                  fontSize: 13,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -90,16 +91,17 @@ class BookChaptersPage extends ConsumerWidget {
     BooksProgress? progress,
     BookPos? pos,
   ) {
+    final palette = AppPalette.of(context);
     final isRead = progress?.read.contains('$bookId:${meta.n}') ?? false;
     final isCurrent = pos != null && pos.ch == meta.n;
     return Card(
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: isRead ? AppColors.gold : AppColors.goldSoft,
+          backgroundColor: isRead ? palette.accent : palette.accentSoft,
           child: Text(
             '${meta.n}',
             style: TextStyle(
-              color: isRead ? Colors.white : const Color(0xFF7A5B18),
+              color: isRead ? palette.onAccent : palette.onAccentSoft,
               fontSize: 13,
             ),
           ),
@@ -114,14 +116,17 @@ class BookChaptersPage extends ConsumerWidget {
                 '${t.books.words.replaceAll('{n}', '${meta.words}')} · ${t.books.minutes.replaceAll('{n}', '${meta.minutes}')}${meta.audio ? ' · ${t.books.hasAudio}' : ''}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
             ),
             if (isCurrent) ...[
               const SizedBox(width: 8),
               Text(
                 t.books.continueReading,
-                style: TextStyle(fontSize: 12, color: AppColors.gold),
+                style: TextStyle(fontSize: 12, color: palette.accentText),
               ),
             ],
           ],
@@ -130,15 +135,12 @@ class BookChaptersPage extends ConsumerWidget {
             ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.goldSoft,
+                  color: palette.accentSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   t.books.read,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF7A5B18),
-                  ),
+                  style: TextStyle(fontSize: 11, color: palette.onAccentSoft),
                 ),
               )
             : const Icon(Icons.chevron_right),
@@ -343,7 +345,10 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                   children: [
                     Text(
                       '$e',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppPalette.of(context).muted,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton(
@@ -709,7 +714,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     bool speaking,
   ) {
     final markedStyle = base.copyWith(
-      color: AppColors.gold,
+      color: AppPalette.of(context).accentText,
       fontWeight: FontWeight.w700,
     );
     final speakingStyle = base.copyWith(
@@ -830,7 +835,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                               t.books.audioUnavailable,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: AppColors.muted,
+                                color: AppPalette.of(context).muted,
                               ),
                             ),
                           ),
@@ -867,7 +872,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                                     ? Icons.pause_circle
                                     : Icons.play_circle,
                               ),
-                              color: AppColors.gold,
+                              color: AppPalette.of(context).accentText,
                               onPressed: _engine.toggle,
                             ),
                           ),
@@ -890,7 +895,7 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
                               '${_engine.index + 1} / ${_engine.queue.length}',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: AppColors.muted,
+                                color: AppPalette.of(context).muted,
                               ),
                             ),
                           ),
@@ -1066,13 +1071,13 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       const SizedBox(height: 2),
       Text(
         t.books.vocabHint,
-        style: TextStyle(fontSize: 12, color: AppColors.muted),
+        style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
       ),
       const SizedBox(height: 12),
       if (_vocab.isEmpty)
         Text(
           t.books.noVocab,
-          style: TextStyle(fontSize: 13, color: AppColors.muted),
+          style: TextStyle(fontSize: 13, color: AppPalette.of(context).muted),
         )
       else
         Wrap(
@@ -1109,7 +1114,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
               vocabLevelLabel(token.level),
               style: TextStyle(
                 fontSize: 10,
-                color: token.level >= 3 ? AppColors.gold : AppColors.muted,
+                color: token.level >= 3
+                    ? AppPalette.of(context).accentText
+                    : AppPalette.of(context).muted,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1117,10 +1124,17 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
               const SizedBox(width: 6),
               Text(
                 ref_.zh,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(width: 2),
-              Icon(Icons.volume_up, size: 13, color: AppColors.muted),
+              Icon(
+                Icons.volume_up,
+                size: 13,
+                color: AppPalette.of(context).muted,
+              ),
             ],
           ],
         ),
@@ -1375,7 +1389,7 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         ),
         Text(
           t.books.ambienceNotReady,
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
         ),
         const Divider(),
         _fieldLabel(t.books.offline),
@@ -1392,9 +1406,14 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                t.books.offlinePackagedList
-                    .replaceAll('{ids}', _packaged.join('、')),
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                t.books.offlinePackagedList.replaceAll(
+                  '{ids}',
+                  _packaged.join('、'),
+                ),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(height: 4),
               OutlinedButton.icon(
@@ -1424,7 +1443,7 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: LinearProgressIndicator(
           minHeight: 2,
-          color: AppColors.gold,
+          color: AppPalette.of(context).accentText,
           backgroundColor: Theme.of(context).dividerColor,
         ),
       );
@@ -1432,7 +1451,7 @@ class _ReadingSettingsPanelState extends ConsumerState<_ReadingSettingsPanel> {
     if (count == 0) {
       return Text(
         t.books.offlineHint,
-        style: TextStyle(fontSize: 12, color: AppColors.muted),
+        style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
       );
     }
     return Text(
@@ -1471,12 +1490,11 @@ class _OfflinePackButton extends ConsumerWidget {
       if (result == null) return;
       final messenger = ScaffoldMessenger.of(context);
       if (result.success) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(t.books.offlineDone)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(t.books.offlineDone)));
       } else {
         // X3：容量不足给出专项提示，不再笼统归因为网络问题。
-        final hint = offlineFailureHint(result) ?? t.books.offlineDownloadFailed;
+        final hint =
+            offlineFailureHint(result) ?? t.books.offlineDownloadFailed;
         messenger.showSnackBar(SnackBar(content: Text(hint)));
       }
     });
@@ -1487,7 +1505,10 @@ class _OfflinePackButton extends ConsumerWidget {
         child: Center(
           child: Text(
             '${progress.$1}/${progress.$2} ${t.books.chaptersUnit}',
-            style: TextStyle(fontSize: 12, color: AppColors.gold),
+            style: TextStyle(
+              fontSize: 12,
+              color: AppPalette.of(context).accentText,
+            ),
           ),
         ),
       );
@@ -1495,20 +1516,27 @@ class _OfflinePackButton extends ConsumerWidget {
     if (offline?.phase == OfflinePackPhase.ready) {
       return IconButton(
         tooltip: t.books.offlineReady,
-        icon: Icon(Icons.cloud_done_outlined, color: AppColors.gold),
-        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t.books.offlineDone)),
+        icon: Icon(
+          Icons.cloud_done_outlined,
+          color: AppPalette.of(context).accentText,
         ),
+        onPressed: () => ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(t.books.offlineDone))),
       );
     }
     if (offline?.phase == OfflinePackPhase.partial) {
       return IconButton(
-        tooltip: t.books.offlineRepair.replaceAll('{label}', offline!.i18nLabel),
-        icon: const Icon(Icons.sync, color: AppColors.gold),
+        tooltip: t.books.offlineRepair.replaceAll(
+          '{label}',
+          offline!.i18nLabel,
+        ),
+        icon: Icon(Icons.sync, color: AppPalette.of(context).accentText),
         onPressed: ui.running
             ? null
-            : () =>
-                ref.read(offlinePackDownloaderProvider(book.id).notifier).repair(book),
+            : () => ref
+                  .read(offlinePackDownloaderProvider(book.id).notifier)
+                  .repair(book),
       );
     }
     return IconButton(
@@ -1517,8 +1545,8 @@ class _OfflinePackButton extends ConsumerWidget {
       onPressed: ui.running
           ? null
           : () => ref
-              .read(offlinePackDownloaderProvider(book.id).notifier)
-              .download(book),
+                .read(offlinePackDownloaderProvider(book.id).notifier)
+                .download(book),
     );
   }
 }
@@ -1536,19 +1564,24 @@ class _OfflinePackSummary extends ConsumerWidget {
     if (manager == null) return const SizedBox.shrink();
     final offline = ref.watch(offlinePackStateProvider(bookId)).value;
     final progress = ref.watch(offlinePackDownloaderProvider(bookId)).progress;
-    final muted = TextStyle(fontSize: 12, color: AppColors.muted);
+    final muted = TextStyle(fontSize: 12, color: AppPalette.of(context).muted);
     final Widget status;
     if (progress != null) {
       status = Text(
         t.books.offlineDownloading
             .replaceAll('{done}', '${progress.$1}')
             .replaceAll('{total}', '${progress.$2}'),
-        style: TextStyle(fontSize: 12, color: AppColors.gold),
+        style: TextStyle(
+          fontSize: 12,
+          color: AppPalette.of(context).accentText,
+        ),
       );
     } else if (offline == null) {
       status = Text(
-        t.books.offlinePackSummary
-            .replaceAll('{status}', t.books.offlineNotDownloaded),
+        t.books.offlinePackSummary.replaceAll(
+          '{status}',
+          t.books.offlineNotDownloaded,
+        ),
         style: muted,
       );
     } else {

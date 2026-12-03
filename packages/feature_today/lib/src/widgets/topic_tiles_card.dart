@@ -102,7 +102,7 @@ class _Tile extends StatelessWidget {
                 Text(
                   stat.label,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    color: empty ? AppColors.muted : null,
+                    color: empty ? AppPalette.of(context).muted : null,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -132,17 +132,17 @@ class _Tile extends StatelessWidget {
                   const SizedBox(height: 5),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.auto_awesome_rounded,
                         size: 11,
-                        color: AppColors.gold,
+                        color: AppPalette.of(context).accentText,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         '${stat.mastered}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           fontSize: 10,
-                          color: AppColors.gold,
+                          color: AppPalette.of(context).accentText,
                         ),
                       ),
                     ],
@@ -173,7 +173,7 @@ class _GalaxyEntry extends StatelessWidget {
       label: '${t.atlas.viewGalaxy}，${t.galaxy.hint}',
       excludeSemantics: true,
       child: Material(
-        color: AppColors.gold.withValues(alpha: 0.12),
+        color: AppPalette.of(context).accentSoft,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -183,15 +183,15 @@ class _GalaxyEntry extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: AppColors.gold.withValues(alpha: 0.45),
+                color: AppPalette.of(context).accent.withValues(alpha: 0.45),
               ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.auto_awesome_rounded,
                   size: 20,
-                  color: AppColors.gold,
+                  color: AppPalette.of(context).accentText,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -214,10 +214,10 @@ class _GalaxyEntry extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
                   size: 20,
-                  color: AppColors.muted,
+                  color: AppPalette.of(context).muted,
                 ),
               ],
             ),

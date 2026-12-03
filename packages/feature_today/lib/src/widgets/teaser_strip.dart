@@ -34,9 +34,7 @@ class TeaserStrip extends ConsumerWidget {
           children: [
             for (var i = 0; i < shown.length; i++)
               Padding(
-                padding: EdgeInsets.only(
-                  right: i == shown.length - 1 ? 0 : 10,
-                ),
+                padding: EdgeInsets.only(right: i == shown.length - 1 ? 0 : 10),
                 child: _Thumb(
                   id: shown[i],
                   word: _wordOf(refs, shown[i]),
@@ -79,7 +77,7 @@ class _Thumb extends StatelessWidget {
           width: TeaserStrip._size,
           height: TeaserStrip._size,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _fallback(theme),
+          errorBuilder: (_, __, ___) => _fallback(context),
           loadingBuilder: (_, child, progress) =>
               progress == null ? child : _placeholder(theme),
         ),
@@ -88,23 +86,20 @@ class _Thumb extends StatelessWidget {
   }
 
   /// 无图降级：金色渐变底 + 词首字母。
-  Widget _fallback(ThemeData theme) {
+  Widget _fallback(BuildContext context) {
     final letter = _initial(word);
     return Container(
       width: TeaserStrip._size,
       height: TeaserStrip._size,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.goldSoft, AppColors.gold],
-        ),
+      decoration: BoxDecoration(
+        // 单色强调底 + 成对前景，避免渐变两端一深一浅时文字失配。
+        color: AppPalette.of(context).accent,
       ),
       child: Text(
         letter,
-        style: theme.textTheme.titleMedium?.copyWith(
-          color: AppColors.ink,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          color: AppPalette.of(context).onAccent,
           fontWeight: FontWeight.w700,
         ),
       ),

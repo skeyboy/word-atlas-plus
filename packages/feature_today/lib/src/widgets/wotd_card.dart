@@ -92,7 +92,11 @@ class _WordOfDayCardState extends ConsumerState<WordOfDayCard> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.auto_awesome_rounded, size: 14, color: AppColors.gold),
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 14,
+                        color: AppPalette.of(context).accentText,
+                      ),
                       const SizedBox(width: 6),
                       Text(t.today.wordOfDay, style: theme.textTheme.bodySmall),
                     ],
@@ -121,7 +125,8 @@ class _WordOfDayCardState extends ConsumerState<WordOfDayCard> {
                   const SizedBox(height: 10),
                   AudioBar(
                     entry: entry,
-                    audioUrl: (kind) => source.audioUrl(word.id, kind, word.media),
+                    audioUrl: (kind) =>
+                        source.audioUrl(word.id, kind, word.media),
                   ),
                 ],
               ),
@@ -139,22 +144,32 @@ class _WordOfDayCardState extends ConsumerState<WordOfDayCard> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: dark
-              ? [AppColors.nightCard, AppColors.gold.withValues(alpha: 0.18)]
-              : [AppColors.goldSoft.withValues(alpha: 0.7), Colors.white],
+              ? [
+                  AppPalette.of(context).card,
+                  AppPalette.of(context).accent.withValues(alpha: 0.18),
+                ]
+              : [
+                  AppPalette.of(context).accentSoft.withValues(alpha: 0.7),
+                  AppPalette.of(context).card,
+                ],
         ),
       ),
       alignment: Alignment.center,
-      child: const Icon(Icons.auto_stories_rounded, size: 38, color: AppColors.gold),
+      child: Icon(
+        Icons.auto_stories_rounded,
+        size: 38,
+        color: AppPalette.of(context).accentText,
+      ),
     );
   }
 
   /// 词条不可用时以 refs 数据构造最小词条，保证发音按钮仍可工作。
   WordEntry _fallbackEntry(WordRef word) => WordEntry(
-        id: word.id,
-        w: word.word,
-        uk: word.ipa,
-        us: word.ipa,
-        senses: const <Sense>[],
-        ex: const <Example>[],
-      );
+    id: word.id,
+    w: word.word,
+    uk: word.ipa,
+    us: word.ipa,
+    senses: const <Sense>[],
+    ex: const <Example>[],
+  );
 }

@@ -107,15 +107,20 @@ class DataSection extends ConsumerWidget {
   }
 
   void _showTip(BuildContext context, String message, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: error ? AppColors.danger : null,
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? AppPalette.of(context).danger : null,
+      ),
+    );
   }
 
   /// 只读保护下用户要求「以当前版本覆盖」：二次确认后解除保护。
   Future<void> _confirmDiscardReadOnly(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -142,17 +147,21 @@ class DataSection extends ConsumerWidget {
   /// 只读保护下内存进度只是空占位，单库导出必须拒绝：既不产出空备份，
   /// 也不把不可安全解析的原文塞进 progress 段伪装成可导入备份。
   Future<void> _export(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     try {
       final store = ref.read(progressStoreProvider);
       final local = store is LocalProgressStore ? store : null;
       // Dart 不会因 is 检查把 ProgressStore 提升为 ProgressReadOnlyGuard，显式转换。
-      final guard =
-          store is ProgressReadOnlyGuard ? store as ProgressReadOnlyGuard : null;
+      final guard = store is ProgressReadOnlyGuard
+          ? store as ProgressReadOnlyGuard
+          : null;
       final canExport = local != null
           ? local.canExportBackup
           : guard == null ||
-              guard.progressReadOnlyReason == ProgressReadOnlyReason.none;
+                guard.progressReadOnlyReason == ProgressReadOnlyReason.none;
       if (!canExport) {
         if (context.mounted) {
           _showTip(context, t.me.backupReadOnlyExportDetail, error: true);
@@ -172,12 +181,16 @@ class DataSection extends ConsumerWidget {
 
   /// 导出全部词库（分组备份）：文件名前缀 `word-atlas-all-`。
   Future<void> _exportAll(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     try {
       final store = ref.read(progressStoreProvider);
       final picker = appLocator<BackupFilePicker>();
-      final name = backupFileName(DateTime.now())
-          .replaceFirst('word-atlas-backup-', 'word-atlas-all-');
+      final name = backupFileName(
+        DateTime.now(),
+      ).replaceFirst('word-atlas-backup-', 'word-atlas-all-');
       final json = store.exportAllBackups();
       // 版本门禁跳过的词库必须让用户知道：全被跳过时文件即使保存也无法导入，
       // 因此在调用 picker.saveJson 之前短路，绝不产出一份空分组备份。
@@ -197,7 +210,10 @@ class DataSection extends ConsumerWidget {
         context,
         skipped.isEmpty
             ? t.me.backupSaved
-            : t.me.backupAllPartialSkipped.replaceAll('{n}', '${skipped.length}'),
+            : t.me.backupAllPartialSkipped.replaceAll(
+                '{n}',
+                '${skipped.length}',
+              ),
       );
     } catch (_) {
       _showTip(context, t.me.backupSaveFailed, error: true);
@@ -206,7 +222,10 @@ class DataSection extends ConsumerWidget {
 
   /// 导出私有词库模板，便于用户按格式填写。
   Future<void> _exportTemplate(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     final ok = await ref.read(meActionsProvider.notifier).exportTemplate();
     if (!context.mounted) return;
     _showTip(
@@ -218,7 +237,10 @@ class DataSection extends ConsumerWidget {
 
   /// ME-09 导入：先校验 UTF-8 字节数 ≤ 30 MiB，再按结构合法性分流提示。
   Future<void> _import(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     try {
       final picker = appLocator<BackupFilePicker>();
       final content = await picker.pickJson();
@@ -288,8 +310,9 @@ class DataSection extends ConsumerWidget {
         }
         // 分组备份与同库单库备份沿用现有流程。
       }
-      final count =
-          await ref.read(meActionsProvider.notifier).importBackup(content);
+      final count = await ref
+          .read(meActionsProvider.notifier)
+          .importBackup(content);
       if (!context.mounted) return;
       if (count == -2) {
         final datasets = ref.read(progressStoreProvider).importedDatasetCount();
@@ -313,7 +336,10 @@ class DataSection extends ConsumerWidget {
 
   /// 导入本地词库：先校验结构并收集问题，通过后写入存储并让数据源重载。
   Future<void> _importWordbook(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     try {
       final picker = appLocator<BackupFilePicker>();
       final content = await picker.pickJson();
@@ -366,23 +392,28 @@ class DataSection extends ConsumerWidget {
   }
 
   /// `{n} 处问题：{issues}` 文案填充。
-  String _reportText(Translations t, WordbookReport report) =>
-      t.me.datasetReportIssues
-          .replaceAll('{n}', '${report.issues.length}')
-          .replaceAll('{issues}', report.issues.join('；'));
+  String _reportText(Translations t, WordbookReport report) => t
+      .me
+      .datasetReportIssues
+      .replaceAll('{n}', '${report.issues.length}')
+      .replaceAll('{issues}', report.issues.join('；'));
 
   /// `校验通过：{n} 个词，{t} 个话题` 文案填充。
-  String _reportOkText(Translations t, WordbookReport report) =>
-      t.me.datasetReportOk
-          .replaceAll('{n}', '${report.words}')
-          .replaceAll('{t}', '${report.topics}');
+  String _reportOkText(Translations t, WordbookReport report) => t
+      .me
+      .datasetReportOk
+      .replaceAll('{n}', '${report.words}')
+      .replaceAll('{t}', '${report.topics}');
 
   /// 切换词库：成功后提示正在重新加载，切到空词库时提示先导入。
   Future<void> _switchDataset(
-      BuildContext context, WidgetRef ref, Translations t, String value) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+    String value,
+  ) async {
     try {
-      final ok =
-          await ref.read(meActionsProvider.notifier).setDataset(value);
+      final ok = await ref.read(meActionsProvider.notifier).setDataset(value);
       if (!context.mounted) return;
       _showTip(
         context,
@@ -397,7 +428,10 @@ class DataSection extends ConsumerWidget {
 
   /// 清除进度：二次确认后调用 reset，成功提示 cleared。
   Future<void> _confirmReset(
-      BuildContext context, WidgetRef ref, Translations t) async {
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -451,9 +485,9 @@ class _ReadOnlyBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       decoration: BoxDecoration(
-        color: AppColors.gold.withValues(alpha: 0.14),
-        border: const Border(
-          left: BorderSide(color: AppColors.gold, width: 3),
+        color: AppPalette.of(context).accentSoft,
+        border: Border(
+          left: BorderSide(color: AppPalette.of(context).accent, width: 3),
         ),
       ),
       child: Column(
@@ -461,7 +495,11 @@ class _ReadOnlyBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.lock_outline, size: 18, color: AppColors.gold),
+              Icon(
+                Icons.lock_outline,
+                size: 18,
+                color: AppPalette.of(context).accentText,
+              ),
               const SizedBox(width: 8),
               Text(
                 t.me.progressReadOnlyTitle,

@@ -93,7 +93,11 @@ class BooksView extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.lock_outline, size: 40, color: AppColors.muted),
+                    Icon(
+                      Icons.lock_outline,
+                      size: 40,
+                      color: AppPalette.of(context).muted,
+                    ),
                     const SizedBox(height: 12),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -112,7 +116,10 @@ class BooksView extends ConsumerWidget {
               child: Text(
                 t.books.licenseNotice,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
             ),
           ],
@@ -130,7 +137,13 @@ class BooksView extends ConsumerWidget {
           children: [
             const Text('暂时无法打开书架，请稍后重试。'),
             const SizedBox(height: 8),
-            Text('$e', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            Text(
+              '$e',
+              style: TextStyle(
+                color: AppPalette.of(context).muted,
+                fontSize: 12,
+              ),
+            ),
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => ref.invalidate(booksControllerProvider),
@@ -155,9 +168,9 @@ class BooksView extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 '中英对照 · 雅思词高亮 · 逐章阅读',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(height: 20),
               if (state.index.books.isEmpty)
@@ -209,9 +222,9 @@ class BooksView extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Text(
                     '更多原版书正在排版、翻译与录音。',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppPalette.of(context).muted,
+                    ),
                   ),
                 ],
               ),
@@ -243,9 +256,9 @@ class BooksView extends ConsumerWidget {
                 child: Text(
                   t.books.licenseNotice,
                   textAlign: TextAlign.center,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppPalette.of(context).muted,
+                  ),
                 ),
               ),
             ],
@@ -299,12 +312,15 @@ class BooksView extends ConsumerWidget {
                     '${book.authorZh} · ${book.year}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppPalette.of(context).muted,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      _chip(book.level),
+                      _chip(context, book.level),
                       const SizedBox(width: 6),
                       _OfflineReadyDot(bookId: book.id),
                       const SizedBox(width: 6),
@@ -318,8 +334,8 @@ class BooksView extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 12,
                             color: pos != null
-                                ? AppColors.gold
-                                : AppColors.muted,
+                                ? AppPalette.of(context).accentText
+                                : AppPalette.of(context).muted,
                           ),
                         ),
                       ),
@@ -363,19 +379,25 @@ class BooksView extends ConsumerWidget {
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 item.authorZh,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
               const Spacer(),
               Row(
                 children: [
-                  _chip(item.level),
+                  _chip(context, item.level),
                   const SizedBox(width: 8),
                   const Text('即将上架', style: TextStyle(fontSize: 12)),
                 ],
@@ -387,17 +409,20 @@ class BooksView extends ConsumerWidget {
     );
   }
 
-  Widget _chip(String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      color: AppColors.goldSoft,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      label,
-      style: const TextStyle(fontSize: 11, color: Color(0xFF7A5B18)),
-    ),
-  );
+  Widget _chip(BuildContext context, String label) {
+    final palette = AppPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: palette.accentSoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, color: palette.onAccentSoft),
+      ),
+    );
+  }
 }
 
 /// 书架「继续阅读」卡片出现时静默预取该章（BK-18）。
@@ -445,10 +470,11 @@ class CachedBookCover extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final file = ref.watch(bookCoverFileProvider(bookId)).value;
+    final palette = AppPalette.of(context);
     final fallback = Container(
-      color: AppColors.goldSoft,
+      color: palette.accentSoft,
       alignment: Alignment.center,
-      child: Icon(Icons.auto_stories, color: AppColors.gold, size: 40),
+      child: Icon(Icons.auto_stories, color: palette.onAccentSoft, size: 40),
     );
     if (file != null && file.existsSync()) {
       return Image.file(
@@ -489,7 +515,7 @@ class _OfflineReadyDot extends ConsumerWidget {
       return Icon(
         Icons.cloud_done_outlined,
         size: 14,
-        color: AppColors.gold,
+        color: AppPalette.of(context).accentText,
         semanticLabel: t.books.offlineReady,
       );
     }
@@ -498,7 +524,7 @@ class _OfflineReadyDot extends ConsumerWidget {
       child: Icon(
         Icons.sync,
         size: 14,
-        color: AppColors.muted,
+        color: AppPalette.of(context).muted,
         semanticLabel: offline.i18nLabel,
       ),
     );

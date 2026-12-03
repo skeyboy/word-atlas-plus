@@ -249,7 +249,8 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
         style: TextStyle(
           fontSize: 22,
           height: 1.6,
-          color: Colors.white.withValues(alpha: isPast ? 0.35 : 0.55),
+          // 过去句仍要满足大字号 3:1，0.5 在夜空底上约 5.5:1。
+          color: Colors.white.withValues(alpha: isPast ? 0.5 : 0.55),
         ),
       );
     }

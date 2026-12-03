@@ -18,9 +18,9 @@ import 'word_morph.dart';
 enum AtlasView { grid, list, galaxy }
 
 AtlasView atlasViewFrom(String value) => AtlasView.values.firstWhere(
-      (e) => e.name == value,
-      orElse: () => AtlasView.grid,
-    );
+  (e) => e.name == value,
+  orElse: () => AtlasView.grid,
+);
 
 enum _LoadPhase { loading, error, data }
 
@@ -107,13 +107,19 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     // 只 watch 加载阶段：筛选、书签、进度变化不再重建页面骨架与 AppBar。
-    final phase = ref.watch(atlasControllerProvider.select((a) {
-      if (a.hasValue) return _LoadPhase.data;
-      if (a.hasError) return _LoadPhase.error;
-      return _LoadPhase.loading;
-    }));
+    final phase = ref.watch(
+      atlasControllerProvider.select((a) {
+        if (a.hasValue) return _LoadPhase.data;
+        if (a.hasError) return _LoadPhase.error;
+        return _LoadPhase.loading;
+      }),
+    );
     final errorText = phase == _LoadPhase.error
-        ? ref.watch(atlasControllerProvider.select((a) => a.hasError ? '${a.error}' : ''))
+        ? ref.watch(
+            atlasControllerProvider.select(
+              (a) => a.hasError ? '${a.error}' : '',
+            ),
+          )
         : '';
     // 深链 ?level= / ?topic= 在数据就绪后各应用一次（两者可同时生效，取交集）。
     ref.listen(atlasControllerProvider, (_, next) {
@@ -164,12 +170,14 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
       ),
       body: switch (phase) {
         _LoadPhase.loading => const Center(child: CircularProgressIndicator()),
-        _LoadPhase.error => Center(child: Text('${t.common.loading} · $errorText')),
+        _LoadPhase.error => Center(
+          child: Text('${t.common.loading} · $errorText'),
+        ),
         _LoadPhase.data => ContentWidth(
-            maxWidth: 1400,
-            // 主体自身不 watch 图鉴状态，各分区独立订阅（见 _AtlasBody）。
-            child: _AtlasBody(view: _view, searchController: _search),
-          ),
+          maxWidth: 1400,
+          // 主体自身不 watch 图鉴状态，各分区独立订阅（见 _AtlasBody）。
+          child: _AtlasBody(view: _view, searchController: _search),
+        ),
       },
     );
   }
@@ -250,9 +258,11 @@ class _FilterBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
     // select 元组：仅 level/topic 变化时重建；info 实例稳定不触发。
-    final (level, topic, info) = ref.watch(atlasControllerProvider.select(
-      (a) => (a.value?.level, a.value?.topic, a.value?.info),
-    ));
+    final (level, topic, info) = ref.watch(
+      atlasControllerProvider.select(
+        (a) => (a.value?.level, a.value?.topic, a.value?.info),
+      ),
+    );
     if (info == null) return const SizedBox.shrink();
     final notifier = ref.read(atlasControllerProvider.notifier);
     return Padding(
@@ -265,7 +275,10 @@ class _FilterBar extends ConsumerWidget {
               isExpanded: true,
               hint: Text(t.atlas.filterByLevel),
               items: [
-                DropdownMenuItem<String?>(value: null, child: Text(t.common.all)),
+                DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text(t.common.all),
+                ),
                 ...info.cefr.map(
                   (l) => DropdownMenuItem<String?>(value: l, child: Text(l)),
                 ),
@@ -280,7 +293,10 @@ class _FilterBar extends ConsumerWidget {
               isExpanded: true,
               hint: Text(t.atlas.filterByTopic),
               items: [
-                DropdownMenuItem<String?>(value: null, child: Text(t.common.all)),
+                DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text(t.common.all),
+                ),
                 ...info.topics.map(
                   (topic) => DropdownMenuItem<String?>(
                     value: topic[0],
@@ -339,16 +355,18 @@ class _ResultArea extends ConsumerWidget {
     return switch (view) {
       // 星图独占滚动区：条件渲染，网格此时不会构建。
       AtlasView.galaxy => GalaxyView(
-          focusIds: _focusIds(s),
-          onWordTap: (id) => showWordDetail(context, id),
-          onStartLearning: null,
-          showStats: false,
-        ),
-      _ => s.filtered.isEmpty
-          ? Center(child: Text(t.atlas.noResult))
-          : LayoutBuilder(
-              builder: (context, constraints) => _scrollable(context, constraints, s),
-            ),
+        focusIds: _focusIds(s),
+        onWordTap: (id) => showWordDetail(context, id),
+        onStartLearning: null,
+        showStats: false,
+      ),
+      _ =>
+        s.filtered.isEmpty
+            ? Center(child: Text(t.atlas.noResult))
+            : LayoutBuilder(
+                builder: (context, constraints) =>
+                    _scrollable(context, constraints, s),
+              ),
     };
   }
 
@@ -359,7 +377,11 @@ class _ResultArea extends ConsumerWidget {
     return hasFilter ? s.filtered.map((r) => r.id).toSet() : <String>{};
   }
 
-  Widget _scrollable(BuildContext context, BoxConstraints constraints, AtlasState s) {
+  Widget _scrollable(
+    BuildContext context,
+    BoxConstraints constraints,
+    AtlasState s,
+  ) {
     // 过滤签名编入 PageStorageKey：
     // - 视图切换 / 进入星图再返回：key 不变，自动恢复滚动位置；
     // - 筛选变化（查询/级别/话题）：key 变化 → 无存储偏移 → 自然回到顶部。
@@ -367,11 +389,11 @@ class _ResultArea extends ConsumerWidget {
     // 自动存取，无需管理 ScrollController 生命周期与初始偏移注入。
     final sig = '${s.level ?? ''}|${s.topic ?? ''}|${s.query.trim()}';
     Widget item(WordRef r, {bool morph = false}) => _AtlasWordCard(
-          wordRef: r,
-          levelLabel: s.info.cefr[r.cefr],
-          topicLabel: s.info.topics[r.topic][1],
-          morph: morph,
-        );
+      wordRef: r,
+      levelLabel: s.info.cefr[r.cefr],
+      topicLabel: s.info.topics[r.topic][1],
+      morph: morph,
+    );
 
     // list 视图强制单列；grid 视图沿用宽屏多列（窄屏回落单列）。
     if (view == AtlasView.list || constraints.maxWidth < Breakpoints.compact) {
@@ -428,7 +450,9 @@ class _AtlasWordCard extends ConsumerWidget {
       progressStreamProvider.select((p) => p.value?.cards[wordRef.id]),
     );
     final bookmarked = ref.watch(
-      progressStreamProvider.select((p) => p.value?.bookmarks.contains(wordRef.id) ?? false),
+      progressStreamProvider.select(
+        (p) => p.value?.bookmarks.contains(wordRef.id) ?? false,
+      ),
     );
     final scheduler = ref.watch(fsrsSchedulerProvider);
     return Row(
@@ -449,7 +473,9 @@ class _AtlasWordCard extends ConsumerWidget {
         IconButton(
           icon: Icon(
             bookmarked ? Icons.star : Icons.star_border,
-            color: bookmarked ? AppColors.gold : AppColors.muted,
+            color: bookmarked
+                ? AppPalette.of(context).accentText
+                : AppPalette.of(context).muted,
           ),
           onPressed: () => _toggleBookmark(ref),
         ),

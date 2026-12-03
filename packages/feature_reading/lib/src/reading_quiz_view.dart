@@ -7,11 +7,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 import 'reading_controller.dart';
 import 'reading_quiz_logic.dart';
 
-typedef _QuizOption = ({
-  QuizAnswer answer,
-  String label,
-  String why,
-});
+typedef _QuizOption = ({QuizAnswer answer, String label, String why});
 
 /// R7–R8 判断题区块：说明 → 逐题作答（单选锁定）→ 结果与重练。
 ///
@@ -41,18 +37,18 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
     final questions = quizQuestions(widget.quizzes);
     final controller = ref.read(readingControllerProvider.notifier);
 
-    ref.listen<AsyncValue<ReadingState>>(
-      readingControllerProvider,
-      (previous, next) {
-        final before = previous?.value?.result;
-        final after = next.value?.result;
-        if (before == null &&
-            after != null &&
-            after.articleId == widget.articleId) {
-          _scheduleScrollToResult();
-        }
-      },
-    );
+    ref.listen<AsyncValue<ReadingState>>(readingControllerProvider, (
+      previous,
+      next,
+    ) {
+      final before = previous?.value?.result;
+      final after = next.value?.result;
+      if (before == null &&
+          after != null &&
+          after.articleId == widget.articleId) {
+        _scheduleScrollToResult();
+      }
+    });
 
     if (questions.isEmpty) return const SizedBox.shrink();
 
@@ -62,7 +58,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
         const Divider(),
         Text(
           t.reading.quizEyebrow.replaceAll('{n}', '${questions.length}'),
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: AppPalette.of(context).muted),
         ),
         const SizedBox(height: 4),
         Text(
@@ -104,19 +100,20 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
   }
 
   List<_QuizOption> _options(Translations t) => [
-        (answer: QuizAnswer.t, label: t.reading.optT, why: t.reading.optTWhy),
-        (answer: QuizAnswer.f, label: t.reading.optF, why: t.reading.optFWhy),
-        (answer: QuizAnswer.ng, label: t.reading.optNG, why: t.reading.optNGWhy),
-      ];
+    (answer: QuizAnswer.t, label: t.reading.optT, why: t.reading.optTWhy),
+    (answer: QuizAnswer.f, label: t.reading.optF, why: t.reading.optFWhy),
+    (answer: QuizAnswer.ng, label: t.reading.optNG, why: t.reading.optNGWhy),
+  ];
 
   Widget _instruction(Translations t) {
+    final palette = AppPalette.of(context);
     return Semantics(
       container: true,
       label: t.reading.quizInstruction,
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: AppColors.goldSoft.withValues(alpha: 0.22),
+          color: palette.accentSoft,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -141,37 +138,38 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
   }
 
   Widget _instructionCard(_QuizOption option) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 250),
-        child: Semantics(
-          container: true,
-          label: '${option.label}. ${option.why}',
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.goldSoft),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  option.label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  option.why,
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
-              ],
-            ),
-          ),
+    constraints: const BoxConstraints(maxWidth: 250),
+    child: Semantics(
+      container: true,
+      label: '${option.label}. ${option.why}',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          // 卡片底色跟随主题：深色主题下不能再用固定白底配白字。
+          color: AppPalette.of(context).card,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppPalette.of(context).border),
         ),
-      );
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              option.label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              option.why,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppPalette.of(context).muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _questionCard(
     Translations t,
@@ -180,6 +178,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
     QuizAnswer? picked,
     ReadingController controller,
   ) {
+    final palette = AppPalette.of(context);
     final right = picked == quiz.answer;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -213,8 +212,9 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: (right ? AppColors.success : AppColors.danger)
-                      .withValues(alpha: 0.08),
+                  color: (right ? palette.success : palette.danger).withValues(
+                    alpha: 0.1,
+                  ),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Semantics(
@@ -229,7 +229,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
                     ),
                     style: TextStyle(
                       fontSize: 13,
-                      color: right ? AppColors.success : AppColors.danger,
+                      color: right ? palette.success : palette.danger,
                     ),
                   ),
                 ),
@@ -249,6 +249,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
     QuizAnswer? picked,
     ReadingController controller,
   ) {
+    final palette = AppPalette.of(context);
     final locked = picked != null;
     final isAnswer = option.answer == quiz.answer;
     final isPicked = picked == option.answer;
@@ -257,10 +258,10 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
     Color? tone;
     if (locked && isAnswer) {
       tag = isPicked ? t.reading.feedbackRight : t.reading.feedbackAnswer;
-      tone = AppColors.success;
+      tone = palette.success;
     } else if (locked && isPicked) {
       tag = t.reading.feedbackYours;
-      tone = AppColors.danger;
+      tone = palette.danger;
     }
 
     return Semantics(
@@ -288,11 +289,13 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
           ],
         ),
         selected: tag != null,
-        onSelected: locked ? null : (_) => controller.answer(index, option.answer),
-        selectedColor: tone?.withValues(alpha: 0.12),
-        labelStyle: TextStyle(color: locked ? (tone ?? AppColors.muted) : null),
+        onSelected: locked
+            ? null
+            : (_) => controller.answer(index, option.answer),
+        selectedColor: tone?.withValues(alpha: 0.1),
+        labelStyle: TextStyle(color: locked ? (tone ?? palette.muted) : null),
         side: BorderSide(
-          color: tone ?? (locked ? AppColors.muted : AppColors.goldSoft),
+          color: tone ?? (locked ? palette.muted : palette.border),
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         visualDensity: VisualDensity.compact,
@@ -306,6 +309,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
     int round,
     ReadingController controller,
   ) {
+    final palette = AppPalette.of(context);
     final tier = readingQuizTier(result.correct, result.total);
     final title = switch (tier) {
       ReadingQuizTier.all => t.reading.resultAll,
@@ -321,7 +325,7 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
         .replaceAll('{m}', '${result.total}');
     return Card(
       key: _resultKey,
-      color: AppColors.goldSoft.withValues(alpha: 0.35),
+      color: palette.accentSoft,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -333,9 +337,10 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
+                      color: palette.onAccentSoft,
                     ),
                   ),
                 ),
@@ -345,31 +350,37 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.goldSoft,
+                    color: palette.accent,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     t.reading.quizRound.replaceAll('{n}', '$round'),
-                    style: const TextStyle(fontSize: 11),
+                    style: TextStyle(fontSize: 11, color: palette.onAccent),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            Text(body, style: const TextStyle(fontSize: 13)),
+            Text(
+              body,
+              style: TextStyle(fontSize: 13, color: palette.onAccentSoft),
+            ),
             const SizedBox(height: 8),
             Text(
               score,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
-                color: AppColors.gold,
+                color: palette.accentText,
               ),
             ),
             const SizedBox(height: 8),
             Text(
               t.reading.notCounted,
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: 12,
+                color: palette.onAccentSoft.withValues(alpha: 0.85),
+              ),
             ),
             const SizedBox(height: 12),
             Align(
@@ -388,8 +399,8 @@ class _ReadingQuizViewState extends ConsumerState<ReadingQuizView> {
 
   /// 选项标签已由 i18n 同时给出中英含义（如「TRUE 正确」/「TRUE Correct」）。
   String _answerLabel(Translations t, QuizAnswer answer) => switch (answer) {
-        QuizAnswer.t => t.reading.optT,
-        QuizAnswer.f => t.reading.optF,
-        QuizAnswer.ng => t.reading.optNG,
-      };
+    QuizAnswer.t => t.reading.optT,
+    QuizAnswer.f => t.reading.optF,
+    QuizAnswer.ng => t.reading.optNG,
+  };
 }

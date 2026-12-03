@@ -43,21 +43,27 @@ class LearnPage extends ConsumerWidget {
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (s) => s.finished
-            ? _done(context, s, t)
-            : _body(context, ref, key, s, t),
+        data: (s) =>
+            s.finished ? _done(context, s, t) : _body(context, ref, key, s, t),
       ),
     );
   }
 
-  Widget _body(BuildContext context, WidgetRef ref, String key, LearnState s, Translations t) {
+  Widget _body(
+    BuildContext context,
+    WidgetRef ref,
+    String key,
+    LearnState s,
+    Translations t,
+  ) {
     final step = s.step;
     if (step == null) return const SizedBox.shrink();
     final total = max(1, s.session.steps.length);
     return Focus(
       autofocus: true,
-      onKeyEvent: (node, event) =>
-          _onKey(context, ref, key, s, event) ? KeyEventResult.handled : KeyEventResult.ignored,
+      onKeyEvent: (node, event) => _onKey(context, ref, key, s, event)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored,
       child: SafeArea(
         child: ContentWidth(
           child: SingleChildScrollView(
@@ -88,7 +94,13 @@ class LearnPage extends ConsumerWidget {
   }
 
   /// 桌面端键盘：1~4 选对应选项；Enter/Space 在揭示后推进（专家模式按推荐等级评分）；Esc 关闭页面。
-  bool _onKey(BuildContext context, WidgetRef ref, String key, LearnState s, KeyEvent event) {
+  bool _onKey(
+    BuildContext context,
+    WidgetRef ref,
+    String key,
+    LearnState s,
+    KeyEvent event,
+  ) {
     if (event is! KeyDownEvent) return false;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       context.router.pop();
@@ -110,7 +122,8 @@ class LearnPage extends ConsumerWidget {
     ];
     final keyIndex = numberKeys.indexOf(event.logicalKey);
     if (keyIndex >= 0) {
-      if (s.revealed || step is! StudyQuiz || step.kind == QuizKind.spell) return false;
+      if (s.revealed || step is! StudyQuiz || step.kind == QuizKind.spell)
+        return false;
       final optionIndex = keyIndex ~/ 2;
       if (optionIndex >= s.options.length) return false;
       notifier.select(s.options[optionIndex]);
@@ -136,7 +149,14 @@ class LearnPage extends ConsumerWidget {
   // 初见词卡（intro）
   // -------------------------------------------------------------------------
 
-  Widget _intro(BuildContext context, WidgetRef ref, String key, LearnState s, String id, Translations t) {
+  Widget _intro(
+    BuildContext context,
+    WidgetRef ref,
+    String key,
+    LearnState s,
+    String id,
+    Translations t,
+  ) {
     final word = s.byId[id];
     if (word == null) return Text(id, textAlign: TextAlign.center);
     final entry = s.entries[id];
@@ -194,7 +214,11 @@ class LearnPage extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                [sense.pos, sense.zh, sense.en].where((e) => e.isNotEmpty).join('  '),
+                [
+                  sense.pos,
+                  sense.zh,
+                  sense.en,
+                ].where((e) => e.isNotEmpty).join('  '),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
@@ -213,10 +237,7 @@ class LearnPage extends ConsumerWidget {
             ),
         ],
         const SizedBox(height: 24),
-        FilledButton(
-          onPressed: notifier.next,
-          child: Text(t.quiz.knownIt),
-        ),
+        FilledButton(onPressed: notifier.next, child: Text(t.quiz.knownIt)),
       ],
     );
   }
@@ -225,7 +246,14 @@ class LearnPage extends ConsumerWidget {
   // 练习题（quiz：meaning / listen / picture / spell）
   // -------------------------------------------------------------------------
 
-  Widget _quiz(BuildContext context, WidgetRef ref, String key, LearnState s, StudyQuiz step, Translations t) {
+  Widget _quiz(
+    BuildContext context,
+    WidgetRef ref,
+    String key,
+    LearnState s,
+    StudyQuiz step,
+    Translations t,
+  ) {
     final id = step.id;
     final word = s.byId[id];
     final entry = s.currentEntry;
@@ -255,13 +283,15 @@ class LearnPage extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: OutlinedButton(
-                onPressed: s.revealed ? null : () => notifier.select(s.options[i]),
+                onPressed: s.revealed
+                    ? null
+                    : () => notifier.select(s.options[i]),
                 style: OutlinedButton.styleFrom(
                   backgroundColor: s.revealed && s.options[i] == id
-                      ? AppColors.success.withValues(alpha: 0.2)
+                      ? AppPalette.of(context).success.withValues(alpha: 0.2)
                       : s.revealed && s.options[i] == s.selected
-                          ? AppColors.danger.withValues(alpha: 0.2)
-                          : null,
+                      ? AppPalette.of(context).danger.withValues(alpha: 0.2)
+                      : null,
                 ),
                 child: _optionLabel(
                   context,
@@ -289,8 +319,14 @@ class LearnPage extends ConsumerWidget {
         if (s.revealed) ...[
           const SizedBox(height: 12),
           Card(
-            color: (s.correct ? AppColors.success : AppColors.danger).withValues(alpha: 0.08),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            color:
+                (s.correct
+                        ? AppPalette.of(context).success
+                        : AppPalette.of(context).danger)
+                    .withValues(alpha: 0.1),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -299,15 +335,21 @@ class LearnPage extends ConsumerWidget {
                   Row(
                     children: [
                       Icon(
-                        s.correct ? Icons.check_circle_outline : Icons.cancel_outlined,
+                        s.correct
+                            ? Icons.check_circle_outline
+                            : Icons.cancel_outlined,
                         size: 20,
-                        color: s.correct ? AppColors.success : AppColors.danger,
+                        color: s.correct
+                            ? AppPalette.of(context).success
+                            : AppPalette.of(context).danger,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         s.correct ? t.quiz.correct : t.quiz.wrong,
                         style: TextStyle(
-                          color: s.correct ? AppColors.success : AppColors.danger,
+                          color: s.correct
+                              ? AppPalette.of(context).success
+                              : AppPalette.of(context).danger,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -329,25 +371,39 @@ class LearnPage extends ConsumerWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text(
-                          [sense.pos, sense.zh, sense.en].where((e) => e.isNotEmpty).join('  '),
+                          [
+                            sense.pos,
+                            sense.zh,
+                            sense.en,
+                          ].where((e) => e.isNotEmpty).join('  '),
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                       ),
                     if (entry.ex.isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      Text(entry.ex.first.en, style: Theme.of(context).textTheme.bodySmall),
-                      Text(entry.ex.first.zh, style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        entry.ex.first.en,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Text(
+                        entry.ex.first.zh,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ],
                   if (word != null &&
-                      (!s.correct || kind == QuizKind.spell || kind == QuizKind.listen)) ...[
+                      (!s.correct ||
+                          kind == QuizKind.spell ||
+                          kind == QuizKind.listen)) ...[
                     const SizedBox(height: 8),
                     Center(
                       child: _AudioButtons(
                         key: ValueKey('audio-$id-answer'),
                         urls: {
-                          if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
-                          if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
+                          if (MediaFlag.has(media, MediaFlag.uk))
+                            'uk': source.audioUrl(id, 'uk', media),
+                          if (MediaFlag.has(media, MediaFlag.us))
+                            'us': source.audioUrl(id, 'us', media),
                         },
                       ),
                     ),
@@ -360,13 +416,20 @@ class LearnPage extends ConsumerWidget {
             const SizedBox(height: 16),
             Text(
               // practice 语义：FSRS preview 间隔对不计入进度的会话有误导。
-              s.session.progressExempt ? t.quiz.practiceNoProgress : t.quiz.nextInterval,
+              s.session.progressExempt
+                  ? t.quiz.practiceNoProgress
+                  : t.quiz.nextInterval,
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
             Row(
               children: [
-                for (final g in const [Rating.again, Rating.hard, Rating.good, Rating.easy])
+                for (final g in const [
+                  Rating.again,
+                  Rating.hard,
+                  Rating.good,
+                  Rating.easy,
+                ])
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -374,26 +437,25 @@ class LearnPage extends ConsumerWidget {
                         onPressed: () => unawaited(notifier.rate(g)),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: s.recommendedGrade == g
-                              ? AppColors.goldSoft.withValues(alpha: 0.45)
+                              ? AppPalette.of(context).accentSoft
                               : null,
                         ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              switch (g) {
-                                Rating.again => t.quiz.again,
-                                Rating.hard => t.quiz.hard,
-                                Rating.good => t.quiz.good,
-                                _ => t.quiz.easy,
-                              },
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
+                            Text(switch (g) {
+                              Rating.again => t.quiz.again,
+                              Rating.hard => t.quiz.hard,
+                              Rating.good => t.quiz.good,
+                              _ => t.quiz.easy,
+                            }, style: Theme.of(context).textTheme.titleMedium),
                             Text(
                               // practice 语义：不展示 FSRS 间隔，明示不计入进度。
                               s.session.progressExempt
                                   ? t.practice.noProgress
-                                  : scheduler.formatInterval(Duration(milliseconds: preview[g] ?? 0)),
+                                  : scheduler.formatInterval(
+                                      Duration(milliseconds: preview[g] ?? 0),
+                                    ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
@@ -414,7 +476,8 @@ class LearnPage extends ConsumerWidget {
                   ),
                 ),
                 FilledButton(
-                  onPressed: () => unawaited(notifier.autoRate(delay: Duration.zero)),
+                  onPressed: () =>
+                      unawaited(notifier.autoRate(delay: Duration.zero)),
                   child: Text(t.quiz.next),
                 ),
               ],
@@ -458,10 +521,15 @@ class LearnPage extends ConsumerWidget {
           height: 22,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppColors.goldSoft,
+            color: AppPalette.of(context).accentSoft,
             borderRadius: BorderRadius.circular(6),
           ),
-          child: Text('${index + 1}', style: Theme.of(context).textTheme.labelSmall),
+          child: Text(
+            '${index + 1}',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: AppPalette.of(context).onAccentSoft,
+            ),
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(child: Text(label, textAlign: TextAlign.center)),
@@ -469,74 +537,95 @@ class LearnPage extends ConsumerWidget {
     );
   }
 
-  Widget _prompt(BuildContext context, LearnState s, StudyQuiz step, AtlasSource source, Translations t) {
+  Widget _prompt(
+    BuildContext context,
+    LearnState s,
+    StudyQuiz step,
+    AtlasSource source,
+    Translations t,
+  ) {
     final id = step.id;
     final word = s.byId[id];
     final media = word?.media ?? 0;
     final accent = s.settings.accent;
     return switch (step.kind) {
       QuizKind.meaning => Column(
-          children: [
-            Text(
-              word?.word ?? id,
-              style: Theme.of(context).textTheme.headlineMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 4),
-            Text('/${word?.ipa ?? ''}/', style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+        children: [
+          Text(
+            word?.word ?? id,
+            style: Theme.of(context).textTheme.headlineMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '/${word?.ipa ?? ''}/',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
       QuizKind.listen => Center(
-          child: _AudioButtons(
-            key: ValueKey('audio-$id-listen'),
-            urls: {
-              if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
-              if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
-            },
-            autoplayKind: s.settings.autoplay
-                ? (MediaFlag.has(media, accent == Accent.us ? MediaFlag.us : MediaFlag.uk)
+        child: _AudioButtons(
+          key: ValueKey('audio-$id-listen'),
+          urls: {
+            if (MediaFlag.has(media, MediaFlag.uk))
+              'uk': source.audioUrl(id, 'uk', media),
+            if (MediaFlag.has(media, MediaFlag.us))
+              'us': source.audioUrl(id, 'us', media),
+          },
+          autoplayKind: s.settings.autoplay
+              ? (MediaFlag.has(
+                      media,
+                      accent == Accent.us ? MediaFlag.us : MediaFlag.uk,
+                    )
                     ? accent
                     : (MediaFlag.has(media, MediaFlag.uk)
-                        ? 'uk'
-                        : (MediaFlag.has(media, MediaFlag.us) ? 'us' : null)))
-                : null,
-          ),
+                          ? 'uk'
+                          : (MediaFlag.has(media, MediaFlag.us) ? 'us' : null)))
+              : null,
         ),
+      ),
       QuizKind.picture => ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: CachedNetworkImage(
-            imageUrl: RemoteAtlasSource.imageUrlStatic(id),
-            height: 180,
-            fit: BoxFit.cover,
-            errorWidget: (_, __, ___) => const SizedBox(height: 180),
-          ),
+        borderRadius: BorderRadius.circular(16),
+        child: CachedNetworkImage(
+          imageUrl: RemoteAtlasSource.imageUrlStatic(id),
+          height: 180,
+          fit: BoxFit.cover,
+          errorWidget: (_, __, ___) => const SizedBox(height: 180),
         ),
+      ),
       QuizKind.spell => Column(
-          children: [
-            Text(
-              word?.zh ?? id,
-              style: Theme.of(context).textTheme.headlineMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: _AudioButtons(
-                key: ValueKey('audio-$id-spell'),
-                urls: {
-                  if (MediaFlag.has(media, MediaFlag.uk)) 'uk': source.audioUrl(id, 'uk', media),
-                  if (MediaFlag.has(media, MediaFlag.us)) 'us': source.audioUrl(id, 'us', media),
-                },
-                autoplayKind: s.settings.autoplay
-                    ? (MediaFlag.has(media, accent == Accent.us ? MediaFlag.us : MediaFlag.uk)
+        children: [
+          Text(
+            word?.zh ?? id,
+            style: Theme.of(context).textTheme.headlineMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: _AudioButtons(
+              key: ValueKey('audio-$id-spell'),
+              urls: {
+                if (MediaFlag.has(media, MediaFlag.uk))
+                  'uk': source.audioUrl(id, 'uk', media),
+                if (MediaFlag.has(media, MediaFlag.us))
+                  'us': source.audioUrl(id, 'us', media),
+              },
+              autoplayKind: s.settings.autoplay
+                  ? (MediaFlag.has(
+                          media,
+                          accent == Accent.us ? MediaFlag.us : MediaFlag.uk,
+                        )
                         ? accent
                         : (MediaFlag.has(media, MediaFlag.uk)
-                            ? 'uk'
-                            : (MediaFlag.has(media, MediaFlag.us) ? 'us' : null)))
-                    : null,
-              ),
+                              ? 'uk'
+                              : (MediaFlag.has(media, MediaFlag.us)
+                                    ? 'us'
+                                    : null)))
+                  : null,
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
     };
   }
 
@@ -546,18 +635,30 @@ class LearnPage extends ConsumerWidget {
 
   Widget _done(BuildContext context, LearnState s, Translations t) {
     final stats = s.stats;
-    final ids = sessionStarIds(newIds: s.session.newIds, graded: s.session.graded);
+    final ids = sessionStarIds(
+      newIds: s.session.newIds,
+      graded: s.session.graded,
+    );
     return Center(
       child: SingleChildScrollView(
         child: ContentWidth(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.auto_awesome, size: 64, color: AppColors.gold),
+              Icon(
+                Icons.auto_awesome,
+                size: 64,
+                color: AppPalette.of(context).accentText,
+              ),
               const SizedBox(height: 16),
-              Text(t.today.empty, style: Theme.of(context).textTheme.headlineMedium),
+              Text(
+                t.today.empty,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
               const SizedBox(height: 8),
-              Text('${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}'),
+              Text(
+                '${t.practice.accuracy} ${stats.accuracy}% · ${stats.correct}/${stats.total}',
+              ),
               if (s.session.progressExempt) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -569,7 +670,8 @@ class LearnPage extends ConsumerWidget {
               const SizedBox(height: 20),
               SessionGlowCard(
                 ids: ids,
-                onOpenGalaxy: () => context.router.replacePath('/atlas?view=galaxy'),
+                onOpenGalaxy: () =>
+                    context.router.replacePath('/atlas?view=galaxy'),
               ),
               const SizedBox(height: 20),
               FilledButton(
@@ -637,7 +739,9 @@ class _AudioButtonsState extends State<_AudioButtons> {
 
   @override
   Widget build(BuildContext context) {
-    final available = widget.urls.entries.where((e) => e.value != null).toList();
+    final available = widget.urls.entries
+        .where((e) => e.value != null)
+        .toList();
     if (available.isEmpty) return const SizedBox.shrink();
     return Wrap(
       spacing: 8,
@@ -658,7 +762,9 @@ class _AudioButtonsState extends State<_AudioButtons> {
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 36),
               side: BorderSide(
-                color: _playing == e.key ? AppColors.gold : AppColors.border,
+                color: _playing == e.key
+                    ? AppPalette.of(context).accentText
+                    : AppPalette.of(context).border,
               ),
             ),
           ),

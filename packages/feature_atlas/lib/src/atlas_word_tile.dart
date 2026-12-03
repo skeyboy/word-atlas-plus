@@ -46,16 +46,23 @@ class AtlasWordTile extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: CachedNetworkImage(
-                    imageUrl: RemoteAtlasSource.imageUrlStatic(ref.id, thumb: true),
+                    imageUrl: RemoteAtlasSource.imageUrlStatic(
+                      ref.id,
+                      thumb: true,
+                    ),
                     width: _thumbSize,
                     height: _thumbSize,
                     fit: BoxFit.cover,
                     // 仅按实际显示尺寸解码：56 逻辑像素 × dpr。
                     memCacheWidth: (_thumbSize * dpr).round(),
-                    placeholder: (_, __) => Container(color: AppColors.border),
+                    placeholder: (_, __) =>
+                        Container(color: AppPalette.of(context).border),
                     errorWidget: (_, __, ___) => Container(
-                      color: AppColors.goldSoft,
-                      child: const Icon(Icons.auto_stories, color: AppColors.ink),
+                      color: AppPalette.of(context).accentSoft,
+                      child: Icon(
+                        Icons.auto_stories,
+                        color: AppPalette.of(context).onAccentSoft,
+                      ),
                     ),
                   ),
                 ),
@@ -64,18 +71,36 @@ class AtlasWordTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(ref.word, style: Theme.of(context).textTheme.titleMedium),
+                      Text(
+                        ref.word,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                       const SizedBox(height: 3),
-                      Text(ref.zh, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        ref.zh,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                       const SizedBox(height: 5),
-                      Text('$levelLabel · $topicLabel', style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        '$levelLabel · $topicLabel',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
                 if (isMastered)
-                  const Icon(Icons.auto_awesome, color: AppColors.gold, size: 18)
+                  Icon(
+                    Icons.auto_awesome,
+                    color: AppPalette.of(context).accentText,
+                    size: 18,
+                  )
                 else
-                  const Icon(Icons.chevron_right, color: AppColors.muted),
+                  Icon(
+                    Icons.chevron_right,
+                    color: AppPalette.of(context).muted,
+                  ),
               ],
             ),
           ),

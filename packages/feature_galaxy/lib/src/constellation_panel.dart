@@ -9,33 +9,32 @@ import 'constellation.dart';
 import 'constellation_poster_layout.dart';
 import 'galaxy_controller.dart';
 
-export 'constellation.dart'
-    show Constellation, buildConstellations, litCountOf;
-export 'constellation_poster_layout.dart'
-    show PosterStarInput, posterLayout;
+export 'constellation.dart' show Constellation, buildConstellations, litCountOf;
+export 'constellation_poster_layout.dart' show PosterStarInput, posterLayout;
 
 /// 从 [GalaxyState] 构建星座列表（话题名取 TopicStat.label）。
 List<Constellation> constellationsFromState(GalaxyState state) =>
     buildConstellations(
       stars: state.stars
-          .map((s) => ConstellationStar(
-                topic: s.topic,
-                learned: s.status != StarStatus.dust,
-              ))
+          .map(
+            (s) => ConstellationStar(
+              topic: s.topic,
+              learned: s.status != StarStatus.dust,
+            ),
+          )
           .toList(),
       topicNames: state.topics.map((t) => t.label).toList(),
     );
 
 /// 某话题参与海报绘制的星点输入（归一化坐标 + 是否已学）。
-List<PosterStarInput> posterStarsForTopic(GalaxyState state, int topic) =>
-    state.stars
-        .where((s) => s.topic == topic)
-        .map((s) => PosterStarInput(
-              x: s.x,
-              y: s.y,
-              learned: s.status != StarStatus.dust,
-            ))
-        .toList();
+List<PosterStarInput> posterStarsForTopic(GalaxyState state, int topic) => state
+    .stars
+    .where((s) => s.topic == topic)
+    .map(
+      (s) =>
+          PosterStarInput(x: s.x, y: s.y, learned: s.status != StarStatus.dust),
+    )
+    .toList();
 
 /// 「话题星座」可折叠面板：标题 + 点亮进度 + 横向滚动星座卡片。
 class ConstellationPanel extends StatelessWidget {
@@ -90,13 +89,18 @@ class ConstellationPanel extends StatelessWidget {
             onTap: onToggle,
             child: Semantics(
               button: true,
-              label: expanded ? t.galaxy.constellationCollapse : t.galaxy.constellation,
+              label: expanded
+                  ? t.galaxy.constellationCollapse
+                  : t.galaxy.constellation,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
                 child: Row(
                   children: [
-                    const Icon(Icons.auto_awesome,
-                        size: 18, color: AppColors.gold),
+                    Icon(
+                      Icons.auto_awesome,
+                      size: 18,
+                      color: AppPalette.of(context).accentText,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       t.galaxy.constellation,
@@ -114,9 +118,7 @@ class ConstellationPanel extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      expanded
-                          ? Icons.expand_less
-                          : Icons.expand_more,
+                      expanded ? Icons.expand_less : Icons.expand_more,
                       size: 20,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -141,11 +143,7 @@ class ConstellationPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    Translations t,
-    ThemeData theme,
-  ) {
+  Widget _buildBody(BuildContext context, Translations t, ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
       child: Column(
@@ -164,10 +162,7 @@ class ConstellationPanel extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               children: [
                 for (final c in constellations)
-                  _ConstellationCard(
-                    constellation: c,
-                    onShare: onShare,
-                  ),
+                  _ConstellationCard(constellation: c, onShare: onShare),
               ],
             ),
           ),
@@ -191,8 +186,7 @@ class _ConstellationCard extends StatelessWidget {
     final t = Translations.of(context);
     final theme = Theme.of(context);
     final c = constellation;
-    final shareLabel =
-        t.galaxy.constellationShare.replaceAll('{name}', c.name);
+    final shareLabel = t.galaxy.constellationShare.replaceAll('{name}', c.name);
 
     return Container(
       width: 224,
@@ -244,24 +238,22 @@ class _ConstellationCard extends StatelessWidget {
     );
   }
 
-  Widget _litBadge(
-    BuildContext context,
-    Translations t,
-    ThemeData theme,
-  ) {
+  Widget _litBadge(BuildContext context, Translations t, ThemeData theme) {
     final lit = constellation.lit;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: lit
-            ? AppColors.gold.withValues(alpha: 0.18)
+            ? AppPalette.of(context).accentSoft
             : theme.colorScheme.onSurface.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         lit ? t.galaxy.constellationLit : t.galaxy.constellationUnlit,
         style: theme.textTheme.labelSmall?.copyWith(
-          color: lit ? AppColors.gold : theme.colorScheme.onSurfaceVariant,
+          color: lit
+              ? AppPalette.of(context).onAccentSoft
+              : theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );

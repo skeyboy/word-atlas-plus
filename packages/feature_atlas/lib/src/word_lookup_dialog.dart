@@ -15,11 +15,7 @@ import 'word_detail_sheet.dart';
 /// 与词卡详情 [showWordDetail] 不同，这里只承载「看一眼释义 + 听发音 + 跳到
 /// 完整词卡」三件事，因此做成屏幕居中的小弹框：点击卡片外部（barrier）或按
 /// ESC 即可取消，桌面与移动端表现一致。
-Future<void> showWordLookup(
-  BuildContext context,
-  String id, {
-  String? word,
-}) {
+Future<void> showWordLookup(BuildContext context, String id, {String? word}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -73,7 +69,7 @@ class WordLookupDialog extends ConsumerWidget {
                         child: Text(
                           t.lookup.error,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.muted),
+                          style: TextStyle(color: AppPalette.of(context).muted),
                         ),
                       ),
                     ),
@@ -104,10 +100,7 @@ class WordLookupDialog extends ConsumerWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: child,
-      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(22), child: child),
     );
   }
 
@@ -125,7 +118,8 @@ class WordLookupDialog extends ConsumerWidget {
     final ipa = _trimSlashes(entry.uk.isNotEmpty ? entry.uk : entry.us);
     final sense = entry.senses.isEmpty ? null : entry.senses.first;
     final imageUrl = entry.media?.img ?? source.imageUrl(id, thumb: true);
-    final hasImage = entry.media?.img != null || MediaFlag.has(entry.m, MediaFlag.img);
+    final hasImage =
+        entry.media?.img != null || MediaFlag.has(entry.m, MediaFlag.img);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
@@ -145,10 +139,12 @@ class WordLookupDialog extends ConsumerWidget {
                       ? CachedNetworkImage(
                           imageUrl: imageUrl,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(color: AppColors.goldSoft),
-                          errorWidget: (_, __, ___) => _imageFallback(),
+                          placeholder: (_, __) => Container(
+                            color: AppPalette.of(context).accentSoft,
+                          ),
+                          errorWidget: (_, __, ___) => _imageFallback(context),
                         )
-                      : _imageFallback(),
+                      : _imageFallback(context),
                 ),
               ),
               const SizedBox(width: 14),
@@ -174,7 +170,7 @@ class WordLookupDialog extends ConsumerWidget {
                           child: Text(
                             '/$ipa/',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              color: AppColors.muted,
+                              color: AppPalette.of(context).muted,
                             ),
                           ),
                         ),
@@ -188,7 +184,7 @@ class WordLookupDialog extends ConsumerWidget {
                   tooltip: t.common.close,
                   iconSize: 20,
                   visualDensity: VisualDensity.compact,
-                  color: AppColors.muted,
+                  color: AppPalette.of(context).muted,
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
@@ -203,20 +199,30 @@ class WordLookupDialog extends ConsumerWidget {
                 if (sense.pos.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(right: 8, top: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
-                      color: AppColors.goldSoft,
+                      color: AppPalette.of(context).accentSoft,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       sense.pos,
-                      style: const TextStyle(fontSize: 11, color: AppColors.ink),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppPalette.of(context).onAccentSoft,
+                      ),
                     ),
                   ),
                 Expanded(
                   child: Text(
                     sense.zh,
-                    style: TextStyle(fontSize: 16, height: 1.45, color: cs.onSurface),
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.45,
+                      color: cs.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -251,10 +257,14 @@ class WordLookupDialog extends ConsumerWidget {
     );
   }
 
-  Widget _imageFallback() => Container(
-        color: AppColors.goldSoft,
-        child: const Icon(Icons.image_not_supported, size: 24, color: AppColors.ink),
-      );
+  Widget _imageFallback(BuildContext context) => Container(
+    color: AppPalette.of(context).accentSoft,
+    child: Icon(
+      Icons.image_not_supported,
+      size: 24,
+      color: AppPalette.of(context).onAccentSoft,
+    ),
+  );
 
   /// 词库里的音标自带 `/.../`，这里去掉后再统一加一层，避免 `//kləʊðz//`。
   static String _trimSlashes(String ipa) {
@@ -340,7 +350,7 @@ class _LookupAudioButtonState extends State<_LookupAudioButton> {
     final t = Translations.of(context);
     final cs = Theme.of(context).colorScheme;
     final enabled = _url != null;
-    final foreground = enabled ? cs.onSurface : AppColors.muted;
+    final foreground = enabled ? cs.onSurface : cs.onSurfaceVariant;
     return Semantics(
       button: true,
       enabled: enabled,

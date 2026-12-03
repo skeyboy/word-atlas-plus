@@ -115,7 +115,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => _StatusView(
         icon: Icons.error_outline,
-        iconColor: AppColors.danger,
+        iconColor: AppPalette.of(context).danger,
         title: t.reading.errorTitle,
         body: t.reading.errorBody,
         detail: '$e',
@@ -135,7 +135,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
         if (state.items.isEmpty) {
           return _StatusView(
             icon: Icons.article_outlined,
-            iconColor: AppColors.gold,
+            iconColor: AppPalette.of(context).accentText,
             title: t.reading.emptyTitle,
             body: t.reading.emptyBody,
             actions: [
@@ -171,10 +171,10 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                   children: [
                     Text(
                       t.reading.libraryEyebrow,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.gold,
+                        color: AppPalette.of(context).accentText,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -183,7 +183,10 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                       t.reading.libraryCount
                           .replaceAll('{n}', '${state.items.length}')
                           .replaceAll('{m}', '$practiced'),
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppPalette.of(context).muted,
+                      ),
                     ),
                     if (manager != null) ...[
                       const SizedBox(height: 12),
@@ -224,8 +227,8 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                               style: TextStyle(
                                 fontSize: 11,
                                 color: offlineProgress != null
-                                    ? AppColors.gold
-                                    : AppColors.muted,
+                                    ? AppPalette.of(context).accentText
+                                    : AppPalette.of(context).muted,
                               ),
                             ),
                           ),
@@ -240,8 +243,8 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                                     .clamp(0.0, 1.0)
                                     .toDouble(),
                           minHeight: 4,
-                          color: AppColors.gold,
-                          backgroundColor: AppColors.border,
+                          color: AppPalette.of(context).accentText,
+                          backgroundColor: AppPalette.of(context).border,
                         ),
                       ],
                     ],
@@ -385,7 +388,10 @@ class _ReadingCard extends StatelessWidget {
                       item.titleZh,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppPalette.of(context).muted,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -410,7 +416,7 @@ class _ReadingCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.muted,
+                              color: AppPalette.of(context).muted,
                             ),
                           ),
                         ),
@@ -437,8 +443,8 @@ class _ReadingCard extends StatelessWidget {
                           child: LinearProgressIndicator(
                             value: ratio,
                             minHeight: 4,
-                            color: AppColors.gold,
-                            backgroundColor: AppColors.border,
+                            color: AppPalette.of(context).accentText,
+                            backgroundColor: AppPalette.of(context).border,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -452,7 +458,7 @@ class _ReadingCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: AppColors.muted,
+                              color: AppPalette.of(context).muted,
                             ),
                           ),
                         ),
@@ -467,8 +473,8 @@ class _ReadingCard extends StatelessWidget {
                               : Icons.circle_outlined,
                           size: 14,
                           color: practiced
-                              ? AppColors.success
-                              : AppColors.muted,
+                              ? AppPalette.of(context).success
+                              : AppPalette.of(context).muted,
                         ),
                         const SizedBox(width: 4),
                         Text(
@@ -478,8 +484,8 @@ class _ReadingCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11,
                             color: practiced
-                                ? AppColors.success
-                                : AppColors.muted,
+                                ? AppPalette.of(context).success
+                                : AppPalette.of(context).muted,
                           ),
                         ),
                         if (current) ...[
@@ -491,17 +497,17 @@ class _ReadingCard extends StatelessWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.goldSoft,
+                                color: AppPalette.of(context).accentSoft,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
                                 t.reading.practicing,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
+                                  color: AppPalette.of(context).onAccentSoft,
                                 ),
                               ),
                             ),
@@ -513,9 +519,12 @@ class _ReadingCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              const Padding(
-                padding: EdgeInsets.only(top: 18),
-                child: Icon(Icons.chevron_right, color: AppColors.muted),
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Icon(
+                  Icons.chevron_right,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
             ],
           ),
@@ -563,7 +572,10 @@ class _StatusView extends StatelessWidget {
             Text(
               body,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: 13,
+                color: AppPalette.of(context).muted,
+              ),
             ),
             if (detail != null && detail!.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -572,7 +584,10 @@ class _StatusView extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppPalette.of(context).muted,
+                ),
               ),
             ],
             const SizedBox(height: 20),

@@ -2,6 +2,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'word_detail_content.dart';
 import 'word_morph_geometry.dart';
@@ -57,8 +58,10 @@ class _WordMorphPanelState extends State<_WordMorphPanel>
     duration: const Duration(milliseconds: 300),
   )..forward();
 
-  late final CurvedAnimation _curve =
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
 
   final ScrollController _scrollController = ScrollController();
 
@@ -128,9 +131,14 @@ class _WordMorphPanelState extends State<_WordMorphPanel>
                           top: 4,
                           right: 4,
                           child: IconButton(
-                            tooltip: MaterialLocalizations.of(context)
-                                .closeButtonTooltip,
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).closeButtonTooltip,
                             icon: const Icon(Icons.close),
+                            // 图片底色不可控，加半透明深色底盘保证关闭按钮可读。
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black54,
+                            ),
                             color: Colors.white,
                             onPressed: () => Navigator.of(context).pop(),
                           ),
@@ -191,16 +199,13 @@ class _MorphImage extends StatelessWidget {
       fadeInDuration: Duration.zero,
       fadeOutDuration: Duration.zero,
       useOldImageOnUrlChange: true,
-      placeholder: (_, __) => Container(color: Colors.black12),
+      placeholder: (_, __) => Container(color: AppPalette.of(context).card),
       errorWidget: (_, __, ___) => Container(
-        color: Colors.black12,
-        child: const Icon(Icons.auto_stories, color: Colors.white70),
+        color: AppPalette.of(context).card,
+        child: Icon(Icons.auto_stories, color: AppPalette.of(context).muted),
       ),
     );
     if (radius <= 0) return image;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: image,
-    );
+    return ClipRRect(borderRadius: BorderRadius.circular(radius), child: image);
   }
 }
