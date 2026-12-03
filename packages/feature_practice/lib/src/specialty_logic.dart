@@ -157,6 +157,12 @@ class ConfusableQuizRun {
     return n;
   }
 
+  List<int> get wrongIndices => [
+        for (var i = 0; i < total; i++)
+          if (i < selections.length && selections[i] != null && !isCorrectAt(i))
+            i,
+      ];
+
   ConfusableQuizRun copyWith({
     List<ConfusableQuiz>? questions,
     int? index,
@@ -195,13 +201,7 @@ class ConfusableQuizRun {
 
   factory ConfusableQuizRun.onlyWrong(ConfusableQuizRun run) =>
       ConfusableQuizRun(
-        questions: [
-          for (var i = 0; i < run.total; i++)
-            if (i < run.selections.length &&
-                run.selections[i] != null &&
-                !run.isCorrectAt(i))
-              run.questions[i],
-        ],
+        questions: [for (final i in run.wrongIndices) run.questions[i]],
       );
 }
 

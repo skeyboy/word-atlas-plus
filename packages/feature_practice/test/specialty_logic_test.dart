@@ -154,6 +154,15 @@ void main() {
       expect(ConfusableQuizRun.onlyWrong(oneWrong).total, 1);
     });
 
+    test('全对时 wrongIndices 为空，onlyWrong 得到 0 题（由 UI 决定整组重做）', () {
+      var allRight = ConfusableQuizRun(questions: [_quiz('0'), _quiz('0')]);
+      allRight = allRight.select(0).check().next();
+      allRight = allRight.select(0).check().next();
+      expect(allRight.correctCount, 2);
+      expect(allRight.wrongIndices, isEmpty);
+      expect(ConfusableQuizRun.onlyWrong(allRight).total, 0);
+    });
+
     test('搜索按词形 / 中文，状态与 CEFR 筛选生效', () {
       final groups = <ConfusableGroup>[
         _group('g1', cefr: 'A2'),
@@ -244,6 +253,47 @@ void main() {
         isNull,
       );
       expect(store.progress.drills, isEmpty);
+    });
+
+    test('已有进度里的 cards / days / mistakes / typing 原样保留', () async {
+      final store = _FakeProgressStore()
+        ..progress = Progress(
+          version: 2,
+          datasetId: 'word-atlas-private',
+          cards: <String, CardState>{
+            'w1': const CardState(due: 1000, reps: 3, seen: 2),
+          },
+          bookmarks: const <String>['w2'],
+          days: <String, DayStat>{
+            '2026-12-01': const DayStat(n: 5, r: 4, c: 3, t: 60),
+          },
+          typing: [
+            TypingRound(at: 1, mode: 'word', items: 2, wpm: 30, accuracy: 0.9),
+          ],
+          mistakes: const <String>['w3'],
+          drills: <String, DrillRecord>{
+            'conf:old': const DrillRecord(n: 1, c: 1, last: 5),
+          },
+        );
+      final writer = SpecialtyDrillWriter(store);
+      final record = await writer.write('para:w', correct: 4, total: 4, now: 9);
+
+      expect(record, const DrillRecord(n: 1, c: 4, last: 9));
+      expect(
+        store.progress.drills.keys,
+        unorderedEquals(<String>['conf:old', 'para:w']),
+      );
+      expect(
+        store.progress.drills['conf:old'],
+        const DrillRecord(n: 1, c: 1, last: 5),
+      );
+      expect(store.progress.cards.keys, <String>['w1']);
+      expect(store.progress.days.keys, <String>['2026-12-01']);
+      expect(store.progress.mistakes, <String>['w3']);
+      expect(store.progress.bookmarks, <String>['w2']);
+      expect(store.progress.typing, hasLength(1));
+      expect(store.progress.datasetId, 'word-atlas-private');
+      expect(store.progress.version, 2);
     });
 
     test('空数据写入 0 答对也不会产生负星', () async {

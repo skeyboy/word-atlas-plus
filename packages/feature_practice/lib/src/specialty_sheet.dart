@@ -10,7 +10,11 @@ void showSpecialtySheet(
   required Widget child,
 }) {
   final compact = MediaQuery.sizeOf(context).width < Breakpoints.compact;
-  final surface = _SpecialtySurface(title: title, child: child);
+  final surface = _SpecialtySurface(
+    title: title,
+    child: child,
+    compact: compact,
+  );
   if (compact) {
     showModalBottomSheet<void>(
       context: context,
@@ -41,18 +45,29 @@ void showSpecialtySheet(
 }
 
 class _SpecialtySurface extends StatelessWidget {
-  const _SpecialtySurface({required this.title, required this.child});
+  const _SpecialtySurface({
+    required this.title,
+    required this.child,
+    this.compact = false,
+  });
 
   final String title;
   final Widget child;
 
+  /// 贴底抽屉只圆上方两角，避免底部露出遮罩底色。
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
+    // 用 Material 而不是带色 Container：ListTile 的水波纹画在最近的
+    // Material 上，中间夹一层 DecoratedBox 会把水波纹与背景遮住。
+    return Material(
+      color: theme.colorScheme.surface,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.vertical(
+        top: const Radius.circular(20),
+        bottom: Radius.circular(compact ? 0 : 20),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

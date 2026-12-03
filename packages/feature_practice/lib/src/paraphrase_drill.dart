@@ -31,6 +31,9 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
   int _levelIndex = 0;
   ParaphraseRun? _run;
 
+  /// 最后一题结算中：防止重复点击把同一次作答累加两轮。
+  bool _saving = false;
+
   List<ParaphraseLevel> _usable(List<ParaphraseLevel> levels) =>
       levels.where((level) => level.questions.isNotEmpty).toList();
 
@@ -173,6 +176,7 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
       _levelIndex = index;
       _run = ParaphraseRun(questions: level.questions);
       _view = _ParaView.run;
+      _saving = false;
     });
   }
 
@@ -297,7 +301,7 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
           )
         else
           FilledButton.icon(
-            onPressed: () => _advance(level),
+            onPressed: _saving ? null : () => _advance(level),
             icon: const Icon(Icons.arrow_forward),
             label: Text(
               run.index + 1 >= run.total
@@ -320,13 +324,21 @@ class _ParaphraseDrillState extends ConsumerState<ParaphraseDrill> {
       setState(() => _run = run.next());
       return;
     }
+    if (_saving) return;
+    setState(() => _saving = true);
     await ref.read(specialtyDrillWriterProvider).write(
           paraphraseDrillKey(level.word),
           correct: run.correctCount,
           total: run.total,
         );
     if (!mounted) return;
-    setState(() => _view = _ParaView.result);
+    setState(() {
+      _saving = false;
+      // 结算期间若用户已返回地图 / 关闭弹层，不强行切到结果页。
+      if (_view == _ParaView.run && identical(_run, run)) {
+        _view = _ParaView.result;
+      }
+    });
   }
 
   Widget _resultView(

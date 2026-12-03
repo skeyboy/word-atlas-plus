@@ -38,6 +38,9 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
   ConfusableQuizRun? _run;
   bool _passed = false;
 
+  /// 最后一题结算中：防止重复点击把同一次作答累加两轮。
+  bool _saving = false;
+
   @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
@@ -300,6 +303,7 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
               : () => setState(() {
                   _run = ConfusableQuizRun(questions: group.quizzes);
                   _view = _ConfView.quiz;
+                  _saving = false;
                 }),
           icon: const Icon(Icons.quiz_outlined),
           label: Text(t.practice.confusableQuiz),
@@ -393,7 +397,7 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
           )
         else
           FilledButton.icon(
-            onPressed: _advance,
+            onPressed: _saving ? null : _advance,
             icon: const Icon(Icons.arrow_forward),
             label: Text(
               run.index + 1 >= run.total
@@ -411,6 +415,8 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
       setState(() => _run = run.next());
       return;
     }
+    if (_saving) return;
+    setState(() => _saving = true);
     final group = _group!;
     final record = await ref.read(specialtyDrillWriterProvider).write(
           confusableDrillKey(group.id),
@@ -425,8 +431,12 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
             group.id,
           );
     setState(() {
-      _passed = passed;
-      _view = _ConfView.result;
+      _saving = false;
+      // 结算期间若用户已返回详情 / 关闭弹层，不强行切到结果页。
+      if (_view == _ConfView.quiz && identical(_run, run)) {
+        _passed = passed;
+        _view = _ConfView.result;
+      }
     });
   }
 
@@ -484,8 +494,13 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
         if (!_passed && run.total > 0)
           OutlinedButton.icon(
             onPressed: () => setState(() {
-              _run = ConfusableQuizRun.onlyWrong(run);
+              // 全部答对但累计答对数未达通过线时没有错题可练，
+              // 此时整组重做，避免进入 0 题的空白状态。
+              _run = run.wrongIndices.isEmpty
+                  ? ConfusableQuizRun(questions: run.questions)
+                  : ConfusableQuizRun.onlyWrong(run);
               _view = _ConfView.quiz;
+              _saving = false;
             }),
             icon: const Icon(Icons.replay),
             label: Text(t.practice.again),
@@ -497,6 +512,7 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
               _group = groups[currentIndex + 1];
               _run = null;
               _view = _ConfView.detail;
+              _saving = false;
             }),
             icon: const Icon(Icons.arrow_forward),
             label: Text(t.practice.confusableNextGroup),

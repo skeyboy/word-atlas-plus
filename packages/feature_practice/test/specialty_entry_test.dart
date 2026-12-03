@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:word_atlas_core/core.dart';
@@ -10,11 +13,22 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 class _FakeProgressStore implements ProgressStore {
   Progress progress = const Progress();
 
+  /// 非空时 saveProgress 会挂起，直到测试主动完成，用来模拟慢盘。
+  Completer<void>? gate;
+
+  /// 实际落盘次数，用来断言重复点击不会写两次。
+  int saveCalls = 0;
+
   @override
   AppSettings get settings => const AppSettings();
 
   @override
-  Future<void> saveProgress(Progress value) async => progress = value;
+  Future<void> saveProgress(Progress value) async {
+    saveCalls++;
+    final pending = gate;
+    if (pending != null) await pending.future;
+    progress = value;
+  }
 
   @override
   Future<void> saveSettings(AppSettings value) async {}
@@ -52,14 +66,18 @@ class _FakeParaphraseSource implements ParaphraseSource {
 }
 
 class _FakeConfusableSource implements ConfusableSource {
-  _FakeConfusableSource({this.throwOnLoad = false});
+  _FakeConfusableSource({
+    this.throwOnLoad = false,
+    this.groups = const <ConfusableGroup>[],
+  });
 
   final bool throwOnLoad;
+  final List<ConfusableGroup> groups;
 
   @override
   Future<List<ConfusableGroup>> load() async {
     if (throwOnLoad) throw StateError('offline');
-    return const <ConfusableGroup>[];
+    return groups;
   }
 
   @override
@@ -98,6 +116,44 @@ Future<void> _pumpEntries(
   );
   await tester.pumpAndSettle();
 }
+
+ParaphraseLevel _paraLevel({int questions = 4}) => ParaphraseLevel(
+      word: 'significant',
+      questions: [
+        for (var i = 0; i < questions; i++)
+          ParaphraseQuestion(
+            word: 'significant',
+            source: 'Sentence $i',
+            key: 'significant',
+            paraphrase: 'Rewrite $i',
+            answer: '0',
+            options: const <String>['remarkable', 'tiny', 'plain', 'hidden'],
+          ),
+      ],
+    );
+
+/// 只有 2 题：全对也只有累计 2 个答对，低于通过线（3），
+/// 用来覆盖「没有错题可重练」的边界。
+ConfusableGroup _shortConfusableGroup() => const ConfusableGroup(
+      id: 'g-short',
+      words: [ConfusableWord(word: 'adapt', zh: '适应')],
+      core: 'adapt vs adopt',
+      cefr: 'B1',
+      quizzes: [
+        ConfusableQuiz(
+          prompt: '___ to the new rule',
+          options: <String>['adapt', 'adopt'],
+          answer: '0',
+          explanation: 'adapt to',
+        ),
+        ConfusableQuiz(
+          prompt: '___ the new plan',
+          options: <String>['adapt', 'adopt'],
+          answer: '0',
+          explanation: 'adopt the plan',
+        ),
+      ],
+    );
 
 void main() {
   testWidgets('两个专项入口可见；同义入口无数据可点开且不崩', (tester) async {
@@ -220,6 +276,195 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(t.practice.confusableNoMatch), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏走贴底抽屉，宽屏走有界弹窗，ESC / 关闭按钮都能退出', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.reset());
+
+    tester.view.physicalSize = const Size(390, 844);
+    await _pumpEntries(tester);
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text(t.practice.paraphraseTitle),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+
+    // 窄屏下的易混词列表（搜索 + 三档筛选 + CEFR chips）也不应溢出。
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.confusableEntry),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip(t.common.close));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+
+    // 点击遮罩同样关闭。
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('关卡中途关闭弹层后再打开，回到关卡地图而不是停在原题', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.reset());
+    await _pumpEntries(
+      tester,
+      paraphraseSource: _FakeParaphraseSource(levels: [_paraLevel()]),
+    );
+
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'significant').first);
+    await tester.pumpAndSettle();
+    expect(find.text('1. remarkable'), findsOneWidget);
+
+    await tester.tap(find.byTooltip(t.common.close));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(t.practice.paraphraseLevelMap), findsOneWidget);
+    expect(find.text('1. remarkable'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('最后一题连续点击只结算一轮', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.reset());
+    final store = _FakeProgressStore();
+    await _pumpEntries(
+      tester,
+      paraphraseSource: _FakeParaphraseSource(levels: [_paraLevel()]),
+      store: store,
+    );
+
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.synonymEntry),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'significant').first);
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.text('1. remarkable'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(FilledButton, t.practice.paraphraseCheck),
+      );
+      await tester.pumpAndSettle();
+      if (i < 3) {
+        await tester.tap(find.widgetWithText(FilledButton, t.quiz.next));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    // 最后一题结算挂起（模拟慢盘），期间重复点击不应再写一条。
+    store.gate = Completer<void>();
+    final finish = find.widgetWithText(
+      FilledButton,
+      t.practice.paraphraseResult,
+    );
+    await tester.tap(finish);
+    await tester.tap(finish);
+    await tester.pump();
+    store.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text(t.practice.paraphraseResult), findsOneWidget);
+    expect(store.saveCalls, 1);
+    final record = store.progress.drills['para:significant'];
+    expect(record, isNotNull);
+    expect(record!.n, 1);
+    expect(record.c, 4);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('易混词全部答对但仍未通过时，重练是整组重做而不是空白页', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.reset());
+    await _pumpEntries(
+      tester,
+      confusableSource: _FakeConfusableSource(
+        groups: [_shortConfusableGroup()],
+      ),
+    );
+
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, t.practice.confusableEntry),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'adapt').first);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, t.practice.confusableQuiz),
+    );
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('1. adapt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, t.quiz.check));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(
+          FilledButton,
+          i == 1 ? t.common.done : t.quiz.next,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text(t.practice.confusableQuizFailed), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, t.practice.again));
+    await tester.pumpAndSettle();
+
+    expect(find.text(t.practice.confusableNoMatch), findsNothing);
+    expect(find.text('___ to the new rule'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
