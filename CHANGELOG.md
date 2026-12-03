@@ -30,6 +30,8 @@
 - **进度只读保护**：core 新增可选能力 `ProgressReadOnlyGuard`（原因 + 显式放弃），`LocalProgressStore` 在检测到「由更新版本写入」或「结构畸形」时进入只读，所有写路径短路。
 - **只读状态可见**：设置页数据区顶部常驻横幅说明原因，并提供「以当前版本覆盖」二次确认；不会出现「新学的词没保存却毫无提示」。
 - **更新版本备份提示**：导入由更高 schema 版本写出的备份时，提示「请先升级 App」而非笼统的格式错误；新增 `backupVersionStatus` / `backupSchemaVersion` 纯函数，controller 层同一道门禁（返回 `-3`）。
+- **例句点按查词**：词卡例句里的纯文本单词可点，经 `wordFormCandidates` / `resolveWordId` 把 declined / studies / making 这类屈折形式还原成词库原形（命中才可点，不规则形式不硬猜）。
+- **统一查词卡**：新增 `showWordLookup`（居中弹框，点外部或 ESC 关闭），短文重点词与例句单词共用同一张卡；`feature_reading` 里重复的查词实现已删除。
 
 ### 问题修复
 
@@ -44,11 +46,13 @@
 - **降级覆盖不可逆丢数据**：更高 schema 版本的进度在旧版本里被 `fromJson` 宽容解析后，任意一次保存都会把它降级成当前版本。现在判定为 `unsupportedNewer` 即只读，磁盘零改动，需用户显式选择覆盖。
 - **发布流水线三平台构建失败**：三个 Build 步骤都在仓库根执行 `flutter build`，而应用位于 `apps/desktop` / `apps/mobile`，报 `Target file "lib/main.dart" not found`；macOS 因此被误判为 AOT 工具链问题并走 debug 兜底后仍失败。已改为在应用目录内构建。
 - **真实词库回归在 CI 失败**：`atlas_flow_test.dart` 依赖 1.4G 的 `reference/word-atlas` submodule，CI 不拉取即 `StateError`；改为数据缺失时显式跳过并说明原因，本地初始化子模块后照常跑。
+- **浅色主题正文只剩中文**：`RichText` 不继承 `DefaultTextStyle`，正文未显式给 `color` 时按白色渲染，浅色背景下英文几乎不可见。改为统一取 `colorScheme.onSurface`，已学词按主题分别用 `gold` / `goldDeep`。
 
 ### 验证摘要
 
 - `flutter analyze --no-pub`：No issues found。
-- 14 个测试目录合计 **630** 条测试全绿（批次 9 为 596 条）：storage 64 → 76、me 30 → 52，其余目录不变。
+- 14 个测试目录合计 **660** 条测试全绿（批次 10 为 630 条）：core 108 → 117，其余因批次 11–12 增长。
+- 注意：本地 `apps/desktop` / `apps/mobile` 测试曾因生成代码过期出现「analyze 通过但编译失败」，按 CI 流程逐包 `dart run build_runner build` 后恢复；生成文件不入库，改模型后必须重建。
 - `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。
 - 真机交互压测与 iOS GUI 自动化仍待设备 / macOS 授权，不在 CI 覆盖范围。
