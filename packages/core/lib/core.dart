@@ -3,6 +3,7 @@ export 'src/domain/atlas.dart';
 export 'src/domain/books.dart';
 export 'src/domain/progress.dart';
 export 'src/domain/progress_guard.dart';
+export 'src/domain/progress_readonly.dart';
 export 'src/domain/reading.dart';
 export 'src/fsrs/fsrs.dart';
 export 'src/licensing.dart';
