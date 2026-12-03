@@ -3,6 +3,7 @@ export 'src/api/books_api.dart';
 export 'src/api/confusables_api.dart';
 export 'src/api/paraphrase_api.dart';
 export 'src/api/reading_api.dart';
+export 'src/dto/classic_index_dto.dart';
 export 'src/dto/index_dto.dart';
 export 'src/dto/books_dto.dart';
 export 'src/dto/confusables_dto.dart';
