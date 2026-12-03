@@ -471,3 +471,19 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 | 后续 | rc.4 产物（`561f460`）早于本修复，其 macOS zip 带缺陷；需重出预发布才可作为可分发版本 |
 
 **流程教训**：平台权限类缺陷必须以「分发产物的签名/清单」为验证对象。读源文件、看本机运行都不够——本机未开沙盒的运行、或 Xcode 本地构建临时注入的构建设置都会把它掩盖掉。Debug 与 Release 走不同 entitlements 文件，必须分别验证。
+
+### §24 批次 16（2026-12-03，品牌资产 / 界面语言 / 插画取图收敛）
+
+| 模块 | 交付 | 关键决策 |
+| --- | --- | --- |
+| 品牌 | 「星页」图标：4 份源 SVG（`assets/branding/`）+ macOS 7 档 / iOS 15 档 / Android legacy 5 档 + 自适应前景 5 档 / Windows ICO 7 档 | 源 SVG 入库为唯一真相，位图由 2048 母版 LANCZOS 降采样；iOS 单出满幅无圆角源，避免圆角变体四角透明合成后露接缝 |
+| 显示名 | macOS / iOS `CFBundleDisplayName` = `词光`（macOS 另改 `CFBundleName` 供菜单栏与 About）；Android 走 `app_name` 资源 + `values-en` | `PRODUCT_NAME` 保持 `Word Atlas` 不动，CI 的 `*.app` 发现与 ASCII 资产名依赖它 |
+| 国际化 | 设置页「界面语言」三档（跟随系统 / 中文 / English），选中即全应用生效并落盘；`AppLocaleScope` 在 `TranslationProvider` 之上做首帧同步 | `setLocaleSync` 对 `en` 抛 `_DeferredNotLoadedError`，只能异步 + 门禁；代价是一帧空白，胜过闪中文 |
+| 图鉴 | 插画取图收敛为 `illusImageUrlProvider` 唯一入口，8 个调用点全部迁移 | 私有词库透传 `source.imageUrl` 不掺 classic；morph 起点图与词卡大图同 key 同源 |
+| 验收 | analyze 零 issue；**815 条测试全绿**；macOS release 58.2MB / APK release 70.7MB 构建通过并核对产物键值 | 明细见 verification.md §26 |
+
+**待产品确认**：`AppSettings.locale` 默认 `'system'` 会让英文系统用户首次启动看到英文（此前恒为中文）。若需老用户保持中文，改 `@Default('zh')` 即可。
+
+**已知缺口（有依据接受）**：macOS 可执行名仍为 `Word Atlas`（活动监视器显示英文）；Windows exe 名未改（标题栏与版本资源已中文）；Android 启动器标签跟系统语言而非应用内 locale；iOS 无 `InfoPlist.strings` 故语言策略与 Android 不对称。
+
+**候选/延后**：图标的「书」意象可再强化（当前更像两块并排面板，缺书脊弧线与页缘）；`feature_books`/`feature_reading` 4 处 `Navigator.push(MaterialPageRoute)` 尚未接路由；Transfer 私有后端；Android §8 / iOS §13 真机压测；Web 平台；字体与插画授权。

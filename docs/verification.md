@@ -1212,3 +1212,86 @@ codesign -d --entitlements :- "apps/desktop/build/macos/Build/Products/Release/W
 - Debug 与 Release 使用不同 entitlements 文件（`project.pbxproj` 的 `CODE_SIGN_ENTITLEMENTS` 映射），修一处不代表两处都好；本次 Release 是**连键都没有**，比 Debug 更严重。
 - 该缺陷只在「真正带 App Sandbox 的包」上暴露：本机未开沙盒的临时运行、或 Xcode 本地构建临时注入的构建设置会掩盖它，因此必须以 CI/分发产物的签名授权为准。
 - rc.4 三平台产物由提交 `561f460` 构建，早于本次修复，其 macOS zip 仍带该缺陷；需要重新出包才可作为可分发版本。
+
+## 26. 2026-12-03 批次 16 验证（应用图标 / 中文显示名 / 界面语言切换 / 插画取图收敛）
+
+本批四组改动，提交序列 `6119a34 → e66f990 → 544674e → 568d18d → c8d07bd → 08184c5 → 3b5470f → f29566f → 5ef36d8`（线性无分叉）。
+
+### 26.1 验收基线
+
+| 项 | 结果 |
+| --- | --- |
+| `flutter analyze --no-pub`（根级全仓） | `No issues found!` |
+| 测试总量 | **815 条全绿**（desktop 31 / mobile 17 / core 133 / network 76 / storage 107 / ui_kit 73 / today 83 / me 66 / practice 73 / books 22 / reading 25 / galaxy 60 / learn 4 / atlas 45） |
+| `flutter build macos --release` | `✓ Built .../Word Atlas.app (58.2MB)` |
+| `flutter build apk --release` | `✓ Built app-release.apk (70.7MB)` |
+
+### 26.2 图标与显示名
+
+图标源文件入库于 `assets/branding/`：`app-icon.svg`（1024 主源）、`app-icon-rounded.svg`（824 内缩四角透明，macOS/Windows/Android legacy）、`app-icon-square.svg`（满幅无圆角，iOS 专用）、`app-icon-fg.svg`（108 viewBox，Android 自适应前景）。渲染走 `npm sharp` 出 2048 母版再 LANCZOS 降采样，**不对目标尺寸直接渲染**。
+
+打包产物的实际键值（读的是构建产物，不是源文件）：
+
+```
+# plutil -p "build/macos/Build/Products/Release/Word Atlas.app/Contents/Info.plist"
+"CFBundleName"        => "词光"
+"CFBundleDisplayName" => "词光"
+"CFBundleExecutable"  => "Word Atlas"
+"CFBundleIdentifier"  => "com.skeyboy.wordAtlasDesktop"
+
+# aapt2 dump badging app-release.apk
+package: name='com.skeyboy.wordAtlasMobile'
+application-label:    '词光'
+application-label-en: 'Word Atlas'
+application-icon-160: 'res/BW.xml'    ← 自适应图标（非 legacy PNG）
+```
+
+`Contents/Resources/AppIcon.icns` 由构建新生成，`sips` 导出目视确认是「星页」新图标。
+
+#### 26.2.1 显示名的分层策略（为什么不是只改一个键）
+- `PRODUCT_NAME`（`AppInfo.xcconfig`）= `Word Atlas` **刻意不动**：`.github/workflows/release.yml:207` 用 `find -maxdepth 1 -name '*.app'` 发现产物，发布资产名也是 ASCII，改它会把非 ASCII 带进路径与 zip 名。
+- macOS 显示名要**两个键都改**才完整：Dock/Finder 取 `CFBundleDisplayName`，而菜单栏与 About 面板由 Cocoa 用 `CFBundleName` 填充。只改前者会留下「菜单栏仍是 Word Atlas」。
+- iOS 显示名取 `CFBundleDisplayName`（原来是字面量 `Word Atlas Mobile`，且 `PRODUCT_NAME = $(TARGET_NAME) = Runner`，不是 `word_atlas_mobile`）；`CFBundleName` 保留原值降低风险。
+- Android 走资源而非字面量：`res/values/strings.xml`（`app_name = 词光`）+ `res/values-en/strings.xml`（`Word Atlas`），manifest 改 `@string/app_name`。
+
+#### 26.2.2 已知残留缺口（有依据接受，非疏漏）
+- macOS 可执行文件名仍是 `Word Atlas`：活动监视器 / 强制退出 / `ps` 显示英文，是保住 `PRODUCT_NAME` 的必然代价。
+- Windows exe 仍为 `word_atlas_desktop.exe`，`OriginalFilename`/`InternalName` 未改；标题栏与版本资源（`FileDescription`/`ProductName`）已是中文。
+- 语言策略不对称：Android 英文系统显示 `Word Atlas`（`values-en`），iOS 恒为 `词光`（无 `InfoPlist.strings`）。
+- **Android 启动器标签跟系统语言，不跟应用内 locale**：设置里切中英不会改变桌面图标下的名字，属系统行为。
+- `res/values/strings.xml` **不可纳入 slang 生成流程**，否则会覆盖 `app_name`。当前 slang 只产出 Dart，无冲突。
+
+### 26.3 界面语言切换
+
+根因不是「设置页缺个下拉框」，而是三处都没接：
+1. `AppSettings` 没有 locale 字段；
+2. `MaterialApp.router` 既无 `locale`，也无 `localizationsDelegates`/`supportedLocales` —— Material 自带文案（返回按钮 tooltip、日期选择器）永远英文；
+3. slang 4.19 的 `TranslationProvider` **不接受 `locale` 参数**（`super(settings: LocaleSettings.instance)`），只能靠 `LocaleSettings` 单例 + 其 locale 流驱动重建。
+
+实现：`AppSettings.@Default('system') String locale`（旧备份缺键自动兜底）→ `packages/localization/lib/locale_scope.dart` 的 `AppLocaleScope` 卡在 `TranslationProvider` **之上**，同步完成前渲染 `SizedBox.shrink()` → 两端 `app.dart` 接 `locale`/`supportedLocales`/`GlobalMaterialLocalizations` / `GlobalWidgetsLocalizations` / `GlobalCupertinoLocalizations` 三件套。`supportedAppLocales` 与 `materialLocaleOf` 都由 `AppLocale.values` 派生，新增语种只改 `slang.yaml` 与 json。
+
+#### 26.3.1 `setLocaleSync` 对 `en` 不可用（前提纠错）
+slang 把 `en` 生成成 `deferred as l_en`，`AppLocale.buildSync()` 会抛 `_DeferredNotLoadedError`（调用链 `buildSync ← loadLocaleSync ← setLocaleSync`）。所以「同步设好、零空帧」不可行，只能异步 `setLocale`/`useDeviceLocale` + 门禁。代价是冷启动多一帧空白（首帧空、第二帧即目标语言），**不会出现先中文再跳英文**。移动端该帧在系统启动图之后，桌面端不可感知。
+
+#### 26.3.2 行为变更（需产品确认）
+默认值 `'system'` 意味着：原来无论设备语言一律中文，现在**英文系统用户首次启动即为英文**。若要老用户保持中文不变，把 `@Default('system')` 改成 `@Default('zh')`。
+
+#### 26.3.3 测试可证伪性
+`apps/desktop/test/locale_switch_test.dart` 断言三件事同时成立：`LocaleSettings.currentLocale`、`MaterialApp.locale`、以及中英文案的出现/消失。反向验证：把 `AppLocaleScope.build` 改成无条件返回 `child`（去掉门禁），「启动即为英文时不闪中文」立即红（`Found 1 widget with text "界面语言"`）。
+
+> 坑：slang 的 `_GlobalKeyHandler` 在上一棵树 dispose 后仍持有 GlobalKey，若某条用例**中途失败**，挂起的 `updateState` 会在下一条报 `setState() called after dispose()`。排查语言相关测试失败时先看这个。
+
+### 26.4 插画取图收敛为唯一入口
+
+`packages/ui_kit/lib/src/state/illus_style.dart` 三个 provider：
+- `illusStyleProvider` = `appSettingsProvider.select((s) => s.illus)`；
+- `classicIllusIdsProvider` = classic 可用性清单（进程内一份缓存；私有词库为空集）；
+- `illusImageUrlProvider`（`Provider.family<String, ({String id, bool thumb})>`）= **唯一解析入口**。私有词库直接透传 `source.imageUrl(...)` 不掺 classic；Remote 分支 classic 仅在 `illus == classic` 且 id 命中清单时生效，未就绪/失败/未命中一律回落 atlas（不能 404）。
+
+八个调用点全部改经此入口：`atlas_word_tile`、`word_lookup_dialog`、`atlas_page` 的 morph 起点图（与词卡详情大图同 key 同源，过渡不闪图）、`ui_kit/word_tile`、`word_prefetch` 的两处实例化、`wotd_card`、`teaser_strip`、`learn_page` 两处、`WordIllusImage`。feature_atlas 里的旧同名 provider 已删除，避免两份缓存两次请求。
+
+跨页面一致性的硬证据测试：同一 ProviderScope 预设 `illus=classic`，网格缩略图与词卡大图 thumb/full 的 URL **同时**断言为 `.../atlas/classic/...`；另有私有词库透传分支的独立断言。
+
+#### 26.4.1 并行开发的间接教训
+- 根级 `flutter analyze` 曾报 `CachedNetworkImageProvider isn't defined`，在 `packages/feature_today` 内单跑同一份代码却只剩 1 条 warning —— 是并发 `pub get` 污染了根 `package_config.json` 造成的**假阳性**。遇到「根上错、包内不错」，先重跑再判定。
+- 插画统一这轮出现「agent 报完成但工作区还有 11 个文件未提交且编译不过」。判定收口不能听报告，要看 `git status --short` + 根级 analyze 的真实输出。

@@ -101,3 +101,19 @@
 - macOS CI 打包：自批次 12 起 `PRODUCT_NAME=Word Atlas`，产物为 `Word Atlas.app`；release.yml 按 `*.app` 自动发现，不再硬编码 `word_atlas_desktop.app`。本地 `flutter build macos` 会带出 pbxproj 设置噪音，提交前还原。
 - 宿主跨包 DI：network/storage 的 @LazySingleton 不会被宿主 @InjectableInit 扫描；mobile/desktop 必须显式注册 ParaphraseApi / ConfusablesApi / ParaphraseSource / ConfusableSource / SpecialtyDrillStore。
 - 批次 14 验收基线：712 条测试（core 128、network 76、storage 92、me 64、practice 64、desktop 22、mobile 11，其余不变）；文档 verification §24、development-roadmap §22。
+
+## 批次 15 关键不变量（2026-12-03）
+- **macOS 沙盒**：`DebugProfile.entitlements` 与 `Release.entitlements` 都必须有 `com.apple.security.network.client`（出站）；`network.server` 只管入站。两者是不同文件（`CODE_SIGN_ENTITLEMENTS` 分映射），修一处不等于两处都好。验证取签名产物：`codesign -d --entitlements :- "<X>.app"`，不要读源文件。
+- **路由实例唯一**：`app.dart` 必须用 `appRouterProvider` 提供的唯一 `AppRouter`，**禁止在 build 里 `AppRouter()`**。auto_route 的 `delegate()` 按实例缓存（`_lazyRootDelegate ??=`），每帧新实例 → 新空 delegate → Navigator 重建回 initial route，表现为「设置切换导致整个应用重新加载」。回归见 `apps/*/test/router_stability_test.dart`（含两端共享路由黄金表）。
+- **tab 跳转**：禁止用 `router.pushPath` 切 tab（会压第二个 `MainShell`，`pageCount` 1→2）；用 `navigatePath` 或 `AutoTabsRouter.setActiveIndex`。
+- **主题令牌**：`accent`（填充底）与 `accentText`（浅底上的强调文字）是两套令牌，不可互借——金色 `#E8B44A` 在纸白上仅 1.77:1。`accentSoft` 必须与 `onAccentSoft` 成对；深色主题的 `accentSoft` 取深色调。`packages/ui_kit/test/theme_contrast_test.dart` 是对比度门禁（正文 4.5:1 / UI 3:1），改配色必须过它。
+- **离线缓存**（`docs/offline-cache-plan.md`）：进度与 settings **继续留 `shared_preferences`**（`ProgressStore.progress` 是同步 getter），drift 只承载可重建缓存；媒体走「文件 + 表登记」不塞 BLOB；缓存根 `offline/` 必须独立于 `books-cache/`（后者 `clearCache` 会整删根）。drift 锁 `>=2.31.0 <2.32.0` 且**无 codegen**（2.32+ 依赖 sqlite3 3.x hooks）。平台构建仍需联网（Windows CMake FetchContent）。
+- **提交纪律**：多 agent 共享同一工作树时，**禁止 `git add -A`**，逐个点名 add；否则会把别人未提交的改动卷进自己的提交（`ec788c8` 混入 5 个 ui_kit 文件）。
+
+## 批次 16 关键不变量（2026-12-03）
+- 图标源唯一真相在 `assets/branding/*.svg`（4 份：满幅 / 824 内缩 / iOS 满幅方 / Android 108 前景）；位图由 2048 母版降采样，禁止对小尺寸直接渲染。本机无 rsvg/inkscape/magick，渲染走 `npm sharp`。
+- 显示名：`PRODUCT_NAME` 永远保持 `Word Atlas`（CI `find -name '*.app'` + ASCII 资产名依赖）；macOS 必须同时改 `CFBundleDisplayName`（Dock/Finder）与 `CFBundleName`（菜单栏/About）；Android 走 `app_name` 资源，**该文件不可交给 slang 输出**。
+- 语言切换：slang 4.19 `TranslationProvider` 无 `locale` 参数；`setLocaleSync` 对 `en` 抛 `_DeferredNotLoadedError`（`deferred as l_en`），只能异步 + `AppLocaleScope` 门禁（在 `TranslationProvider` 之上，完成前 `SizedBox.shrink()`）。`AppSettings.locale` 默认 `'system'`。
+- 插画取图唯一入口 `illusImageUrlProvider`（family key `(id, thumb)`）；私有词库透传 `source.imageUrl` 不掺 classic，Remote 未就绪/未命中回落 atlas。新增插画面必须走此入口，不要各写一遍判断。
+- 验收基线：815 条测试（analyze 0 issue）；`docs/verification.md` §26、roadmap §24。
+- 协作口径：根级 analyze 报「包内正常」的符号未定义多为并发 `pub get` 污染 `package_config.json` 的假阳性，先重跑；agent 报完成须以 `git status --short` + 根级 analyze 复核。
