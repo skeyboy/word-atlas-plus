@@ -9,6 +9,7 @@ import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'atlas_navigation.dart';
 import 'mistake_stats.dart';
 import 'today_controller.dart';
 import 'today_prefetch.dart';
@@ -243,16 +244,14 @@ class _TodayPageState extends ConsumerState<TodayPage> {
     TabsRouterScope.of(context)?.controller.setActiveIndex(1);
   }
 
-  /// 话题磁贴：带 ?topic= 与 ?view= 深链进图鉴，筛到该话题的网格。
+  /// 话题磁贴：切到图鉴 tab，筛到该话题的网格。
   void _openTopic(BuildContext context, String key) {
-    context.router.pushPath(
-      '/atlas?topic=${Uri.encodeComponent(key)}&view=grid',
-    );
+    openAtlasTab(context, topic: key, view: 'grid');
   }
 
   /// 星图入口：图鉴切到星图视图，不带其它筛选。
   void _openGalaxy(BuildContext context) {
-    context.router.pushPath('/atlas?view=galaxy');
+    openAtlasTab(context, view: 'galaxy');
   }
 }
 

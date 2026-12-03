@@ -139,7 +139,16 @@ class ArticleRoute extends PageRouteInfo<ArticleArgs> {
   static PageInfo page = PageInfo(
     name,
     builder: (data) {
-      final args = data.argsAs<ArticleArgs>();
+      // 应用内跳转只传 args；这里补一层 params/query 回填，避免未来接
+      // `/article/:id` 深链时 argsAs 直接抛未捕获异常。id 缺失时交给
+      // ArticlePage 的加载错误态兜底，不在这里抛。
+      final args = data.argsAs<ArticleArgs>(
+        orElse: () => ArticleArgs(
+          data.params.optString('id') ??
+              data.queryParams.optString('id') ??
+              '',
+        ),
+      );
       return ArticlePage(id: args.id);
     },
   );

@@ -50,8 +50,10 @@ packages/feature_*/
 3. **tab 子路由必须显式写小写 `path`，且不能以 `/` 开头。**
    未声明 path 时 auto_route 用 route name（PascalCase，如 `Atlas`）作路径，`/atlas` 深链与 `/galaxy` 重定向都会失配。回归测试：`apps/mobile/test/router_paths_test.dart`、`apps/desktop/test/router_paths_test.dart`。
 4. **`MainShell` 里 `AutoTabsRouter.routes` 的顺序必须与 `router.dart` 中 `children` 的顺序严格一致**（Today / Atlas / Read / Practice / Me）。顺序错位会让点击第 N 个 tab 跳到另一个页面，且 desktop 侧边栏高亮跟着错。
-5. **切 tab 用 `TabsRouter.setActiveIndex`，不要 `pushPath` 到另一个 tab。**
-   `pushPath('/atlas')` 匹配到的顶层链是 `[MainShell(children: Atlas)]`，会给根栈再压一层新的 `MainShell`（重复 shell、返回键回到旧 shell）。`navigatePath` 才会复用现有 shell 并切换子路由。
+5. **跨 tab 跳转用 `TabsRouter.setActiveIndex` + 显式请求传筛选，不要按 path push。**
+   `pushPath('/atlas')` 匹配到的顶层链是 `[MainShell(children: Atlas)]`，会给根栈再压一层新的 `MainShell`（重复 shell、返回键回到旧 shell）。
+   `navigatePath` 只能救第一次：图鉴 tab 的 page key 随 query 变化，第二次起 `_navigateAll` 找不到同 key 页面会静默不跳（实测连续点两个话题只有第一个生效）。
+   因此统一走 `feature_today` 的 `openAtlasTab(context, topic/level/view)`：`setActiveIndex(1)` 切页 + `atlasNavRequestProvider` 把筛选交给 `AtlasPage`（按 `seq` 去重，数据未就绪时挂起、到货后应用）。
 6. **顶层深链路径一律小写**，路径参数用 `:id` / `:chapter`；页面内部跳转优先用 `PageRouteInfo` + args（`BookDetailRoute(bookId: ...)`），只有带 query 的页面内状态（图鉴筛选）才用 `pushPath` 字符串。
 7. **深链不能依赖 args。** 每个可深链页面的 `PageInfo.builder` 必须能从 `data.params` / `data.queryParams` 回填参数（参见 `BookDetailRoute` / `ChapterRoute` 的 `orElse`）。
 8. **不要在 `Navigator.pop` 之后继续 `setState`**；`await push` 返回后先判 `context.mounted`（`TodayPage._openLearn` 是正确示例）。
@@ -70,21 +72,22 @@ packages/feature_*/
 | 在任意页面切主题 / 切词库 / 改每日新词，整个应用像重启：回到初始 tab、导航栈清空、练习中断 | `app.dart` 里 `routerConfig: AppRouter().config()`：每次 settings 变更重建 `WordAtlasApp` 都会 new router → new（空）delegate → `Router.didUpdateWidget` 用空配置重建 Navigator | router 改为 `appRouterProvider` 单例，`app.dart` 用同一实例的 `.config()` |
 | `/atlas`、`/galaxy` 深链落到 shell 根节点 | 主 tab 子路由未声明 `path`，auto_route 用 PascalCase route name 当路径 | 子路由显式 `path: 'atlas'`（小写、无前导 `/`） |
 | `/books/xx` 打开书架而不是详情 | `/books` 未加 `fullMatch` | `/books` 与 `/books/:id` 均声明 `fullMatch: true` |
-| 点击 topic/级别磁贴后侧栏或底栏「多了一层」 | `feature_today` 用 `pushPath('/atlas?...')` 跳到 tab 子路由，根栈被压入第二个 `MainShell` | 已知问题，见下节；应改为 `navigatePath`（实测可复用 shell）或 `TabsRouter.setActiveIndex` + 传参 |
+| 点击 topic/级别磁贴后侧栏或底栏「多了一层」 | `feature_today` 用 `pushPath('/atlas?...')` 跳到 tab 子路由，根栈被压入第二个 `MainShell` | 已修复：统一走 `openAtlasTab`（`setActiveIndex(1)` + `atlasNavRequestProvider`），回归见 `feature_today/test/atlas_tab_navigation_test.dart` |
+| 从今日跳到图鉴后，按一次返回回不到今日 | shell 的 `AutoTabsRouter` 没设 `homeIndex`（默认 -1，禁用回首页语义），非 0 tab 的返回被转交父路由 | `MainShell` 设 `homeIndex: 0`：非首页 tab 先回「今日」，再按一次才交给系统 |
 | 点 tab 跳到别的模块 | `AutoTabsRouter.routes` 与 `router.dart` children 顺序不一致 | 两端顺序固定为 Today/Atlas/Read/Practice/Me，测试锁定 |
 
 ## 6. 已知问题（本文记录，代码未改）
 
-1. `packages/feature_today/lib/src/today_page.dart:248`、`:255` 与 `lib/src/widgets/route_plan_card.dart:181` 用 `context.router.pushPath('/atlas?...')` 切到图鉴 tab。实测（桌面 widget 测试）：`pushPath` 后根栈 `pageCount` 从 1 变 2——即压入第二个 `MainShell`，`currentPath` 仍是 `/`（urlState 没更新），返回键会回到旧 shell；换成 `navigatePath` 后 `pageCount` 保持 1、`currentPath` 变成 `/atlas`，是正确语义。建议改为 `context.router.navigatePath('/atlas?...')`（或在 `MainShell` 里用 `TabsRouterScope.of(context).controller.setActiveIndex(1)`，筛选条件走 provider）。
-2. `packages/feature_books`、`packages/feature_reading` 的页面内跳转仍用 `Navigator.of(context).push(MaterialPageRoute(...))`（`books_page.dart:267`、`chapter_page.dart:158/929`、`reading_page.dart:319`）。行为上可用（返回键/动画正常），但 URL 不随页面变化，深链与页面栈不同源。迁移方向是改用 `context.router.push(BookDetailRoute(...))` 等 `PageRouteInfo`。
-3. `ArticleRoute` 注册在根表但没有 path，也没有调用点；`ArticlePage` 目前只由 `Navigator.push` 打开。若后续要做「短文深链」，需要新增 `/article/:id` 并让 `PageInfo.builder` 从 `data.params` 回填 args。
+1. `packages/feature_books`、`packages/feature_reading` 的页面内跳转仍用 `Navigator.of(context).push(MaterialPageRoute(...))`（`books_page.dart:267`、`chapter_page.dart:158/929`、`reading_page.dart:319`）。行为上可用（返回键/动画正常），但 URL 不随页面变化，深链与页面栈不同源。迁移方向是改用 `context.router.push(BookDetailRoute(...))` 等 `PageRouteInfo`（会牵动返回键语义，单独排期）。
+2. `ArticleRoute` 注册在根表但没有 path，也没有调用点；`ArticlePage` 目前只由 `Navigator.push` 打开。`PageInfo.builder` 已加 `orElse`，可从 `id` 路径参数/query 回填，避免未来接深链时抛未捕获异常；若要做「短文深链」，还需新增 `/article/:id`。
 
 ## 7. 回归测试清单
 
 | 文件 | 覆盖 |
 | --- | --- |
-| `apps/desktop/test/router_stability_test.dart` | router/delegate 单例、`/me` 改设置保持 tab 与滚动、`/learn` 改设置不弹栈、深链与重定向、路由黄金表 |
+| `apps/desktop/test/router_stability_test.dart` | router/delegate 单例、`/me` 改设置保持 tab 与滚动、`/learn` 改设置不弹栈、今日→图鉴不压栈 + 一次返回、深链与重定向、路由黄金表 |
 | `apps/mobile/test/router_stability_test.dart` | 同上（mobile shell） |
+| `packages/feature_today/test/atlas_tab_navigation_test.dart` | `openAtlasTab` 不压栈（pageCount 恒 1）、多次跳转筛选逐次生效、`?view=galaxy`/`?level=` 生效、返回一次回今日 |
 | `apps/desktop/test/router_paths_test.dart`、`apps/mobile/test/router_paths_test.dart` | 各深链 matcher 级契约 |
 | `apps/desktop/test/app_shell_smoke_test.dart` | 五个 tab、文章页、`/learn` 进出 |
 

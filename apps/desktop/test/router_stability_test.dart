@@ -12,6 +12,7 @@ import 'package:word_atlas_desktop/src/di.dart';
 import 'package:word_atlas_desktop/src/router.dart';
 import 'package:word_atlas_desktop/src/routes.dart';
 import 'package:word_atlas_desktop/src/shell.dart';
+import 'package:word_atlas_feature_atlas/feature_atlas.dart';
 import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_feature_me/feature_me.dart';
 import 'package:word_atlas_feature_today/feature_today.dart';
@@ -196,6 +197,36 @@ void main() {
       3,
       reason: '从 /learn 返回后应回到进入前的 tab，而不是回到初始 tab',
     );
+  });
+
+  testWidgets('今日 → 图鉴 tab 跳转：不压栈，返回一次回到今日', (tester) async {
+    final container = await pumpApp(tester);
+    final router = container.read(appRouterProvider);
+    final tabs = AutoTabsRouter.of(tester.element(find.byType(FocusableActionDetector)));
+    expect(
+      tester
+          .widget<AutoTabsRouter>(
+            find.byWidgetPredicate((w) => w is AutoTabsRouter),
+          )
+          .homeIndex,
+      0,
+      reason: 'shell 必须设置 homeIndex=0，否则返回键回不到进入前的 tab',
+    );
+    expect(router.pageCount, 1);
+
+    openAtlasTab(tester.element(find.byType(TodayPage)), view: 'grid');
+    await settle(tester, frames: 8);
+
+    expect(router.pageCount, 1, reason: '切 tab 不能给根栈压入第二个 MainShell');
+    expect(tabs.activeIndex, 1);
+    expect(find.byType(AtlasPage), findsOneWidget);
+
+    // 系统返回：一次即回到今日，pageCount 不变。
+    unawaited(router.maybePopTop());
+    await settle(tester, frames: 8);
+    expect(router.pageCount, 1);
+    expect(tabs.activeIndex, 0, reason: '一次返回应回到进入前的 tab');
+    expect(find.byType(TodayPage), findsOneWidget);
   });
 
   testWidgets('深链与重定向仍可解析：/atlas、/galaxy、/books/:id/chapter/1', (tester) async {

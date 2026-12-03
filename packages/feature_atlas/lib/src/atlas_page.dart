@@ -9,6 +9,7 @@ import 'package:word_atlas_network/network.dart' show RemoteAtlasSource;
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
+import 'atlas_nav.dart';
 import 'atlas_deeplink.dart';
 import 'atlas_word_tile.dart';
 import 'word_detail_sheet.dart';
@@ -42,6 +43,12 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
   /// 深链 ?topic= 同样只应用一次。
   bool _topicApplied = false;
 
+  /// 已消费的跨 tab 跳转请求序号，用于去重。
+  int _navSeq = 0;
+
+  /// 数据未就绪时暂存的跨 tab 筛选请求（数据到货后应用）。
+  AtlasNavRequest? _pendingNav;
+
   @override
   void initState() {
     super.initState();
@@ -53,6 +60,43 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
     } else {
       _view = atlasViewFrom(ref.read(progressStoreProvider).settings.view);
     }
+    // 页面可能是在请求之后才被首次构建的（懒加载 tab）：补消费最新请求。
+    final nav = ref.read(atlasNavRequestProvider);
+    if (nav != null) {
+      _navSeq = nav.seq;
+      final navView = nav.view;
+      if (navView != null &&
+          AtlasView.values.any((e) => e.name == navView)) {
+        _view = atlasViewFrom(navView);
+      }
+      final current = ref.read(atlasControllerProvider).value;
+      if (current == null) {
+        _pendingNav = nav;
+      } else {
+        _applyNavFilters(nav, current);
+      }
+    }
+  }
+
+  /// 应用跨 tab 跳转带来的 topic / level（view 由调用方直接 setState）。
+  ///
+  /// 与深链一致：只在数据就绪后落一次，不写回 AppSettings；值非法时忽略。
+  void _applyNavFilters(AtlasNavRequest req, AtlasState s) {
+    final topic = deepLinkTopic(
+      topics: s.info.topics,
+      key: req.topic,
+      current: s.topic,
+    );
+    final level = req.level;
+    final applyLevel =
+        level != null && s.info.cefr.contains(level) && s.level != level;
+    if (topic == null && !applyLevel) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = ref.read(atlasControllerProvider.notifier);
+      if (topic != null) controller.setTopic(topic);
+      if (applyLevel) controller.setLevel(level);
+    });
   }
 
   @override
@@ -114,6 +158,23 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
         return _LoadPhase.loading;
       }),
     );
+    // 跨 tab 跳转请求：切 view 立即生效，topic/level 等数据就绪后应用。
+    ref.listen(atlasNavRequestProvider, (_, next) {
+      if (next == null || next.seq == _navSeq) return;
+      _navSeq = next.seq;
+      final navView = next.view;
+      if (navView != null &&
+          AtlasView.values.any((e) => e.name == navView)) {
+        final target = atlasViewFrom(navView);
+        if (target != _view) setState(() => _view = target);
+      }
+      final current = ref.read(atlasControllerProvider).value;
+      if (current == null) {
+        _pendingNav = next;
+      } else {
+        _applyNavFilters(next, current);
+      }
+    });
     final errorText = phase == _LoadPhase.error
         ? ref.watch(
             atlasControllerProvider.select(
@@ -127,6 +188,11 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
       if (v != null) {
         _applyDeepLinkLevel(v);
         _applyDeepLinkTopic(v);
+        final pending = _pendingNav;
+        if (pending != null) {
+          _pendingNav = null;
+          _applyNavFilters(pending, v);
+        }
       }
     });
     // 命中缓存时状态已是 AsyncData，listen 不会再通知；此时补一次应用。

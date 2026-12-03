@@ -44,6 +44,12 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     return AutoTabsRouter(
+      // 返回键语义：非首页 tab 先回「今日」，在「今日」再按一次才交给上层
+      // （mobile 退出 / desktop 交给系统）。auto_route 的 homeIndex 就是为此
+      // 设计的：没有它时，从今日跳到图鉴 tab 后返回键无法回到来源页。
+      // 与 feature_today 的 openAtlasTab（navigatePath 复用 shell）配合，
+      // 保证「跳过去一次返回即回到进入前的页面」。
+      homeIndex: 0,
       routes: const [
         TodayRoute(),
         AtlasRoute(),

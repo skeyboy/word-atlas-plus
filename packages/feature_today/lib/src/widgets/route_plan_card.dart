@@ -1,10 +1,10 @@
-import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import '../atlas_navigation.dart';
 import '../exam_banner_data.dart';
 import '../route_plan.dart';
 import 'learning_prefs_sheet.dart';
@@ -178,9 +178,7 @@ class _RoutePlanCardState extends ConsumerState<RoutePlanCard> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () => context.router.pushPath(
-            '/atlas?level=${Uri.encodeComponent(stat.label)}',
-          ),
+          onTap: () => openAtlasTab(context, level: stat.label),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
             child: Column(
