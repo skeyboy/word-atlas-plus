@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_network/network.dart';
+import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import '../about_page.dart';
 import '../me_controller.dart';
+import 'backup_import_decision.dart';
 import 'settings_format.dart';
 import 'settings_widgets.dart';
 
@@ -158,6 +160,45 @@ class DataSection extends ConsumerWidget {
         _showTip(context, t.me.backupTooLarge, error: true);
         return;
       }
+      // 导入前预览备份：非法直接报错；跨词库单库备份需二次确认，
+      // 避免用户误以为在恢复当前词库（导入一律并入当前词库）。
+      final store = ref.read(progressStoreProvider);
+      if (store is LocalProgressStore) {
+        final info = store.inspectBackup(content);
+        switch (decideBackupImport(info)) {
+          case BackupImportDecision.reject:
+            _showTip(context, t.me.backupInvalid, error: true);
+            return;
+          case BackupImportDecision.proceed:
+            break;
+          case BackupImportDecision.confirmDatasetMismatch:
+            final from = _datasetLabel(info.sourceDatasetId ?? '', t);
+            final to = _datasetLabel(store.progress.datasetId, t);
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: Text(t.me.backupDatasetMismatchTitle),
+                content: Text(
+                  t.me.backupDatasetMismatchBody
+                      .replaceAll('{from}', from)
+                      .replaceAll('{to}', to),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: Text(t.me.backupDatasetMismatchCancel),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: Text(t.me.backupDatasetMismatchConfirm),
+                  ),
+                ],
+              ),
+            );
+            if (ok != true || !context.mounted) return;
+        }
+        // 分组备份与同库单库备份沿用现有流程。
+      }
       final count =
           await ref.read(meActionsProvider.notifier).importBackup(content);
       if (!context.mounted) return;
@@ -224,6 +265,15 @@ class DataSection extends ConsumerWidget {
         _showTip(context, t.me.datasetImportFailed, error: true);
       }
     }
+  }
+
+  /// 词库 datasetId 的展示名：内置词库用现有 i18n 标签，其余原样展示 id。
+  String _datasetLabel(String datasetId, Translations t) {
+    if (datasetId == progressDatasetId(datasetOpen)) return t.me.datasetOpen;
+    if (datasetId == progressDatasetId(datasetPrivate)) {
+      return t.me.datasetPrivate;
+    }
+    return datasetId;
   }
 
   /// `{n} 处问题：{issues}` 文案填充。
