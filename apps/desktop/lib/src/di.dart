@@ -43,6 +43,13 @@ Future<void> configureDependencies() async {
       () => LocalWordbookStore(),
     );
   }
+  // 批次14专项：同义替换 / 易混词 drill 记录落在既有 ProgressStore，
+  // 不引入新的持久化键或 Progress.version。
+  if (!appLocator.isRegistered<SpecialtyDrillStore>()) {
+    appLocator.registerLazySingleton<SpecialtyDrillStore>(
+      () => SpecialtyDrillStore(appLocator<ProgressStore>()),
+    );
+  }
 
   // ---- network ----
   if (!appLocator.isRegistered<Dio>()) {
@@ -69,6 +76,18 @@ Future<void> configureDependencies() async {
   if (!appLocator.isRegistered<ReadingApi>()) {
     appLocator.registerLazySingleton<ReadingApi>(
       () => ReadingApi(appLocator<Dio>()),
+    );
+  }
+  // 批次14专项：线上私有 JSON 的 API 客户端，受 ContentPolicy 门控，
+  // 未授权构建不会发起请求。
+  if (!appLocator.isRegistered<ParaphraseApi>()) {
+    appLocator.registerLazySingleton<ParaphraseApi>(
+      () => ParaphraseApi(appLocator<Dio>()),
+    );
+  }
+  if (!appLocator.isRegistered<ConfusablesApi>()) {
+    appLocator.registerLazySingleton<ConfusablesApi>(
+      () => ConfusablesApi(appLocator<Dio>()),
     );
   }
 
@@ -155,6 +174,18 @@ Future<void> configureDependencies() async {
             appLocator<ReadingApi>(),
             appLocator<ReadingAssetCache>(),
           ),
+    );
+  }
+  // 批次14专项：受 ContentPolicy 门控的远程源；宿主显式绑定 core 端口到
+  // network 实现，确保 feature_practice 的 Riverpod provider 可用 appLocator 解析。
+  if (!appLocator.isRegistered<ParaphraseSource>()) {
+    appLocator.registerLazySingleton<ParaphraseSource>(
+      () => RemoteParaphraseSource(appLocator<ParaphraseApi>()),
+    );
+  }
+  if (!appLocator.isRegistered<ConfusableSource>()) {
+    appLocator.registerLazySingleton<ConfusableSource>(
+      () => RemoteConfusableSource(appLocator<ConfusablesApi>()),
     );
   }
 }

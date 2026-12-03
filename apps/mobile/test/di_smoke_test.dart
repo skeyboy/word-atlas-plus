@@ -32,9 +32,14 @@ void main() {
     expect(appLocator.isRegistered<AtlasApi>(), isTrue);
     expect(appLocator.isRegistered<BooksApi>(), isTrue);
     expect(appLocator.isRegistered<ReadingApi>(), isTrue);
+    expect(appLocator.isRegistered<ParaphraseApi>(), isTrue);
+    expect(appLocator.isRegistered<ConfusablesApi>(), isTrue);
     expect(appLocator.isRegistered<AtlasSource>(), isTrue);
     expect(appLocator.isRegistered<BooksSource>(), isTrue);
     expect(appLocator.isRegistered<ReadingSource>(), isTrue);
+    expect(appLocator.isRegistered<ParaphraseSource>(), isTrue);
+    expect(appLocator.isRegistered<ConfusableSource>(), isTrue);
+    expect(appLocator.isRegistered<SpecialtyDrillStore>(), isTrue);
     // 备份文件选择器必须由宿主注册真实实现，而不是 feature_me 的 Noop。
     expect(appLocator.isRegistered<BackupFilePicker>(), isTrue);
     expect(appLocator<BackupFilePicker>(), isA<MobileFilePicker>());
@@ -47,9 +52,33 @@ void main() {
     expect(appLocator<AtlasSource>(), isA<AtlasSource>());
     expect(appLocator<BooksSource>(), isA<BooksSource>());
     expect(appLocator<ReadingSource>(), isA<ReadingSource>());
+    expect(appLocator<ParaphraseSource>(), isA<RemoteParaphraseSource>());
+    expect(appLocator<ConfusableSource>(), isA<RemoteConfusableSource>());
+    expect(appLocator<SpecialtyDrillStore>(), isA<SpecialtyDrillStore>());
     expect(appLocator<BooksStore>(), isA<BooksStore>());
     // 端口方法可调用（URL 构造不依赖网络）
     expect(appLocator<AtlasSource>().imageUrl('w1'), contains('w1'));
     expect(appLocator<BooksSource>().coverUrl('b1', thumb: true), contains('cover-480'));
+  });
+
+  test('SpecialtyDrillStore 与 ProgressStore 共用实例，写入 drill 后 progress.drills 含该键', () async {
+    await configureDependencies();
+
+    final progress = appLocator<ProgressStore>();
+    const key = 'para:w1';
+    expect(progress.progress.drills.containsKey(key), isFalse);
+
+    final drill = appLocator<SpecialtyDrillStore>();
+    const now = 1700000000000;
+    final record = await drill.recordAnswer(key, correct: 2, total: 3, now: now);
+
+    // 记录经 SpecialtyDrillStore 落到了同一个 ProgressStore 实例上。
+    expect(record.n, 1);
+    expect(record.c, 2);
+    expect(record.last, now);
+    expect(progress.progress.drills.containsKey(key), isTrue);
+    expect(progress.progress.drills[key]!.c, 2);
+    expect(drill.records.containsKey(key), isTrue);
+    expect(drill.record(key)?.last, now);
   });
 }

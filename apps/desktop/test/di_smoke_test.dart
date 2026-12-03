@@ -40,6 +40,12 @@ void main() {
     expect(appLocator.isRegistered<ReadingSource>(), isTrue);
     expect(appLocator.isRegistered<BooksAssetCache>(), isTrue);
     expect(appLocator.isRegistered<BookOfflineManager>(), isTrue);
+    // 批次14专项：跨包依赖必须由宿主显式注册。
+    expect(appLocator.isRegistered<SpecialtyDrillStore>(), isTrue);
+    expect(appLocator.isRegistered<ParaphraseApi>(), isTrue);
+    expect(appLocator.isRegistered<ConfusablesApi>(), isTrue);
+    expect(appLocator.isRegistered<ParaphraseSource>(), isTrue);
+    expect(appLocator.isRegistered<ConfusableSource>(), isTrue);
     // 备份文件选择器必须由宿主注册真实实现，而不是 feature_me 的 Noop。
     expect(appLocator.isRegistered<BackupFilePicker>(), isTrue);
     expect(appLocator<BackupFilePicker>(), isA<DesktopFilePicker>());
@@ -63,6 +69,24 @@ void main() {
     expect(
       appLocator<BooksSource>().coverUrl('b1', thumb: true),
       contains('cover-480'),
+    );
+  });
+
+  test('批次14专项 DI 链：类型正确且与 ProgressStore 共享实例', () async {
+    await configureDependencies();
+
+    expect(appLocator<ParaphraseApi>(), isA<ParaphraseApi>());
+    expect(appLocator<ConfusablesApi>(), isA<ConfusablesApi>());
+    expect(appLocator<ParaphraseSource>(), isA<RemoteParaphraseSource>());
+    expect(appLocator<ConfusableSource>(), isA<RemoteConfusableSource>());
+    final drill = appLocator<SpecialtyDrillStore>();
+    expect(drill, isA<SpecialtyDrillStore>());
+    // 专项 drill 记录必须落在同一个 ProgressStore，备份/只读守卫链路才不失真。
+    await appLocator<LocalProgressStore>().initialize();
+    await drill.recordAnswer('para:smoke', correct: 2, total: 3);
+    expect(
+      appLocator<ProgressStore>().progress.drills.containsKey('para:smoke'),
+      isTrue,
     );
   });
 

@@ -42,6 +42,12 @@ Future<void> configureDependencies() async {
       () => LocalWordbookStore(),
     );
   }
+  // 专项 drill 读写与 ProgressStore 共用同一实例，记录落在 progress.drills。
+  if (!appLocator.isRegistered<SpecialtyDrillStore>()) {
+    appLocator.registerLazySingleton<SpecialtyDrillStore>(
+      () => SpecialtyDrillStore(appLocator<ProgressStore>()),
+    );
+  }
 
   // ---- network ----
   if (!appLocator.isRegistered<Dio>()) {
@@ -68,6 +74,16 @@ Future<void> configureDependencies() async {
   if (!appLocator.isRegistered<ReadingApi>()) {
     appLocator.registerLazySingleton<ReadingApi>(
       () => ReadingApi(appLocator<Dio>()),
+    );
+  }
+  if (!appLocator.isRegistered<ParaphraseApi>()) {
+    appLocator.registerLazySingleton<ParaphraseApi>(
+      () => ParaphraseApi(appLocator<Dio>()),
+    );
+  }
+  if (!appLocator.isRegistered<ConfusablesApi>()) {
+    appLocator.registerLazySingleton<ConfusablesApi>(
+      () => ConfusablesApi(appLocator<Dio>()),
     );
   }
 
@@ -154,6 +170,16 @@ Future<void> configureDependencies() async {
             appLocator<ReadingApi>(),
             appLocator<ReadingAssetCache>(),
           ),
+    );
+  }
+  if (!appLocator.isRegistered<ParaphraseSource>()) {
+    appLocator.registerLazySingleton<ParaphraseSource>(
+      () => RemoteParaphraseSource(appLocator<ParaphraseApi>()),
+    );
+  }
+  if (!appLocator.isRegistered<ConfusableSource>()) {
+    appLocator.registerLazySingleton<ConfusableSource>(
+      () => RemoteConfusableSource(appLocator<ConfusablesApi>()),
     );
   }
 }
