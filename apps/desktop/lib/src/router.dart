@@ -1,6 +1,20 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'routes.dart';
+
+/// 应用生命周期内唯一的 [AppRouter] 实例。
+///
+/// 不能改成内联 `AppRouter()`：`RootStackRouter.delegate()` 是按 router 实例
+/// 惰性缓存的（auto_route 11.2.0 `_lazyRootDelegate ??= ...`）。若在 build 里
+/// 每次新建 router，`MaterialApp.router` 会发现 `routerDelegate` 换了实例，
+/// 用空配置重建 Navigator，表现为「切主题/切词库后整个应用重启」：导航栈、
+/// 当前 tab、滚动位置全部回到初始路由。
+///
+/// 选 Provider 而不是顶层 `final` 全局变量的理由：ProviderScope 在 runApp 根部
+/// 只创建一次，同样满足唯一性；同时保留测试覆盖能力（ProviderScope.overrides
+/// 可替换成探针 router），也避免可变全局单例被热重载或多次 runApp 意外复制。
+final appRouterProvider = Provider<AppRouter>((ref) => AppRouter());
 
 @AutoRouterConfig()
 class AppRouter extends RootStackRouter {

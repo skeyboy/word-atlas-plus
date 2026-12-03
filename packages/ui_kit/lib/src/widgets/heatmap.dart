@@ -35,12 +35,13 @@ class HeatmapGrid extends StatelessWidget {
     final start = thisMonday.subtract(Duration(days: (weeks - 1) * 7));
     final dark = Theme.of(context).brightness == Brightness.dark;
     final empty = dark ? const Color(0xFF232A3D) : const Color(0xFFEDE9DF);
+    final ink = AppPalette.of(context).accentText;
     final palette = [
       empty,
-      AppColors.gold.withValues(alpha: dark ? 0.30 : 0.25),
-      AppColors.gold.withValues(alpha: dark ? 0.52 : 0.45),
-      AppColors.gold.withValues(alpha: dark ? 0.74 : 0.68),
-      AppColors.gold,
+      ink.withValues(alpha: dark ? 0.30 : 0.25),
+      ink.withValues(alpha: dark ? 0.52 : 0.45),
+      ink.withValues(alpha: dark ? 0.74 : 0.68),
+      ink,
     ];
 
     return SingleChildScrollView(
@@ -83,12 +84,12 @@ class HeatmapGrid extends StatelessWidget {
     final level = count >= 30
         ? 4
         : count >= 15
-            ? 3
-            : count >= 5
-                ? 2
-                : count >= 1
-                    ? 1
-                    : 0;
+        ? 3
+        : count >= 5
+        ? 2
+        : count >= 1
+        ? 1
+        : 0;
     final isToday = date == today;
     final isFuture = date.isAfter(today);
     return GestureDetector(
@@ -102,7 +103,7 @@ class HeatmapGrid extends StatelessWidget {
           borderRadius: BorderRadius.circular(2.5),
           border: isToday
               ? Border.all(
-                  color: dark ? Colors.white70 : AppColors.ink,
+                  color: dark ? Colors.white70 : Colors.black87,
                   width: 1.2,
                 )
               : null,
@@ -121,7 +122,7 @@ class RingProgress extends StatelessWidget {
     required this.value,
     this.size = 84,
     this.stroke = 8,
-    this.color = AppColors.gold,
+    this.color,
     this.trackColor,
     this.center,
   });
@@ -130,7 +131,7 @@ class RingProgress extends StatelessWidget {
   final double value;
   final double size;
   final double stroke;
-  final Color color;
+  final Color? color;
   final Color? trackColor;
   final Widget? center;
 
@@ -144,8 +145,9 @@ class RingProgress extends StatelessWidget {
         painter: _RingPainter(
           value: value.clamp(0, 1),
           stroke: stroke,
-          color: color,
-          track: trackColor ??
+          color: color ?? AppPalette.of(context).accentText,
+          track:
+              trackColor ??
               (dark ? const Color(0xFF2A3247) : const Color(0xFFEDE9DF)),
         ),
         child: Center(child: center),

@@ -6,11 +6,7 @@ import '../theme/app_theme.dart';
 
 /// 英音 / 美音 / 例句 三个播放按钮，URL 由词库数据源按媒体位标记构造。
 class AudioBar extends StatefulWidget {
-  const AudioBar({
-    super.key,
-    required this.entry,
-    required this.audioUrl,
-  });
+  const AudioBar({super.key, required this.entry, required this.audioUrl});
 
   final WordEntry entry;
   final String? Function(String kind) audioUrl;
@@ -71,7 +67,11 @@ class _AudioBarState extends State<AudioBar> {
       label: Text(label),
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 36),
-        side: BorderSide(color: _playing == kind ? AppColors.gold : AppColors.border),
+        side: BorderSide(
+          color: _playing == kind
+              ? AppPalette.of(context).accentText
+              : AppPalette.of(context).border,
+        ),
       ),
     );
   }
