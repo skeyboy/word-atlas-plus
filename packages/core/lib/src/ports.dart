@@ -1,5 +1,7 @@
 import 'domain/atlas.dart';
 import 'domain/books.dart';
+import 'domain/confusables.dart';
+import 'domain/paraphrase.dart';
 import 'domain/progress.dart';
 import 'domain/reading.dart';
 
@@ -71,4 +73,20 @@ abstract interface class BooksSource {
 abstract interface class ReadingSource {
   Future<List<ReadingMeta>> loadReadingIndex();
   Future<ReadingDetail> loadReading(String id);
+}
+
+/// 同义替换数据源端口（网络实现位于 word_atlas_network）。
+abstract interface class ParaphraseSource {
+  Future<List<ParaphraseLevel>> load();
+
+  /// 清掉内存缓存以便下次拉取；无缓存的实现可为空操作。
+  void invalidate();
+}
+
+/// 易混词数据源端口（网络实现位于 word_atlas_network）。
+abstract interface class ConfusableSource {
+  Future<List<ConfusableGroup>> load();
+
+  /// 清掉内存缓存以便下次拉取；无缓存的实现可为空操作。
+  void invalidate();
 }
