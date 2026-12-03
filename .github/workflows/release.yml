@@ -59,7 +59,13 @@ jobs:
           fi
           PRERELEASE="${{ inputs.prerelease }}"
           if [ "${{ github.event_name }}" = "push" ]; then
-            PRERELEASE="false"
+            # tag 形如 v1.0.0-rc.1 / v1.0.0-beta 时自动标记预发布，
+            # 避免用验收 tag 直接发布正式版本。
+            if [[ "$VERSION" == *-* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
           fi
           {
             echo "version=$VERSION"

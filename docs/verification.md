@@ -953,3 +953,45 @@ TBD
 - `flutter analyze --no-pub` → No issues found!
 - 逐包 `flutter test --no-pub` → 14 个测试目录全绿，合计 **543 条**（批次 7 的 510 → 543）：desktop 15、mobile 7、core 78、atlas 24、books 22、galaxy 60、learn 4、me 19、practice 48、reading 25、today 80、network 69、storage 52、ui_kit 40。
 - 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；Web 平台与字体/插画授权为产品决策；datasetId 跨库导入策略、core 层直接 `fromJson` 的版本校验仍待单独评估。
+
+---
+
+## 19. 2026-12-03 批次 9 验证（跨库导入修复 / 进度版本门禁 / Release 预发布）
+
+#### 19.0 总览
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| 单库导入跨词库丢数据 | ✅ 已修 | `LocalProgressStore.importBackup` 单库分支对齐 `datasetId`；`packages/storage/test/backup_dataset_alignment_test.dart` 12 条 |
+| 跨库导入提示 | ✅ | `inspectBackup` + `BackupInspection`（只读预览）；`decideBackupImport` 纯函数 + 11 条测试；`data_section.dart` 弹窗确认 |
+| 进度 schema 版本门禁 | ✅ | `packages/core/lib/src/domain/progress_guard.dart` + 30 条测试 |
+| Release 预发布 tag | ✅ | `release.yml` 在 tag 含 `-` 后缀时自动 `prerelease=true`；`docs/release.md` 同步 |
+
+#### 19.1 跨词库导入丢数据（真实缺陷）
+- 复现条件：单库备份**不含 `settings` 段**时，`_progress` 被整体替换为备份内容，`progress.datasetId` 变成来源词库，而 `settings.dataset` 仍指向用户当前词库。
+- 后果：`saveProgress` 写入 `word-atlas:v2:<来源词库>`，下次启动 `load()` 读 `word-atlas:v2:<当前词库>` —— 导入进度在重启后消失，同时来源词库原有进度被覆盖。
+- 修复：单库导入一律并入当前词库。`currentDatasetId` 在提交前捕获，`_progress = progress.copyWith(datasetId: currentDatasetId)`；备份 settings 采纳但 `dataset` 字段保留当前值，保证写盘键与启动读盘键一致。
+- 回归保护：12 条测试覆盖无 settings / 有 settings / 同库 / 分组 / 拒绝零改动，并直接断言 `SharedPreferences` 中目标键写入、来源键未被改动。
+
+#### 19.2 只读预览与确认判定
+- `LocalProgressStore.inspectBackup(String json)` 返回 `BackupInspection`：`kind`（invalid/single/grouped）、`sourceDatasetId`、`cardCount`、`datasetIds`（排序）、`datasetMismatch`。与 `importBackup` 共用 `_parseBackup` 校验口径，全程只读。
+- `decideBackupImport(BackupInspection)` 抽出为纯函数（`packages/feature_me/lib/src/settings/backup_import_decision.dart`），把「拒绝 / 需确认 / 直接导入」三分支从 widget 中解耦，可用 `package:test` 直接覆盖，无需 widget 测试基建。
+- `data_section.dart` 导入流程：非法 → 直接报错；跨库单库 → `AlertDialog` 展示「来源词库 → 当前词库」；取消则不导入不提示；分组与同库沿用原流程。
+- 文案：`t.me.backupDatasetMismatchTitle/Body/Confirm/Cancel` 中英双语，`dart run slang` 已重新生成。
+
+#### 19.3 core 进度 schema 门禁
+- `progress_guard.dart` 提供 `kProgressSchemaVersion`、`ProgressVersionStatus`、`progressVersionStatus`、`isSupportedProgressJson`、`isSupportedSettingsJson`、`tryParseProgress`、`tryParseAppSettings`。
+- 规则：缺 `version` 视为旧格式兼容；`version == 2` 支持；`> 2` 判为 `unsupportedNewer`；`< 2` 或非整数判为 `malformed`；解析异常一律返回 null 不抛出。
+- 未改动 `Progress.fromJson` / `AppSettings.fromJson` 既有默认值兼容语义。
+- 30 条测试覆盖 v3/v1/v0/字符串版本、无版本旧格式、非 Map、空 Map 默认值、往返一致、未来版本 + 未知字段、确定性。
+- 尚未接入：`LocalProgressStore.load()` 与 `me_controller._backupKind` 仍直接 `fromJson`。接入需配合「由更新版本写入」的只读保护与提示文案，留待下一批。
+
+#### 19.4 Release 预发布支持
+- `release.yml` 的 `prepare` 步骤：`push` 事件下若 `VERSION` 含连字符后缀（`v1.0.0-rc.1` / `v1.0.0-beta.2`），`prerelease` 自动置 `true`，不会被标记为 Latest。
+- 版本正则本就允许 `[-+]` 后缀，无需放宽；`--build-name` 直接使用该版本号。
+- 用途：用 `v1.0.0-rc.1` 完整跑一次三平台构建与发布说明，验证流水线而不会误发正式版。
+
+#### 19.5 全仓回归
+- `flutter analyze --no-pub` → No issues found!
+- 逐包 `flutter test --no-pub` → 14 个测试目录全绿，合计 **596 条**（批次 8 的 543 → 596）：core 78 → 108、storage 52 → 64、me 19 → 30，其余目录不变。
+- 遗留：Android §8 / iOS §13 真机压测仍待设备与 macOS 权限；`load()` 门禁接入与 Web 平台、字体/插画授权仍未处理。
+

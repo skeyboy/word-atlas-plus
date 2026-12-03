@@ -350,3 +350,19 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 > 批次 8 验收：全仓 analyze No issues；14 个测试目录 543 条全绿（510 → 543）。真机压测、Web 平台与素材授权仍未完成，不在本批范围。
 
 **下一批候选**：Android §8 五场景 / iOS §13 六场景真机压测（需设备与 macOS 权限）；datasetId 跨库导入策略评估；core 层 JSON 版本校验收口；Web 平台配置（产品决策）；字体/插画授权链确认。
+
+### §17 批次 9（2026-12-03，跨库导入修复 / 进度版本门禁 / Release 预发布）
+
+承接 §16 的「datasetId 跨库导入策略」与「core 层 JSON 版本校验收口」，并把上一批被网络阻塞的 Release 流水线真正跑起来。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| storage | 跨词库单库导入丢数据 | ✅ | 单库备份缺 `settings` 段时，`progress.datasetId` 与 `settings.dataset` 不一致，写盘落到备份词库键、启动读当前词库键，导入进度重启后消失且覆盖来源词库；改为单库一律并入当前词库（`datasetId` 对齐、`settings.dataset` 保留当前值）；12 条测试 |
+| storage | 导入前只读预览 | ✅ | `inspectBackup` → `BackupInspection`（kind / sourceDatasetId / cardCount / datasetIds / datasetMismatch），与导入共用校验口径，不写盘不改内存 |
+| core | 进度 schema 版本门禁 | ✅ | 新增 `progress_guard.dart`：版本状态判定、`isSupportedProgressJson`、`isSupportedSettingsJson`、`tryParseProgress`、`tryParseAppSettings`；未来版本判为 `unsupportedNewer` 不再静默降级；30 条测试 |
+| feature_me | 跨库导入确认 | ✅ | `decideBackupImport` 纯函数解耦三分支 + 11 条测试；导入前弹窗展示「来源词库 → 当前词库」，取消即不导入；`t.me.backupDatasetMismatch*` 4 条中英词条 |
+| CI | Release 预发布 tag | ✅ | `v1.0.0-rc.1` 这类带后缀 tag 自动 `prerelease=true`，便于验证流水线而不误发正式版；`docs/release.md` 同步 |
+
+> 批次 9 验收：全仓 analyze No issues；14 个测试目录 596 条全绿（543 → 596：core 108、storage 64、me 30）。真机压测、`load()` 门禁接入、Web 平台与素材授权仍未完成，不在本批范围。
+
+**下一批候选**：`LocalProgressStore.load()` 接入 `tryParseProgress` 并对未来版本进入只读保护；`me_controller._backupKind` 改用版本门禁并区分「由更新版本写入」提示；Android §8 / iOS §13 真机压测（需设备与 macOS 权限）；Web 平台配置与字体/插画授权（产品决策）。

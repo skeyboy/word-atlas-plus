@@ -10,7 +10,7 @@
 | `fix:` / `fix(scope):` | 问题修复 |
 | `chore:` / `docs:` / `refactor:` / `test:` / `ci:` / `perf:` | 其他变更 |
 
-## 未发布（批次 7–8，基于 `f88721c..HEAD`）
+## 未发布（批次 7–9，基于 `f88721c..HEAD`）
 
 ### 本版新增内容
 
@@ -23,6 +23,10 @@
 - **Reading 容量治理**：`ReadingAssetCache` 新增 100 篇 / 16MiB 双上限、按访问时间 LRU 淘汰、整书离线包扩容与回落；`ReadingOfflineManager` 批量预下载前预留容量、清空后复位。
 - **备份兼容性**：按参考仓库真实 v2 schema 导入 `app`/`version`/`progress.version`，导出补 `version`/`exported` 且会话置 null；新增 17 条回归测试。
 - **CI 自检**：新增 `ci.yml`，在 push main / PR 时跑发布说明端到端测试与三份 workflow YAML 结构校验。
+- **导入前备份预览**：`LocalProgressStore.inspectBackup` 只读识别备份种类、来源词库、词卡数与分组词库列表，不写盘不改内存。
+- **跨词库导入确认**：导入跨词库单库备份时弹窗说明「来源词库 → 当前词库」的覆盖语义，可取消；`decideBackupImport` 纯函数解耦判定，11 条测试。
+- **进度 schema 版本门禁**：core 新增 `progress_guard.dart`，提供版本状态判定、支持性检查与安全解析；未来版本标记为 `unsupportedNewer`，为后续「只读保护」铺路。
+- **Release 预发布支持**：`v1.0.0-rc.1` 这类带后缀 tag 自动标记预发布，可用它完整验证三平台流水线而不误发正式版。
 
 ### 问题修复
 
@@ -32,11 +36,13 @@
 - **Reading 离线缓存无限增长**：此前 Reading 缓存没有篇数/字节上限，现在按 LRU 淘汰且保护刚下载文章；单篇超限时保留该篇、淘汰其它文章。
 - **不支持版本的备份可能清空进度**：此前 `importBackup` 忽略 `app`/`version`，现在版本/app 不匹配一律拒绝且不改动内存与磁盘；空分组也按拒绝处理，不再重置导入计数。
 - **发布说明漏掉首个无正文 commit**：`release_notes.py` 用 `str.strip()` 剥掉了 `\x1e`/`\x1f` 分隔符，导致区间内最早的无正文 commit 消失；改为 `rstrip('\n')` 并加回归测试。
+- **跨词库导入重启后丢数据**：单库备份不含 `settings` 段时，`progress.datasetId` 变成来源词库而 `settings.dataset` 仍是当前词库，写盘键与启动读盘键不一致——导入的进度重启后消失，来源词库原有进度还被覆盖。现在单库导入一律并入当前词库并强制对齐 `datasetId`。
+- **跨库导入静默覆盖**：此前备份里的 `settings.dataset` 会把用户当前词库悄悄换掉；现在只采纳除 `dataset` 外的设置字段，词库选择保持不变，并在导入前明确提示。
 
 ### 验证摘要
 
 - `flutter analyze --no-pub`：No issues found。
-- 14 个测试目录合计 **543** 条测试全绿（批次 7 为 510 条）：network 69、storage 52，其余目录保持不变。
+- 14 个测试目录合计 **596** 条测试全绿（批次 8 为 543 条）：core 78 → 108、storage 52 → 64、me 19 → 30，其余目录不变。
 - `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。
 - 真机交互压测与 iOS GUI 自动化仍待设备 / macOS 授权，不在 CI 覆盖范围。

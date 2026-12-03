@@ -11,7 +11,14 @@ GitHub Actions 工作流：[`.github/workflows/release.yml`](../.github/workflow
    git push origin v1.0.0
    ```
 
-   tag 必须形如 `v<主版本>.<次版本>.<补丁>`（可带 `+build` 后缀）。
+   tag 必须形如 `v<主版本>.<次版本>.<补丁>`（可带 `+build` 后缀）。tag 里带连字符后缀（如 `v1.0.0-rc.1`、`v1.0.0-beta.2`）时，Release 会自动标记为**预发布**，不会成为 Latest 正式版；这是验证流水线的推荐方式。
+
+   ```bash
+   git tag v1.0.0-rc.1
+   git push origin v1.0.0-rc.1   # 预发布
+   git tag v1.0.0
+   git push origin v1.0.0        # 正式版
+   ```
 
 2. **手动触发**：在 GitHub 仓库 Actions 页面选择 `Release` → `Run workflow`，填写版本号（不含 `v`）、构建号（留 `auto` 使用 run number）与是否预发布。
 
