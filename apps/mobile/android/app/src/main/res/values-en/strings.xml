@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统语言为英文时的启动器应用名；其余语言回落到 values/strings.xml 的「词光」。 -->
+    <string name="app_name">Word Atlas</string>
+</resources>

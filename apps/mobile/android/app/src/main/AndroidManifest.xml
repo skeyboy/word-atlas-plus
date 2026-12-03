@@ -9,7 +9,7 @@
     <!-- targetSdk >= 34 必须声明媒体播放类型的前台服务权限。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <application
-        android:label="word_atlas_mobile"
+        android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <!-- MainActivity 继承 AudioServiceActivity，共享 FlutterEngine；
