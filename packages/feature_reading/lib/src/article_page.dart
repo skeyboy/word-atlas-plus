@@ -7,7 +7,6 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'reading_controller.dart';
-import 'reading_lookup_sheet.dart';
 import 'reading_parser.dart';
 import 'reading_quiz_view.dart';
 import 'reading_recommend.dart';
@@ -243,12 +242,7 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
             for (final id in detail.ids)
               _chip(
                 words[id] ?? id,
-                onTap: () => showReadingLookup(
-                  context,
-                  id,
-                  word: words[id] ?? id,
-                  learned: cards.containsKey(id),
-                ),
+                onTap: () => showWordLookup(context, id, word: words[id] ?? id),
               ),
           ],
         ),
@@ -303,6 +297,11 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
     Map<String, CardState> cards,
     double fontSize,
   ) {
+    // RichText 不继承 DefaultTextStyle；不显式给 color 时底层按白色渲染，
+    // 浅色主题下正文会「只剩中文」。统一与正文取同一个 onSurface。
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final learnedInk = dark ? AppColors.gold : AppColors.goldDeep;
     final spans = <InlineSpan>[];
     for (final token in parseReadingTokens(text)) {
       switch (token) {
@@ -310,7 +309,7 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
           spans.add(
             TextSpan(
               text: text,
-              style: TextStyle(fontSize: fontSize, height: 1.65),
+              style: TextStyle(fontSize: fontSize, height: 1.65, color: cs.onSurface),
             ),
           );
         case ReadingTokenWord(:final String id, :final String text):
@@ -323,18 +322,13 @@ class _ArticlePageState extends ConsumerState<ArticlePage> {
                 button: true,
                 label: text,
                 child: GestureDetector(
-                  onTap: () => showReadingLookup(
-                    context,
-                    id,
-                    word: text,
-                    learned: learned,
-                  ),
+                  onTap: () => showWordLookup(context, id, word: text),
                   child: Text(
                     text,
                     style: TextStyle(
                       fontSize: fontSize,
                       height: 1.65,
-                      color: learned ? AppColors.gold : null,
+                      color: learned ? learnedInk : cs.onSurface,
                       fontWeight: learned ? FontWeight.w600 : null,
                       decoration: TextDecoration.underline,
                       decorationStyle: learned
