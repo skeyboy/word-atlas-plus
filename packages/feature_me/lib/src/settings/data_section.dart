@@ -12,6 +12,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 import '../about_page.dart';
 import '../me_controller.dart';
 import 'backup_import_decision.dart';
+import 'backup_version.dart';
 import 'settings_format.dart';
 import 'settings_widgets.dart';
 
@@ -24,10 +25,18 @@ class DataSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
     final settings = ref.watch(appSettingsProvider);
+    // 只读原因随 store 状态变化；discardReadOnly 会 invalidate appSettingsProvider
+    // 触发本节点重建，因此这里用 read 读取即可。
+    final readOnly = ref.read(meActionsProvider.notifier).progressReadOnlyReason;
 
     return Card(
       child: Column(
         children: [
+          if (readOnly != ProgressReadOnlyReason.none)
+            _ReadOnlyBanner(
+              reason: readOnly,
+              onDiscard: () => _confirmDiscardReadOnly(context, ref, t),
+            ),
           SettingTile(
             icon: Icons.download,
             title: t.me.export,
@@ -106,6 +115,30 @@ class DataSection extends ConsumerWidget {
     ));
   }
 
+  /// 只读保护下用户要求「以当前版本覆盖」：二次确认后解除保护。
+  Future<void> _confirmDiscardReadOnly(
+      BuildContext context, WidgetRef ref, Translations t) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t.me.progressReadOnlyDiscard),
+        content: Text(t.me.progressReadOnlyDiscardBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(t.common.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(t.common.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await ref.read(meActionsProvider.notifier).discardReadOnly();
+  }
+
   /// ME-09 导出：文件名带时间戳；失败捕获异常提示 backupSaveFailed。
   Future<void> _export(
       BuildContext context, WidgetRef ref, Translations t) async {
@@ -165,7 +198,29 @@ class DataSection extends ConsumerWidget {
       final store = ref.read(progressStoreProvider);
       if (store is LocalProgressStore) {
         final info = store.inspectBackup(content);
-        switch (decideBackupImport(info)) {
+        // 版本门禁：由更新 schema 写出的备份直接拦截，引导升级而非换文件。
+        final version = backupVersionStatus(content);
+        switch (decideBackupImport(info, version: version)) {
+          case BackupImportDecision.rejectNewer:
+            final v = backupSchemaVersion(content) ?? kProgressSchemaVersion;
+            await showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: Text(t.me.backupFromNewerTitle),
+                content: Text(
+                  t.me.backupFromNewerBody
+                      .replaceAll('{version}', '$v')
+                      .replaceAll('{current}', '$kProgressSchemaVersion'),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: Text(t.common.confirm),
+                  ),
+                ],
+              ),
+            );
+            return;
           case BackupImportDecision.reject:
             _showTip(context, t.me.backupInvalid, error: true);
             return;
@@ -339,5 +394,58 @@ class DataSection extends ConsumerWidget {
   /// 这里不写 onboarded=false，避免下次启动再弹一次。
   void _retour(WidgetRef ref) {
     ref.read(tourReplayProvider.notifier).replay();
+  }
+}
+
+/// 只读保护横幅：说明当前进度为何不可写，并给出显式的覆盖入口。
+///
+/// 沉默的只读比报错更危险——用户会以为新学的词已保存。因此横幅常驻在
+/// 数据区顶部，直到用户明确选择覆盖或升级 App。
+class _ReadOnlyBanner extends StatelessWidget {
+  const _ReadOnlyBanner({required this.reason, required this.onDiscard});
+
+  final ProgressReadOnlyReason reason;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    final body = reason == ProgressReadOnlyReason.newerVersion
+        ? t.me.progressReadOnlyNewer
+        : t.me.progressReadOnlyMalformed;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      decoration: BoxDecoration(
+        color: AppColors.gold.withValues(alpha: 0.14),
+        border: const Border(
+          left: BorderSide(color: AppColors.gold, width: 3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.lock_outline, size: 18, color: AppColors.gold),
+              const SizedBox(width: 8),
+              Text(
+                t.me.progressReadOnlyTitle,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(body, style: Theme.of(context).textTheme.bodySmall),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: onDiscard,
+              child: Text(t.me.progressReadOnlyDiscard),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

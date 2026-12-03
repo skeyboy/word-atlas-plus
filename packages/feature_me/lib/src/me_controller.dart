@@ -9,6 +9,8 @@ import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'settings/backup_version.dart';
+
 part 'me_controller.g.dart';
 
 /// 「我的」页统计快照：由进度一次性推导，UI 直接展示。
@@ -196,13 +198,44 @@ class MeActions extends _$MeActions {
     _refresh();
   }
 
+  /// 当前进度是否处于只读保护，以及原因。
+  ///
+  /// 仅当存储实现具备 [ProgressReadOnlyGuard] 能力时才有意义；未实现方视为
+  /// 可正常读写。UI 依据它展示「由更新版本写入」等提示与覆盖入口。
+  ProgressReadOnlyReason get progressReadOnlyReason =>
+      _readOnlyGuard()?.progressReadOnlyReason ?? ProgressReadOnlyReason.none;
+
+  /// 用户显式确认「放弃原进度、以当前版本覆盖」后调用。
+  ///
+  /// 只解除保护标志，不写盘；真正的落盘交给后续 save，避免在这里猜测
+  /// 一份空进度就把用户数据抹掉。
+  Future<void> discardReadOnly() async {
+    await _readOnlyGuard()?.discardReadOnlyProgress();
+    _refresh();
+  }
+
+  /// 探测存储是否具备只读保护能力。
+  ///
+  /// [ProgressReadOnlyGuard] 与 [ProgressStore] 是两条独立的接口，Dart 不会
+  /// 因 `is` 检查把 `ProgressStore` 提升成该类型，因此显式转换一次。
+  ProgressReadOnlyGuard? _readOnlyGuard() {
+    final store = ref.read(progressStoreProvider);
+    return store is ProgressReadOnlyGuard ? store as ProgressReadOnlyGuard : null;
+  }
+
   /// 导入备份并持久化（进度与设置都落盘）。
   ///
   /// 返回值：>0 为单库导入的词卡数；-1 为结构非法或导入失败；
-  /// -2 为分组备份导入成功（词库数由 `importedDatasetCount()` 提供）。
+  /// -2 为分组备份导入成功（词库数由 `importedDatasetCount()` 提供）；
+  /// -3 = 备份由更新版本写入，未导入（`backupVersionStatus` 判定
+  /// `unsupportedNewer` 时短路，避免调用方绕过 UI 把当前进度降级覆盖）。
   Future<int> importBackup(String json) async {
     final kind = _backupKind(json);
     if (kind == 0) return -1;
+    if (backupVersionStatus(json) ==
+        ProgressVersionStatus.unsupportedNewer) {
+      return -3;
+    }
     final store = appLocator<LocalProgressStore>();
     if (!await store.importAndSave(json)) return -1;
     await store.saveSettings(store.settings);

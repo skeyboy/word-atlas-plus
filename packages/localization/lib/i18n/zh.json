@@ -422,6 +422,8 @@
     "backupDatasetMismatchBody": "该备份来自「{from}」，将并入当前词库「{to}」。当前词库的同名进度会被覆盖，是否继续？",
     "backupDatasetMismatchConfirm": "继续导入",
     "backupDatasetMismatchCancel": "取消",
+    "backupFromNewerTitle": "备份来自更新版本",
+    "backupFromNewerBody": "这份备份由更新版本的 Word Atlas 写入（数据版本 {version}），当前版本 {current} 无法安全读取。请先升级 App 再导入，直接导入可能丢失数据。",
     "cleared": "进度已清除",
     "aboutIntro": "词光把雅思词汇做成星图：一词一画，按表现复习，进度只存在本机。",
     "aboutHow": "怎样学习",
@@ -466,7 +468,12 @@
     "readingLevelLight": "初读",
     "readingLevelSteady": "常读",
     "readingLevelAvid": "深耕",
-    "readingLevelHint": "按已练习短文数分档：0 / 1–2 / 3–5 / 6+ 篇"
+    "readingLevelHint": "按已练习短文数分档：0 / 1–2 / 3–5 / 6+ 篇",
+    "progressReadOnlyTitle": "进度只读保护",
+    "progressReadOnlyNewer": "当前进度由更新版本的 Word Atlas 写入，本版本不会改动它，以免覆盖丢失。升级 App 后可继续记录。",
+    "progressReadOnlyMalformed": "当前进度文件无法解析，已开启只读保护，避免覆盖原始数据。",
+    "progressReadOnlyDiscard": "以当前版本覆盖",
+    "progressReadOnlyDiscardBody": "将放弃原进度并改由当前版本重写，原数据不可恢复。建议先导出备份（若可读取）。"
   },
   "theme": {
     "system": "跟随系统",

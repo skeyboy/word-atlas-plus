@@ -422,6 +422,8 @@
     "backupDatasetMismatchBody": "This backup comes from \"{from}\" and will be merged into the current word list \"{to}\". Existing progress for the same entries will be overwritten. Continue?",
     "backupDatasetMismatchConfirm": "Import anyway",
     "backupDatasetMismatchCancel": "Cancel",
+    "backupFromNewerTitle": "Backup From a Newer Version",
+    "backupFromNewerBody": "This backup was written by a newer version of Word Atlas (data version {version}); the current version {current} cannot read it safely. Update the app before importing — importing now may lose data.",
     "cleared": "Progress cleared",
     "aboutIntro": "Word Atlas turns IELTS vocabulary into a galaxy: a picture per word, reviews scheduled by your performance, all stored on this device.",
     "aboutHow": "How learning works",
@@ -466,7 +468,12 @@
     "readingLevelLight": "Getting started",
     "readingLevelSteady": "Regular",
     "readingLevelAvid": "Avid reader",
-    "readingLevelHint": "Based on articles practised: 0 / 1-2 / 3-5 / 6+"
+    "readingLevelHint": "Based on articles practised: 0 / 1-2 / 3-5 / 6+",
+    "progressReadOnlyTitle": "Progress is read-only",
+    "progressReadOnlyNewer": "This progress was written by a newer version of Word Atlas. This build will not modify it, so nothing is lost. Update the app to keep recording.",
+    "progressReadOnlyMalformed": "The progress file cannot be parsed, so it is protected from being overwritten.",
+    "progressReadOnlyDiscard": "Overwrite with this version",
+    "progressReadOnlyDiscardBody": "The original progress will be dropped and rewritten by this version. This cannot be undone. Export a backup first if it can still be read."
   },
   "theme": {
     "system": "System",
