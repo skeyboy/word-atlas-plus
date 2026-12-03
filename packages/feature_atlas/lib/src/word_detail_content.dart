@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -8,6 +7,7 @@ import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_controller.dart';
+import 'widgets/word_illus_image.dart';
 import 'word_index.dart';
 import 'word_lookup_dialog.dart';
 
@@ -67,6 +67,11 @@ class WordDetailContent extends ConsumerWidget {
     final source = ref.read(atlasSourceProvider);
     final theme = Theme.of(context);
     final imageUrl = entry.media?.img ?? RemoteAtlasSource.imageUrlStatic(id);
+    // 大图与静态全图同源时启用缩略图渐进加载；自定义媒体地址没有缩略图。
+    final thumbUrl =
+        imageUrl == RemoteAtlasSource.imageUrlStatic(id)
+        ? RemoteAtlasSource.imageUrlStatic(id, thumb: true)
+        : null;
     final hasImage =
         MediaFlag.has(entry.m, MediaFlag.img) || entry.media?.img != null;
 
@@ -77,20 +82,10 @@ class WordDetailContent extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (showImage && hasImage)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: CachedNetworkImage(
-                imageUrl: imageUrl,
-                width: double.infinity,
-                height: imageHeight,
-                fit: BoxFit.cover,
-                placeholder: (_, __) => Container(
-                  height: imageHeight,
-                  color: AppPalette.of(context).border,
-                  child: const Center(child: CircularProgressIndicator()),
-                ),
-                errorWidget: (_, __, ___) => SizedBox(height: imageHeight),
-              ),
+            WordIllusImage(
+              fullUrl: imageUrl,
+              thumbUrl: thumbUrl,
+              height: imageHeight,
             ),
           const SizedBox(height: 16),
           Row(
