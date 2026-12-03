@@ -16,6 +16,17 @@ dependencies:
   injectable: ^3.0.0
   freezed_annotation: ^3.1.0
   json_annotation: ^4.12.0
+  # 离线缓存（docs/offline-cache-plan.md §3.1）。
+  # drift 固定 2.31.x：2.32.0 起依赖 sqlite3 3.x，后者在构建期用 hooks 从
+  # GitHub Releases 下载原生库，违反「构建期不联网」。本组合（sqlite3 2.9.4 +
+  # sqlite3_flutter_libs 0.5.42）由插件自带四平台原生库。
+  # drift_dev 暂不引入：唯一兼容 sqlite3 2.x 的 2.31.0 与工作区的 analyzer 13.3.0
+  # 及 melos 的 cli_util ^0.5 冲突，故 schema 用 drift 的 QueryExecutor + 手写 DDL，
+  # 见 lib/src/offline/cache_database.dart。
+  drift: ">=2.31.0 <2.32.0"
+  drift_flutter: ^0.2.8
+  sqlite3: ^2.9.4
+  sqlite3_flutter_libs: ^0.5.42
 
 dev_dependencies:
   test: ^1.31.1
