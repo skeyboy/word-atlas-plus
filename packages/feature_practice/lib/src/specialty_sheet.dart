@@ -16,10 +16,15 @@ void showSpecialtySheet(
     compact: compact,
   );
   if (compact) {
+    // 移动端下滑误关会丢失整轮页内作答（进度只存在 drill 的 State 里，
+    // 只有最后一题才写全局 progress.drills）；PC 的 Dialog 无此路径。
+    // 因此禁用拖拽与遮罩点击关闭，仅保留右上角关闭按钮与系统返回键。
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => ConstrainedBox(
         constraints: BoxConstraints(

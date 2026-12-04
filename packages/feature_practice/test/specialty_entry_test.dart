@@ -279,7 +279,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('窄屏走贴底抽屉，宽屏走有界弹窗，ESC / 关闭按钮都能退出', (tester) async {
+  testWidgets('窄屏走贴底抽屉，宽屏走有界弹窗，系统返回 / 关闭按钮都能退出', (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(() => tester.view.reset());
 
@@ -301,7 +301,9 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    // 贴底抽屉禁用了遮罩关闭（isDismissible:false），桌面 ESC 随之失效；
+    // 移动端系统返回走 platform popRoute，不受 barrierDismissible 影响。
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
 

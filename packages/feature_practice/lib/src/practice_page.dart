@@ -24,7 +24,8 @@ class PracticePage extends ConsumerStatefulWidget {
   ConsumerState<PracticePage> createState() => _PracticePageState();
 }
 
-class _PracticePageState extends ConsumerState<PracticePage> {
+class _PracticePageState extends ConsumerState<PracticePage>
+    with WidgetsBindingObserver {
   PracticeMode _mode = PracticeMode.word;
   late PracticeScope _scope;
   DictationSet _set = DictationSet.daily;
@@ -47,6 +48,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
   @override
   void initState() {
     super.initState();
+    // 回到前台时重新校准计时起点，避免后台时长污染 WPM。
+    WidgetsBinding.instance.addObserver(this);
     _scope = defaultPracticeScope(ref.read(progressStoreProvider).progress);
     final prefs = ref.read(dictationPrefsControllerProvider).value;
     if (prefs != null) _applyPrefs(prefs);
@@ -58,10 +61,20 @@ class _PracticePageState extends ConsumerState<PracticePage> {
       }
     });
     // 每秒刷新一次实时用时 / WPM。
+    // provider 是 autoDispose：先判断 mounted 再 ref.read，
+    // 避免页面 pop / 切 tab 的瞬间回调抛 UnmountedRefException 或触发无谓重建。
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
       final s = ref.read(practiceControllerProvider(_providerKey)).value;
-      if (mounted && s != null && !s.finished) setState(() {});
+      if (s != null && !s.finished) setState(() {});
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(practiceControllerProvider(_providerKey).notifier).resyncClock();
+    }
   }
 
   void _applyPrefs(DictationPrefs prefs) {
@@ -75,6 +88,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _autoAdvanceTimer?.cancel();
     _playerSub?.cancel();
@@ -343,9 +357,10 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                               milliseconds: kPracticeAutoAdvanceDelayMs,
                             ),
                             () {
+                              // autoDispose provider：先 mounted 再 ref.read。
+                              if (!mounted) return;
                               final now = ref.read(provider).value;
-                              if (mounted &&
-                                  now != null &&
+                              if (now != null &&
                                   !now.finished &&
                                   now.currentInput == v &&
                                   shouldPracticeAutoAdvance(

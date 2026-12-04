@@ -18,6 +18,12 @@ const int kPracticeQuestions = kPracticeQuestionsPerRound;
 /// 线上对齐：practice 成绩保留最近 500 条（practice-reading.md §1.8）。
 const int kTypingHistoryLimit = 500;
 
+/// 单题实时计时的有效上限（毫秒）。
+///
+/// 切后台 / 时钟回拨时 [PracticeState.liveElapsedMs] 会被截断到该上限，
+/// 避免把整段静止时间算进 WPM 并随结算落盘。正常答题（<90s）不受影响。
+const int kPracticeLiveElapsedCapMs = 90 * 1000;
+
 /// 把新一轮成绩插到最前并裁到最近 500 条。
 ///
 /// `Progress.typing` 是列表，容量变化不需要 schema 迁移；
@@ -155,8 +161,15 @@ class PracticeState {
   }
 
   /// 当前题实时用时（毫秒），结束后为 0。
-  int get liveElapsedMs =>
-      finished ? 0 : DateTime.now().millisecondsSinceEpoch - currentStartMs;
+  ///
+  /// 上限 [kPracticeLiveElapsedCapMs]：切后台 / 时钟回拨时不要把整段
+  /// 静止时间算进 WPM；正常答题（<90s）语义不变。
+  int get liveElapsedMs {
+    if (finished) return 0;
+    final raw = DateTime.now().millisecondsSinceEpoch - currentStartMs;
+    if (raw <= 0) return 0;
+    return raw > kPracticeLiveElapsedCapMs ? kPracticeLiveElapsedCapMs : raw;
+  }
 
   int get totalElapsedMs => elapsedMs + liveElapsedMs;
 
@@ -357,6 +370,9 @@ class PracticeController extends _$PracticeController {
       set: args.set,
       items: items,
       inputs: List.filled(items.length, ''),
+      // 逐题计数必须按题目数初始化：submit() 按下标写入，空列表会越界。
+      frozenCorrect: List<int>.filled(items.length, 0),
+      frozenTyped: List<int>.filled(items.length, 0),
       judgements: List<PracticeJudgement?>.filled(items.length, null),
       playCounts: List<int>.filled(items.length, 0),
       currentStartMs: DateTime.now().millisecondsSinceEpoch,
@@ -378,6 +394,19 @@ class PracticeController extends _$PracticeController {
     if (s == null || s.finished || s.current == null) return;
     final counts = [...s.playCounts]..[s.index] = s.currentPlayCount + 1;
     state = AsyncData(s.copyWith(playCounts: counts));
+  }
+
+  /// 应用从后台回到前台时重新校准计时起点。
+  ///
+  /// 只重置「进行中且未完成」题目的 [PracticeState.currentStartMs]，
+  /// 已提交 / 已结算的题目保持原值，保证可重复调用（幂等）。
+  /// 这样后台停留的时长不会计入 WPM，也不会随结算落盘。
+  void resyncClock() {
+    if (!ref.mounted) return;
+    final s = state.value;
+    if (s == null || s.finished || s.current == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    state = AsyncData(s.copyWith(currentStartMs: now));
   }
 
   /// 提交当前题：先用 judge 做词级判定。
@@ -406,7 +435,8 @@ class PracticeController extends _$PracticeController {
         ? s.frozenCorrect
         : [...s.frozenCorrect]
           ..[idx] = PracticeState.correctCharsOf(s.inputs[idx], s.current!.target);
-    final elapsedMs = s.elapsedMs + (now - s.currentStartMs);
+    // 用带 90s 上限的实时用时，避免后台停留时长被冻结进结算数据。
+    final elapsedMs = s.elapsedMs + s.liveElapsedMs;
     final nextIndex = idx + 1;
     final done = nextIndex >= s.items.length;
 
