@@ -28,11 +28,11 @@ packages/feature_*/
 | --- | --- | --- | --- | --- | --- |
 | `/` | Today | MainShell 子路由（initial） | 是 | — | 子路由未声明 path，空 path 即 `/` |
 | `/atlas` | Atlas | MainShell 子路由 | 是 | query：`view=grid\|galaxy`、`topic`、`level`、`q` | 星图视图复用该页的 `view=galaxy` |
-| `/read` | Read（ReadingPage） | MainShell 子路由 | 是 | query：`tab=articles\|books` | 短文 / 原版书双 tab 壳 |
+| `/read` | Read（ReadingPage） | MainShell 子路由 | 是 | query：`tab=articles\|books` | 短文 / 原版书双 tab 壳；**应用内书架实际入口**（tab=books） |
 | `/practice` | Practice | MainShell 子路由 | 是 | — | 专项入口全在这页内 |
 | `/me` | Me | MainShell 子路由 | 是 | — | 全部设置 section |
 | `/learn` | Learn | 顶层全屏 | 是 | 通过 `pendingLearnIdsProvider` + `PendingSessionIntent` 传会话，不在 URL 里 | push 覆盖 shell，pop 回到原 tab |
-| `/books` | Books | 顶层，`fullMatch: true` | 是 | — | 书架；fullMatch 防止吞掉 `/books/:id` |
+| `/books` | Books | 顶层，`fullMatch: true` | 是 | — | 独立书架页（顶层 fullMatch 防止吞掉 `/books/:id`）；应用内书架入口仍是 `/read?tab=books` |
 | `/books/:id` | BookChaptersPage (`BookDetail`) | 顶层，`fullMatch: true` | 是 | path `id`；应用内走 `BookDetailArgs` | `fullMatch` 防止吞掉章节深链 |
 | `/books/:id/chapter/:chapter` | Chapter | 顶层 | 是 | path `id`、`chapter`(int)；query `titleZh` | 两个入口共用 `PageInfo.builder` 的 `orElse` 回填 |
 | `/galaxy` | —（`RedirectRoute`） | 顶层 | 是 | — | 302 到 `/atlas?view=galaxy` |
@@ -79,19 +79,19 @@ packages/feature_*/
 | 从今日跳到图鉴后，按一次返回回不到今日 | shell 的 `AutoTabsRouter` 没设 `homeIndex`（默认 -1，禁用回首页语义），非 0 tab 的返回被转交父路由 | `MainShell` 设 `homeIndex: 0`：非首页 tab 先回「今日」，再按一次才交给系统 |
 | 点 tab 跳到别的模块 | `AutoTabsRouter.routes` 与 `router.dart` children 顺序不一致 | 两端顺序固定为 Today/Atlas/Read/Practice/Me，测试锁定 |
 
-## 6. 已知问题（原有两处均已修复）
+## 6. 已知问题（原有三处均已修复）
 
 1. ~~页面内跳转仍用 `Navigator.of(context).push(MaterialPageRoute(...))`~~ **已修**：`books_page.dart`（书房卡片 → `/books/:id`）、`chapter_page.dart`（开章节 → `/books/:id/chapter/:chapter`、听全文 → `/listen/:id/:chapter`、下一章 → `replacePath`）、`reading_page.dart`（短文 → `/article/:id`）共 5 处全部迁为 `context.router.pushPath/replacePath`。深链与页面栈同源，URL 随页面变化；feature 包无法引用宿主 typed route，因此统一用 path 字符串（原因见 §2）。章节页「下一章」用 `replacePath` 对齐原 `pushReplacement`，不会逐章堆积返回栈。
 2. ~~`ArticleRoute` 注册在根表但没有 path、没有调用点~~ **已修**：两端 `router.dart` 为 `ArticleRoute` 新增 `path: '/article/:id'`；`PageInfo.builder` 原本已有 `orElse`，从 `data.params`（或 query）回填 `id`，深链无 args 也能正确打开文章。同时补了 `/listen/:id/:chapter` 让「听全文」也可深链/回填。
-
-遗留：章节页末尾的「回到书架」仍是 `Navigator.of(context).popUntil((r) => r.isFirst)`，属于 pop 语义，本次未改（迁移后同样回到根 shell 的首页）。
+3. ~~章节页「返回书架」用 `Navigator.popUntil((r) => r.isFirst)`~~ **已修**：它弹回的是**根栈底**（深链进入时是「今日」tab），且与「书架」文案不符。现改为 `feature_books` 的 `returnToBooksShelf`：`popUntilRoot()` 弹掉书详情/章节页 → 取 `innerRouterOf<TabsRouter>('MainShell')` 切到书房 tab（index 2）→ `booksShelfRequestProvider` 请求 `ReadingPage` 内层子 tab 切到「原版书」。**不要**改回 `pushPath('/books')`：那会在根栈再压一个顶层 `BooksPage`，树里出现两份 `BooksView`，返回键多一层；应用内书架是 `/read?tab=books`，不是 `/books`。回归：两端 `router_stability_test.dart` 的「章节页『返回书架』…」。
 
 ## 7. 回归测试清单
 
 | 文件 | 覆盖 |
 | --- | --- |
-| `apps/desktop/test/router_stability_test.dart` | router/delegate 单例、`/me` 改设置保持 tab 与滚动、`/learn` 改设置不弹栈、今日→图鉴不压栈 + 一次返回、深链与重定向、文章深链从 path 回填 id、文章 push/pop 后 tab 与页面栈保持、路由黄金表 |
+| `apps/desktop/test/router_stability_test.dart` | router/delegate 单例、`/me` 改设置保持 tab 与滚动、`/learn` 改设置不弹栈、今日→图鉴不压栈 + 一次返回、深链与重定向、文章深链从 path 回填 id、文章 push/pop 后 tab 与页面栈保持、「返回书架」回到书房 tab 的原版书子页（深链进入也不落回今日）、书架「继续上次朗读」恢复章节与句子、路由黄金表 |
 | `apps/mobile/test/router_stability_test.dart` | 同上（mobile shell） |
+| `packages/storage/test/books_audio_pos_test.dart` | 朗读位置写入真实 `word-atlas:v2:<datasetId>` 键、旧 JSON 缺 `books.audio` 兜底、随备份往返 |
 | `packages/feature_today/test/atlas_tab_navigation_test.dart` | `openAtlasTab` 不压栈（pageCount 恒 1）、多次跳转筛选逐次生效、`?view=galaxy`/`?level=` 生效、返回一次回今日 |
 | `apps/desktop/test/router_paths_test.dart`、`apps/mobile/test/router_paths_test.dart` | 各深链 matcher 级契约；新增 `/article/:id`、`/listen/:id/:chapter` 参数回填断言 |
 | `apps/desktop/test/app_shell_smoke_test.dart` | 五个 tab、书房短文→文章页（验证迁移后 shell 行为）、`/learn` 进出 |

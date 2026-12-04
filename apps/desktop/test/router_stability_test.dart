@@ -313,6 +313,48 @@ void main() {
     expect(router.currentPath, isNot(startsWith('/article')));
   });
 
+  testWidgets('章节页「返回书架」回到书房的原版书子页，不落回今日', (tester) async {
+    final container = await pumpApp(tester);
+    final router = container.read(appRouterProvider);
+    final tabs = AutoTabsRouter.of(
+      tester.element(find.byType(FocusableActionDetector)),
+    );
+    expect(tabs.activeIndex, 0, reason: '前提：深链进入前停在今日 tab');
+
+    // 深链形态：MainShell(今日) → Chapter。旧实现 popUntil(isFirst) 会把
+    // 用户丢回今日，而不是书架。
+    unawaited(router.pushPath('/books/gulliver/chapter/1'));
+    await settle(tester, frames: 8);
+    expect(find.byType(ChapterPage), findsOneWidget);
+    expect(router.currentPath, startsWith('/books/gulliver/chapter/1'));
+
+    final chapterScroll = find
+        .descendant(
+          of: find.byType(ChapterPage),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final back = find.descendant(
+      of: find.byType(ChapterPage),
+      matching: find.byType(OutlinedButton),
+    );
+    await tester.scrollUntilVisible(back, 320, scrollable: chapterScroll);
+    await tester.tap(back);
+    await settle(tester, frames: 8);
+
+    expect(router.pageCount, 1, reason: '书架是 shell 的 tab，不能再压一层 /books');
+    expect(tabs.activeIndex, 2, reason: '必须落在书房 tab，而不是根栈底的今日');
+    expect(find.byType(ReadingPage), findsOneWidget);
+    expect(find.byType(BooksView), findsOneWidget, reason: '树里只能有一份书架');
+    expect(find.byType(ChapterPage), findsNothing);
+    expect(find.byType(BookChaptersPage), findsNothing);
+    expect(
+      tester.widget<TabBar>(find.byType(TabBar)).controller!.index,
+      1,
+      reason: '书房内层必须切到「原版书」子 tab',
+    );
+  });
+
   testWidgets('书架「继续上次朗读」恢复到上次的章节与句子', (tester) async {
     final store = appLocator<LocalProgressStore>();
     await store.saveProgress(

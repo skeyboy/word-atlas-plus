@@ -41,30 +41,62 @@ String? readingOfflineFailureI18n(Translations t, int failed) =>
     failed == 0 ? null : t.reading.offlineFailed.replaceAll('{n}', '$failed');
 
 @RoutePage()
-class ReadingPage extends ConsumerWidget {
+class ReadingPage extends ConsumerStatefulWidget {
   const ReadingPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = Translations.of(context);
-    // 深链 ?tab=books 只在控制器首次创建时生效，后续手动切 tab 不会被覆盖。
-    final initialIndex =
-        context.routeData.queryParams.optString('tab') == 'books' ? 1 : 0;
-    return DefaultTabController(
+  ConsumerState<ReadingPage> createState() => _ReadingPageState();
+}
+
+class _ReadingPageState extends ConsumerState<ReadingPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  int _shelfSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 深链 ?tab=books 只在页面首次创建时生效；从章节页「回到书架」时
+    // ReadingPage 已常驻，由 booksShelfRequestProvider 把内层 tab 切回来。
+    final requestedSeq = ref.read(booksShelfRequestProvider);
+    final fromQuery = context.routeData.queryParams.optString('tab') == 'books';
+    _shelfSeq = requestedSeq;
+    _tabs = TabController(
       length: 2,
-      initialIndex: initialIndex,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(t.nav.read),
-          centerTitle: false,
-          bottom: TabBar(
-            tabs: [
-              Tab(text: t.reading.tabShort),
-              Tab(text: t.reading.tabBooks),
-            ],
-          ),
+      initialIndex: requestedSeq > 0 || fromQuery ? 1 : 0,
+      vsync: this,
+    );
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    ref.listen(booksShelfRequestProvider, (_, next) {
+      if (next <= _shelfSeq) return;
+      _shelfSeq = next;
+      if (_tabs.index != 1) _tabs.animateTo(1);
+    });
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.nav.read),
+        centerTitle: false,
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(text: t.reading.tabShort),
+            Tab(text: t.reading.tabBooks),
+          ],
         ),
-        body: const TabBarView(children: [_ShortReadingTab(), BooksView()]),
+      ),
+      body: TabBarView(
+        controller: _tabs,
+        children: const [_ShortReadingTab(), BooksView()],
       ),
     );
   }

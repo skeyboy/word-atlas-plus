@@ -14,6 +14,7 @@ import 'audio_progress.dart';
 import 'books_controller.dart';
 import 'offline_controller.dart';
 import 'reader_audio.dart';
+import 'shelf_navigation.dart';
 import 'vocab.dart';
 
 /// 行距档位对应行高。
@@ -1264,7 +1265,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
         const SizedBox(height: 12),
         Center(
           child: OutlinedButton(
-            onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+            // 书架是 shell 的「书房」tab，不是根栈底：popUntilRoot 只弹掉
+            // 书详情/章节页，随后切回书房 tab 并请求子 tab 切到「原版书」。
+            onPressed: () => returnToBooksShelf(context),
             child: Text(t.books.backToShelf),
           ),
         ),
