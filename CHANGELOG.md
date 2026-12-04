@@ -10,7 +10,7 @@
 | `fix:` / `fix(scope):` | 问题修复 |
 | `chore:` / `docs:` / `refactor:` / `test:` / `ci:` / `perf:` | 其他变更 |
 
-## 未发布（批次 7–10，基于 `f88721c..HEAD`）
+## 未发布（批次 7–17，基于 `f88721c..HEAD`）
 
 ### 本版新增内容
 
@@ -32,6 +32,7 @@
 - **更新版本备份提示**：导入由更高 schema 版本写出的备份时，提示「请先升级 App」而非笼统的格式错误；新增 `backupVersionStatus` / `backupSchemaVersion` 纯函数，controller 层同一道门禁（返回 `-3`）。
 - **例句点按查词**：词卡例句里的纯文本单词可点，经 `wordFormCandidates` / `resolveWordId` 把 declined / studies / making 这类屈折形式还原成词库原形（命中才可点，不规则形式不硬猜）。
 - **统一查词卡**：新增 `showWordLookup`（居中弹框，点外部或 ESC 关闭），短文重点词与例句单词共用同一张卡；`feature_reading` 里重复的查词实现已删除。
+- **短文与聆听深链**：`ArticleRoute` 补 `/article/:id`、新增 `/listen/:id/:chapter`；书房→书详情、章节页→聆听/下一章、短文列表→文章页五处页面内跳转改走声明式路由，URL 与页面栈同源。
 - **雅思专项 drill**：同义替换与易混词两个入口从占位变为可用关卡/组练习，含筛选、作答、星级/通过状态、错题重练与空态；进度沿用 `drills`，不改 `Progress.version`。
 - **专项数据链**：core 新增词形/判定/星级/筛选纯逻辑，network 增加受内容授权门控的数据源，storage 提供统一 drill 读写；线上私有 JSON 未入库。
 - **mobile 功能对齐 desktop**：逐项核对后确认宿主层无遗漏业务能力，补齐批次 14 新增 API / 数据源 / drill store 的 DI 注册；移动端平台特有能力不迁移。
@@ -53,11 +54,17 @@
 - **只读保护下导出空进度**：磁盘进度由更新版本写入或结构畸形时，内存只是空占位，此前单库导出会生成一份误导性备份。现在拒绝保存并把原因提示用户；分组导出全部跳过时同样不产出空文件。
 - **rc.4 macOS 打包失败**：批次 12 把 macOS `PRODUCT_NAME` 改为 `Word Atlas` 后，CI 打包仍硬编码 `word_atlas_desktop.app`。改为自动发现 `*.app` 产物，release 构建本身并未失败。
 - **macOS 端启动即联网失败**：报 `SocketException: Connection failed (OS Error: Operation not permitted, errno = 1)`。根因是 App Sandbox 下缺 `com.apple.security.network.client`——`DebugProfile.entitlements` 只有 `network.server`（入站监听），`Release.entitlements` 完全无网络键，`connect()` 被沙盒直接拒绝并返回 EPERM。两个授权文件均已补 `network.client`，用 `codesign -d --entitlements` 读签名产物验证。
+- **后台通知栏控制恒失效**：`BooksBackgroundAudio.bind()` 在音频服务初始化完成前把回调 attach 到 null handler，回调被静默丢弃；叠加引擎的一次性绑定标记后永不重绑，通知栏 play/pause/next/prev/seek 在整段播放周期内无效。改为暂存回调、初始化完成后补挂。
+- **跨后台学习被判 hard**：`_elapsed` 用 `now - startedAt`，锁屏 5 分钟回来答对时耗时数十万毫秒，`gradeFor` 超过慢答阈值即返回 `hard`，FSRS 复习间隔被压短。现在回到前台重置进行中题目的起点，并给耗时加 90s 上限。
+- **跨后台练习成绩污染历史**：练习计时把后台停留时间冻进 `elapsedMs`，WPM 接近 0 且随结算写入 `progress.typing`（保留 500 条，重启后仍在）。现在实时用时加上限、回到前台重置起点。
+- **跨零点恢复后今日页数据陈旧**：日期在 provider build 内取一次并缓存，锁屏过夜后问候语是「早上好」但每日一词、今日计划、连续天数仍是昨天的，必须下拉刷新。现在按日期键判断跨天并失效相关 provider。
+- **移动端专项抽屉误关丢整轮作答**：窄屏用 `showModalBottomSheet`，下滑手势会关掉抽屉并销毁整轮页内作答（PC 的 Dialog 无此路径）。现在禁用拖拽与遮罩关闭，保留关闭按钮与系统返回。
+- **练习页 Timer 竞态**：两个定时回调先 `ref.read` 再判 `mounted`，pop/切 tab 瞬间会抛 `UnmountedRefException` 或触发 autoDispose provider 无谓重建。
 
 ### 验证摘要
 
 - `flutter analyze --no-pub`：No issues found。
-- 14 个测试目录合计 **712** 条测试全绿（批次 13 为 660 条）：core 128、network 76、storage 92、me 64、today 80、galaxy 60、practice 64、ui_kit 40、reading 25、atlas 24、books 22、desktop 22、mobile 11、learn 4。
+- 14 个测试目录合计 **856** 条测试全绿（批次 16 为 815 条）：core 133、storage 107、ui_kit 73、today 88、practice 86、network 76、me 68、galaxy 60、atlas 45、desktop 34、books 31、reading 25、mobile 20、learn 10。
 - 注意：本地 `apps/desktop` / `apps/mobile` 测试曾因生成代码过期出现「analyze 通过但编译失败」，按 CI 流程逐包 `dart run build_runner build` 后恢复；生成文件不入库，改模型后必须重建。
 - `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。

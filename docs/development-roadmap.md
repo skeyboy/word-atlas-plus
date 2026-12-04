@@ -487,3 +487,22 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 **已知缺口（有依据接受）**：macOS 可执行名仍为 `Word Atlas`（活动监视器显示英文）；Windows exe 名未改（标题栏与版本资源已中文）；Android 启动器标签跟系统语言而非应用内 locale；iOS 无 `InfoPlist.strings` 故语言策略与 Android 不对称。
 
 **候选/延后**：图标的「书」意象可再强化（当前更像两块并排面板，缺书脊弧线与页缘）；`feature_books`/`feature_reading` 4 处 `Navigator.push(MaterialPageRoute)` 尚未接路由；Transfer 私有后端；Android §8 / iOS §13 真机压测；Web 平台；字体与插画授权。
+
+### §25 批次 17（2026-12-04，移动端状态治理 / 路由深链 / 后台音频）
+
+以「体验与功能优先、PC 与 mobile 差异显式化」为口径，先用只读审计定位有代码证据的缺陷，再按不重叠文件范围并行五路修复。
+
+| 模块 | 任务 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| feature_books | 后台音频回调丢失 | ✅ | `bind()` 在 `AudioService.init` 完成前 attach 到 null handler，通知栏控制整段播放周期无效；改为暂存回调、init 后补挂，`unbind` 清空避免迟到回挂；9 条测试 |
+| feature_learn | 跨后台评分污染 | ✅ | 后台 5 分钟回来答对被判 `hard` 并压短 FSRS 间隔；`resyncClock()` + `_elapsed` 90s 上限 + 页面监听 `resumed`；6 条测试 |
+| feature_practice | 后台时长污染 WPM / Timer 竞态 / 抽屉误关 | ✅ | 实时用时加上限并回前台重置起点，成绩不再写坏历史；两个 Timer 改为先判 `mounted`；窄屏专项抽屉禁用拖拽与遮罩关闭；顺带修 `frozenCorrect/frozenTyped` 未初始化的首提交越界；13 条测试 |
+| feature_today | 跨零点数据陈旧 | ✅ | 基准时间收敛到 `todayNowProvider`，`resumed` 按日期键判断跨天并失效今日/考试计划相关 provider，同天只刷新问候语；5 条测试 |
+| feature_me | 导入导出 mounted 守卫 | ✅ | 7 处 `await` 后使用 context 的分支补齐 `context.mounted`，与既有 14 处对齐；2 条 widget 测试 |
+| routing | 页面内跳转接声明式路由 | ✅ | 5 处 `Navigator.push` → `pushPath`/`replacePath`；`/article/:id` 与 `/listen/:id/:chapter` 深链；两端黄金表与稳定性测试同步 |
+| 验收 | — | ✅ | analyze 零 issue；**856 条测试全绿**（815 → 856）；明细见 verification.md §27 |
+
+> 设计取舍：跨天/跨后台一律走「生命周期事件 + 日期键比较」，不引入定时轮询——页面始终保持前台跨零点时仍需下拉刷新，这是刻意保留的口径。
+
+**下一批候选**：`ReadingEngine` 在后台被系统回收后的恢复路径（当前只保证前台播放状态不丢）；章节页末尾「回到书架」仍是 `Navigator.popUntil`，可评估改 `popUntilRoot` 语义；图鉴星图平移/缩放手势（PC 滚轮 + 移动双指）；真机复跑 Android §8 / iOS §13 剩余场景。
+

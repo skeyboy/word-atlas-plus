@@ -1326,3 +1326,41 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 
 要出可对外分发的包，需先配置仓库 secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`，以及 macOS 的 Developer ID 证书与公证凭据。
 
+## 27. 2026-12-04 批次 17 验证（移动端状态治理 / 路由深链 / 后台音频）
+
+五个并行 Agent 按不重叠文件范围推进，主 Agent 统一重建生成代码、跑全仓回归并分批提交。先用只读审计定位有代码证据的缺陷，避免泛泛重构。
+
+#### 27.1 后台音频回调绑定（feature_books）
+- 根因：`BooksBackgroundAudio.bind()` 先 `unawaited(_ensureInit())` 再 `_handler?.attach(callbacks)`；首次调用时 `AudioService.init` 仍在 await，`_handler == null`，回调被静默丢弃。`reader_audio.dart` 的 `_backgroundBound` 一次性标记使其永不重绑 → 通知栏 play/pause/next/prev/seek 在整段引擎生命周期内全是 no-op。
+- 修法：`_pendingCallbacks` 暂存，`_init()` 成功后统一 attach；`unbind()` 清空暂存，切断「迟到 init 回挂」。`publish()/idle()/emitIdle()` 未改。
+- 测试 9 条：init 前/后 bind、重复 bind 覆盖、bind 后立即 unbind 不回挂、init 后 unbind 摘除、taskRemoved 抑制 pause 但 play 恢复、平台不支持与 init 失败均 no-op 不抛。
+
+#### 27.2 学习会话时钟（feature_learn）
+- 根因：`_elapsed = now - startedAt`，全仓无生命周期监听；锁屏 5 分钟回来答对时 `gradeFor()` 超过 slow 阈值（拼写 20s / 其他 9s）返回 `hard`，FSRS 间隔被压短，`DayStat.t` 顶满 90s。
+- 修法：notifier 增 `resyncClock()`（仅进行中题目重置 `startedAt`，`ref.mounted` 保护）；`_elapsed` 加 90s 上限兜住漏事件与时钟回拨；`LearnPage` 改 `ConsumerStatefulWidget` 监听 `resumed`。
+- 测试 6 条：5 分钟后答对判 `good`、幂等、未就绪不抛、上限生效、`resumed` 恰好一次、正常档位（3s 词义 good / 10s 拼写 good / 3s 拼写 easy）不变。
+
+#### 27.3 练习计时与交互（feature_practice）
+- 根因一：`submit()` 用 `now - currentStartMs` 冻结整段后台时间，WPM≈0 且随结算写进 `progress.typing`（500 条，重启仍在）。
+- 根因二：两个 Timer 回调先 `ref.read` 后判 `mounted`，pop/切 tab 瞬间命中会抛 `UnmountedRefException` 或触发 autoDispose provider 重载词库。
+- 根因三：窄屏专项用 `showModalBottomSheet` 未禁拖拽，下滑误关导致 `_run` 随 State 销毁、整轮作答丢失（PC 的 Dialog 无此路径）。
+- 顺带修：`build()` 未初始化 `frozenCorrect/frozenTyped`，首次 `submit()` 按下标写入空列表会 `RangeError`（写测试时暴露）。
+- 测试 13 条：后台 10 分钟后 WPM 正常且用时不含后台、幂等、上限截断、时钟回拨归零、Timer 顺序源码断言、resumed 触发校准、dispose 后走时不抛不重建、抽屉下滑/点遮罩不关闭。
+
+#### 27.4 跨零点刷新与导入守卫（feature_today / feature_me）
+- 今日页基准时间收敛到 `todayNowProvider`（普通 Provider，缓存到手动失效）；`_TodayPageState` 监听 `resumed`，用 `dayKeyOf` 比较日期键：跨天失效 `todayNowProvider` / `todayControllerProvider` / `examPlanDataProvider`，同天只 `setState` 更新问候语。下拉刷新同步失效时钟。
+- 未盲加 `progressStreamProvider` 失效：其实现只 `yield store.progress`，不含日期依赖；真正按天缓存的是 `examPlanDataProvider`。
+- `data_section.dart` 补 7 处 `await` 后缺 `context.mounted` 的分支（导入文件过大、reject、catch、两处导出 catch、reset 后两条），与既有 14 处对齐。
+- 测试 5 + 2 条：跨天/同天 resume、dispose 后回调不碰 ref；选择器返回时页面已 dispose 不抛 `FlutterError`（oversize 与异常两条分支）。
+
+#### 27.5 路由深链（feature_books / feature_reading / 两端宿主）
+- 5 处 `Navigator.push(MaterialPageRoute)` 迁到 `pushPath`/`replacePath`：书房→书详情、章节页→聆听、章节页→下一章（`replacePath` 就地替换不堆积）、短文列表→文章页。
+- `ArticleRoute` 补 `path: '/article/:id'`；新增 `ListeningRoute`（`/listen/:id/:chapter`）。`ListeningPage` 未标 `@RoutePage`，手写 `PageRouteInfo` 与生成代码不冲突。
+- 过程中踩到 `Uri(pathSegments:)` 生成无前导 `/` 的相对路径导致桌面冒烟失败，改为首段空串生成绝对路径。
+- 两端路由表与黄金表逐字一致；新增「文章深链从 path 回填 id」「文章页 push/pop 后 tab 索引与页面栈不重置」。`docs/routing.md` §2/§3.6/§6/§7 同步，已知问题降为已修。
+
+#### 27.6 全仓回归
+- 逐包重建生成代码（`feature_learn` / `feature_today` / `feature_practice` / `apps/desktop` / `apps/mobile`）后：`flutter analyze --no-pub` → No issues found（110.7s）。
+- 14 个测试目录合计 **856 条**全绿（815 → 856）：core 133、storage 107、ui_kit 73、today 88、practice 86、network 76、me 68、galaxy 60、atlas 45、desktop 34、books 31、reading 25、mobile 20、learn 10。
+- 未覆盖：真机物理返回键、真实切后台/锁屏、Android 通知栏实机点击均未验证（本轮以 widget 级 `handleAppLifecycleStateChanged` / `handlePopRoute()` 模拟）；页面始终保持前台跨零点仍需下拉刷新。
+
