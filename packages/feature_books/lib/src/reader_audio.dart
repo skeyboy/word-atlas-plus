@@ -85,13 +85,68 @@ List<ReadingSentence> buildReadingQueue(
 /// 朗读状态。
 enum ReadingStatus { idle, loading, playing, paused, finished, unavailable }
 
-/// 朗读引擎：just_audio 驱动句级队列。
+/// 朗读引擎依赖的最小播放器表面。
+///
+/// 生产实现是 [JustAudioReadingPlayer]（just_audio）；测试注入 fake 后可
+/// 精确驱动 position / completed 事件，验证句间推进不依赖 UI isolate 的
+/// 定时器。
+abstract interface class ReadingAudioPlayer {
+  Stream<Duration> get positionStream;
+  Stream<PlayerState> get playerStateStream;
+  Duration get position;
+  Duration? get duration;
+
+  Future<void> setUrl(String url);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> setSpeed(double speed);
+  Future<void> dispose();
+}
+
+/// 生产播放器：just_audio 的薄适配。
+class JustAudioReadingPlayer implements ReadingAudioPlayer {
+  JustAudioReadingPlayer() : _player = AudioPlayer(handleInterruptions: false);
+
+  // 中断统一由 AudioSessionCoordinator 处理（暂停 + UI 提示，用户手动恢复）；
+  // 关闭 just_audio 内建处理，避免其中断结束时自动 play() 与句级状态失配。
+  final AudioPlayer _player;
+
+  @override
+  Stream<Duration> get positionStream => _player.positionStream;
+  @override
+  Stream<PlayerState> get playerStateStream => _player.playerStateStream;
+  @override
+  Duration get position => _player.position;
+  @override
+  Duration? get duration => _player.duration;
+  @override
+  Future<void> setUrl(String url) => _player.setUrl(url);
+  @override
+  Future<void> play() => _player.play();
+  @override
+  Future<void> pause() => _player.pause();
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+  @override
+  Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
+/// 朗读引擎：句级队列。
 ///
 /// 每句播放流程：setUrl（按 URL 缓存）→ seek(t0) → play →
-/// 监听 positionStream，到达 t1 暂停并在 80ms 缓冲后进入下一句；
+/// 监听 positionStream，到达 t1 后直接接下一句（不暂停、不等定时器）；
 /// 加载/解码失败进入 [ReadingStatus.unavailable]，不抛异常。
 class ReadingEngine extends ChangeNotifier {
-  ReadingEngine({required this.audioUrlOf}) {
+  ReadingEngine({
+    required this.audioUrlOf,
+    ReadingAudioPlayer? player,
+    Future<void> Function()? ensureAudioSession,
+  })  : _player = player ?? JustAudioReadingPlayer(),
+        _ensureAudioSession =
+            ensureAudioSession ?? AudioSessionCoordinator.instance.ensureConfigured {
     _player.positionStream.listen(_onPosition);
     _player.playerStateStream.listen(_onPlayerState);
     AudioSessionCoordinator.instance.addListener(_onSystemInterrupt);
@@ -99,9 +154,10 @@ class ReadingEngine extends ChangeNotifier {
 
   final String? Function(String pid, {bool zh}) audioUrlOf;
 
-  // 中断统一由 AudioSessionCoordinator 处理（暂停 + UI 提示，用户手动恢复）；
-  // 关闭 just_audio 内建处理，避免其中断结束时自动 play() 与句级状态失配。
-  final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
+  final ReadingAudioPlayer _player;
+
+  /// 首次播放前配置音频会话；测试可注入空实现避开平台通道。
+  final Future<void> Function() _ensureAudioSession;
 
   static const List<double> speeds = <double>[0.8, 1.0, 1.2];
   static const List<String> langs = <String>['en', 'zh'];
@@ -196,7 +252,7 @@ class ReadingEngine extends ChangeNotifier {
     final sentence = current!;
     final resumeOffsetMs = _resumeOffsetMs;
     try {
-      await AudioSessionCoordinator.instance.ensureConfigured();
+      await _ensureAudioSession();
       await _ensureLoaded(sentence.url);
       if (gen != _generation || _disposed) return;
       _resumeOffsetMs = null;
@@ -338,35 +394,42 @@ class ReadingEngine extends ChangeNotifier {
     final sentence = current!;
     final pos = d.inMilliseconds / 1000.0;
     _updateWord(sentence, pos);
-    if (pos >= sentence.t1) _advanceAfterGap();
+    if (pos >= sentence.t1) _advance();
   }
 
   void _onPlayerState(PlayerState state) {
     if (_disposed || _status != ReadingStatus.playing) return;
     if (state.processingState == ProcessingState.completed) {
-      _advanceAfterGap();
+      _advance();
     }
   }
 
-  /// 句间 80ms 缓冲，避免下一句开头被吞。
-  Future<void> _advanceAfterGap() async {
+  /// 当前句结束：直接接下一句，不暂停、不等待定时器。
+  ///
+  /// 旧实现是 `pause() → Future.delayed(80ms) → play()`。切后台后 Dart
+  /// 定时器可能被系统节流/挂起（iOS 在音频暂停期间更容易被挂起），表现为
+  /// 第一句结束后再也不推进。这里改成从句尾直接 `play()`：`play()` 内部
+  /// 会 `_ensureLoaded` + `seek(t0)`，同段落连播时播放器不会进入 paused，
+  /// 音频会话持续活跃，也不依赖 UI isolate 的 Timer。
+  Future<void> _advance() async {
     if (_advancing || _disposed) return;
     _advancing = true;
-    final gen = ++_generation;
-    await _player.pause();
-    _word = null;
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    _advancing = false;
-    if (_disposed || gen != _generation) return;
     if (_index + 1 >= _queue.length) {
+      _advancing = false;
       _status = ReadingStatus.finished;
+      _word = null;
       notifyListeners();
       _publish();
-    } else {
-      _index++;
-      notifyListeners();
-      await play();
+      await _player.pause();
+      return;
     }
+    _index++;
+    _word = null;
+    // 从句首起播，避免「句尾检测略晚」吃掉下一句开头几十毫秒。
+    _resumeOffsetMs = 0;
+    _advancing = false;
+    notifyListeners();
+    await play();
   }
 
   /// 依据 wt/zwt 计算当前逐词时间，供 karaoke 高亮。
