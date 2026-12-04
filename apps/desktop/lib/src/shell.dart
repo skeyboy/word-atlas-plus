@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:word_atlas_localization/localization.dart';
@@ -26,15 +27,30 @@ class _MainShellState extends State<MainShell> {
     Icons.person,
   ];
 
-  static const _digitKeys = [
-    LogicalKeyboardKey.digit1,
-    LogicalKeyboardKey.digit2,
-    LogicalKeyboardKey.digit3,
-    LogicalKeyboardKey.digit4,
-    LogicalKeyboardKey.digit5,
-  ];
+  /// 显式持有焦点节点：不能依赖 `FocusableActionDetector(autofocus: true)`
+  /// 与子页面 FocusScope 的挂载顺序抢焦点。
+  final FocusNode _shortcutFocusNode = FocusNode(debugLabel: 'desktop-shell-shortcuts');
 
   bool _collapsed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 子 tab 页在首帧后才挂载自己的 FocusScope（auto_route 的路由 scope、
+    // 搜索框等）。autofocus 在同一帧里被后来者覆盖时，快捷键焦点会落空，
+    // 表现就是「点了侧栏/切了 tab 之后快捷键全失效」。首帧后补一次请求；
+    // 已经有输入框聚焦时不抢，避免打断输入。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isEditableTextFocused()) return;
+      _shortcutFocusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _shortcutFocusNode.dispose();
+    super.dispose();
+  }
 
   void _toggleCollapsed() {
     if (!mounted) return;
@@ -69,36 +85,19 @@ class _MainShellState extends State<MainShell> {
         ];
         final screen = Responsive.of(context);
         final collapsed = screen == ScreenSize.compact || _collapsed;
+        final platform = desktopShortcutPlatformOf(defaultTargetPlatform);
+        final toggleLabel = toggleSidebarShortcutLabel(platform);
+        final tabsLabel = tabShortcutLabel(platform, count: labels.length);
 
         return Scaffold(
           body: FocusableActionDetector(
+            focusNode: _shortcutFocusNode,
             autofocus: true,
-            shortcuts: {
-              for (var i = 0; i < labels.length; i++) ...{
-                LogicalKeySet(LogicalKeyboardKey.alt, _digitKeys[i]): _SelectTabIntent(i),
-                LogicalKeySet(LogicalKeyboardKey.control, _digitKeys[i]): _SelectTabIntent(i),
-                LogicalKeySet(LogicalKeyboardKey.meta, _digitKeys[i]): _SelectTabIntent(i),
-              },
-              LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyB): const _ToggleSidebarIntent(),
-              LogicalKeySet(LogicalKeyboardKey.meta, LogicalKeyboardKey.keyB): const _ToggleSidebarIntent(),
-              LogicalKeySet(LogicalKeyboardKey.alt, LogicalKeyboardKey.keyS): const _ToggleSidebarIntent(),
-            },
-            actions: {
-              _SelectTabIntent: CallbackAction<_SelectTabIntent>(
-                onInvoke: (intent) {
-                  if (_isEditableFocused()) return null;
-                  tabs.setActiveIndex(intent.index);
-                  return null;
-                },
-              ),
-              _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
-                onInvoke: (_) {
-                  if (_isEditableFocused()) return null;
-                  _toggleCollapsed();
-                  return null;
-                },
-              ),
-            },
+            shortcuts: desktopShortcutsFor(platform, tabCount: labels.length),
+            actions: desktopShortcutActions(
+              onSelectTab: tabs.setActiveIndex,
+              onToggleSidebar: _toggleCollapsed,
+            ),
             child: Row(
               children: [
                 _DesktopSidebar(
@@ -111,6 +110,11 @@ class _MainShellState extends State<MainShell> {
                   activeIndex: tabs.activeIndex,
                   onDestinationSelected: tabs.setActiveIndex,
                   onToggleCollapsed: _toggleCollapsed,
+                  expandTooltip: t.desktop.expandSidebar.replaceAll('{shortcut}', toggleLabel),
+                  collapseTooltip: t.desktop.collapseSidebar.replaceAll('{shortcut}', toggleLabel),
+                  footerHint: t.desktop.sidebarHint
+                      .replaceAll('{tabs}', tabsLabel)
+                      .replaceAll('{toggle}', toggleLabel),
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(
@@ -125,20 +129,133 @@ class _MainShellState extends State<MainShell> {
   }
 }
 
-class _SelectTabIntent extends Intent {
-  const _SelectTabIntent(this.index);
+/// 桌面端快捷键的平台分叉。
+///
+/// Windows 的 Win(Meta) 键被系统保留（Win+1 切任务栏、Win+B 开通知中心），
+/// Alt+数字 会触发窗口菜单助记键；两者都无法稳定到达 Flutter 层。
+/// macOS 以 Command(Meta) 为主键，Control 仅作为兼容副键。
+enum DesktopShortcutPlatform { macOS, windows }
+
+/// 只按 `defaultTargetPlatform` 决定平台；未知平台按 Windows 处理（主键 Ctrl）。
+DesktopShortcutPlatform desktopShortcutPlatformOf(TargetPlatform platform) =>
+    platform == TargetPlatform.macOS
+        ? DesktopShortcutPlatform.macOS
+        : DesktopShortcutPlatform.windows;
+
+/// 展示用键位文案：macOS `⌘1–5` / `⌘B`，Windows `Ctrl+1–5` / `Ctrl+B`。
+String tabShortcutLabel(DesktopShortcutPlatform platform, {required int count}) =>
+    switch (platform) {
+      DesktopShortcutPlatform.macOS => '⌘1–$count',
+      DesktopShortcutPlatform.windows => 'Ctrl+1–$count',
+    };
+
+String toggleSidebarShortcutLabel(DesktopShortcutPlatform platform) =>
+    switch (platform) {
+      DesktopShortcutPlatform.macOS => '⌘B',
+      DesktopShortcutPlatform.windows => 'Ctrl+B',
+    };
+
+/// 切 tab 的显式绑定：每个下标一组，副键只保留不与系统冲突的 Control(macOS)。
+List<List<LogicalKeySet>> tabShortcutGroupsFor(
+  DesktopShortcutPlatform platform, {
+  required int tabCount,
+}) {
+  final modifiers = switch (platform) {
+    DesktopShortcutPlatform.macOS => const [
+      LogicalKeyboardKey.meta,
+      LogicalKeyboardKey.control,
+    ],
+    DesktopShortcutPlatform.windows => const [LogicalKeyboardKey.control],
+  };
+  return [
+    for (var i = 0; i < tabCount && i < _digitKeys.length; i++)
+      [for (final modifier in modifiers) LogicalKeySet(modifier, _digitKeys[i])],
+  ];
+}
+
+/// 展平的切 tab 绑定，便于单测逐项断言键位。
+List<LogicalKeySet> tabShortcutActivatorsFor(
+  DesktopShortcutPlatform platform, {
+  required int tabCount,
+}) =>
+    tabShortcutGroupsFor(platform, tabCount: tabCount)
+        .expand((group) => group)
+        .toList();
+
+/// 侧栏折叠的显式绑定。Alt+S 是 Windows 的历史兼容键，Alt+数字不再注册。
+List<LogicalKeySet> toggleSidebarShortcutActivatorsFor(
+  DesktopShortcutPlatform platform,
+) =>
+    switch (platform) {
+      DesktopShortcutPlatform.macOS => [
+        LogicalKeySet(LogicalKeyboardKey.meta, LogicalKeyboardKey.keyB),
+        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyB),
+      ],
+      DesktopShortcutPlatform.windows => [
+        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyB),
+        LogicalKeySet(LogicalKeyboardKey.alt, LogicalKeyboardKey.keyS),
+      ],
+    };
+
+/// 供 `FocusableActionDetector.shortcuts` 使用；与展示文案一一对应。
+Map<ShortcutActivator, Intent> desktopShortcutsFor(
+  DesktopShortcutPlatform platform, {
+  required int tabCount,
+}) {
+  final result = <ShortcutActivator, Intent>{};
+  final groups = tabShortcutGroupsFor(platform, tabCount: tabCount);
+  for (var i = 0; i < groups.length; i++) {
+    for (final key in groups[i]) {
+      result[key] = SelectTabIntent(i);
+    }
+  }
+  for (final key in toggleSidebarShortcutActivatorsFor(platform)) {
+    result[key] = const ToggleSidebarIntent();
+  }
+  return result;
+}
+
+const _digitKeys = <LogicalKeyboardKey>[
+  LogicalKeyboardKey.digit1,
+  LogicalKeyboardKey.digit2,
+  LogicalKeyboardKey.digit3,
+  LogicalKeyboardKey.digit4,
+  LogicalKeyboardKey.digit5,
+];
+
+class SelectTabIntent extends Intent {
+  const SelectTabIntent(this.index);
   final int index;
 }
 
-class _ToggleSidebarIntent extends Intent {
-  const _ToggleSidebarIntent();
+class ToggleSidebarIntent extends Intent {
+  const ToggleSidebarIntent();
 }
+
+/// 真正的动作分派：切 tab / 折叠侧栏都经这里，测试可直接复用同一份 actions。
+///
+/// 返回 `true` 表示动作已执行；输入框聚焦时返回 null，不执行任何动作。
+Map<Type, Action<Intent>> desktopShortcutActions({
+  required ValueChanged<int> onSelectTab,
+  required VoidCallback onToggleSidebar,
+}) =>
+    <Type, Action<Intent>>{
+      SelectTabIntent: CallbackAction<SelectTabIntent>(onInvoke: (intent) {
+        if (isEditableTextFocused()) return null;
+        onSelectTab(intent.index);
+        return true;
+      }),
+      ToggleSidebarIntent: CallbackAction<ToggleSidebarIntent>(onInvoke: (_) {
+        if (isEditableTextFocused()) return null;
+        onToggleSidebar();
+        return true;
+      }),
+    };
 
 /// 输入框聚焦时不响应全局快捷键，避免抢占搜索/批注等输入。
 ///
-/// 与 `feature_books` 的按键处理保持同一判定：primaryFocus 落在 EditableText
-/// 或其后代（即找到 EditableText 祖先）时视为正在输入。
-bool _isEditableFocused() {
+/// primaryFocus 落在 EditableText 或其后代时视为正在输入。
+bool isEditableTextFocused() {
   final focused = FocusManager.instance.primaryFocus?.context;
   return focused != null &&
       (focused.widget is EditableText ||
@@ -157,6 +274,9 @@ class _DesktopSidebar extends StatelessWidget {
     required this.activeIndex,
     required this.onDestinationSelected,
     required this.onToggleCollapsed,
+    required this.expandTooltip,
+    required this.collapseTooltip,
+    required this.footerHint,
   });
 
   final bool collapsed;
@@ -168,14 +288,14 @@ class _DesktopSidebar extends StatelessWidget {
   final int activeIndex;
   final ValueChanged<int> onDestinationSelected;
   final VoidCallback onToggleCollapsed;
+  final String expandTooltip;
+  final String collapseTooltip;
+  final String footerHint;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final toggleTooltip = collapsed
-        ? (isZh ? '展开侧栏 · Ctrl/⌘+B' : 'Expand sidebar · Ctrl/⌘+B')
-        : (isZh ? '收起侧栏 · Ctrl/⌘+B' : 'Collapse sidebar · Ctrl/⌘+B');
+    final toggleTooltip = collapsed ? expandTooltip : collapseTooltip;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
@@ -208,7 +328,7 @@ class _DesktopSidebar extends StatelessWidget {
             collapsed: collapsed,
             canToggle: canToggle,
             tooltip: toggleTooltip,
-            isZh: isZh,
+            hint: footerHint,
             onToggle: onToggleCollapsed,
           ),
         ],
@@ -324,14 +444,14 @@ class _Footer extends StatelessWidget {
     required this.collapsed,
     required this.canToggle,
     required this.tooltip,
-    required this.isZh,
+    required this.hint,
     required this.onToggle,
   });
 
   final bool collapsed;
   final bool canToggle;
   final String tooltip;
-  final bool isZh;
+  final String hint;
   final VoidCallback onToggle;
 
   @override
@@ -362,7 +482,7 @@ class _Footer extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    isZh ? 'Ctrl/⌘+1–5 · Ctrl+B 折叠' : 'Ctrl/⌘+1–5 · Ctrl+B collapse',
+                    hint,
                     style: tt.bodySmall,
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
