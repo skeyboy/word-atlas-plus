@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_feature_atlas/feature_atlas.dart';
+import 'package:word_atlas_feature_books/feature_books.dart';
 import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_feature_me/feature_me.dart';
 import 'package:word_atlas_feature_reading/feature_reading.dart';
 import 'package:word_atlas_feature_today/feature_today.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_mobile/src/app.dart';
 import 'package:word_atlas_mobile/src/di.dart';
 import 'package:word_atlas_mobile/src/router.dart';
@@ -42,8 +44,14 @@ void main() {
     await appLocator.reset();
     appLocator.registerLazySingleton<AtlasSource>(() => _FakeAtlasSource());
     appLocator.registerLazySingleton<ReadingSource>(() => _FakeReadingSource());
+    appLocator.registerLazySingleton<BooksSource>(() => _FakeBooksSource());
     await configureDependencies();
     await appLocator<LocalProgressStore>().initialize();
+    // 书架离线角标会触发 path_provider（widget 测试无插件）；移除管理器后
+    // BooksView 自动隐藏离线入口，与本组路由断言无关。
+    if (appLocator.isRegistered<BookOfflineManager>()) {
+      await appLocator.unregister<BookOfflineManager>();
+    }
   });
 
   Future<void> settle(WidgetTester tester, {int frames = 6}) async {
@@ -306,6 +314,71 @@ void main() {
     expect(router.currentPath, isNot(startsWith('/article')));
   });
 
+  testWidgets('书架「继续上次朗读」恢复到上次的章节与句子', (tester) async {
+    final store = appLocator<LocalProgressStore>();
+    await store.saveProgress(
+      const Progress(
+        books: BooksProgress(
+          audio: <String, BookAudioPos>{
+            'gulliver': BookAudioPos(
+              book: 'gulliver',
+              ch: 1,
+              pid: 'p1',
+              sentence: 1,
+              index: 1,
+              total: 3,
+              lang: 'en',
+              offsetMs: 400,
+              at: 1767225600000,
+            ),
+          },
+        ),
+      ),
+    );
+
+    final container = await pumpApp(tester);
+    final router = container.read(appRouterProvider);
+    final tabs = AutoTabsRouter.of(tester.element(find.byType(NavigationBar)));
+    tabs.setActiveIndex(2);
+    await settle(tester);
+    // 切到「原版书」子 tab（不依赖界面语言）。
+    await tester.tap(
+      find
+          .descendant(of: find.byType(TabBar), matching: find.byType(Tab))
+          .at(1),
+    );
+    await settle(tester);
+
+    final entry = find.byIcon(Icons.headphones);
+    expect(entry, findsOneWidget, reason: '书架顶部应出现「继续上次朗读」入口');
+
+    await tester.tap(entry);
+    await settle(tester, frames: 8);
+
+    expect(router.currentPath, startsWith('/books/gulliver/chapter/1'));
+    expect(find.byType(ChapterPage), findsOneWidget);
+    expect(
+      find.text('2 / 3'),
+      findsOneWidget,
+      reason: '恢复后播放器应定位到第 2 句（共 3 句），而不是句首',
+    );
+
+    // 退出章节时 dispose 补写一次，位置（含句内偏移）必须落回真实 store。
+    router.pop();
+    await settle(tester);
+    final saved =
+        appLocator<LocalProgressStore>().progress.books.audio['gulliver']!;
+    expect(saved.ch, 1);
+    expect(saved.pid, 'p1');
+    expect(saved.sentence, 1);
+    expect(saved.offsetMs, 400);
+    expect(
+      saved.at,
+      greaterThan(1767225600000),
+      reason: '退出章节必须真的写回一次，而不是保留旧时间戳',
+    );
+  });
+
   test('路由表与 desktop 共享同一张黄金表（含 tab 顺序与 path 约定）', () {
     final router = AppRouter();
 
@@ -379,6 +452,81 @@ class _FakeAtlasSource implements AtlasSource {
 
   @override
   String? audioUrl(String id, String kind, int mediaFlags) => null;
+}
+
+class _FakeBooksSource implements BooksSource {
+  static const Book _book = Book(
+    id: 'gulliver',
+    title: 'Gulliver\'s Travels',
+    titleZh: '格列佛游记',
+    author: 'Jonathan Swift',
+    authorZh: '乔纳森·斯威夫特',
+    year: 1726,
+    accent: 'uk',
+    level: 'B2',
+    chapterCount: 1,
+    cover: 'cover/gulliver.jpg',
+    coverSmall: 'cover/gulliver-480.jpg',
+    chapters: <ChapterMeta>[
+      ChapterMeta(
+        n: 1,
+        label: 'Chapter 1',
+        labelZh: '第一章',
+        words: 60,
+        minutes: 2,
+        audio: true,
+      ),
+    ],
+    firstLine: 'My father had a small estate.',
+    firstLineZh: '我父亲有一小笔产业。',
+    blurbZh: '格列佛出海遇险，来到小人国。',
+    tone: 'voyage',
+  );
+
+  @override
+  Future<BooksIndex> loadIndex() async =>
+      const BooksIndex(books: <Book>[_book]);
+
+  @override
+  Future<Chapter> loadChapter(String bookId, int chapter) async =>
+      const Chapter(
+        book: 'gulliver',
+        n: 1,
+        label: 'Chapter 1',
+        labelZh: '第一章',
+        paras: <Paragraph>[
+          Paragraph(
+            id: 'p1',
+            kind: ParagraphKind.p,
+            en: 'Hello world again',
+            zh: '你好，世界又见面了。',
+            sents: <SentenceSpan>[
+              SentenceSpan(a: 0, b: 5, t0: 0, t1: 1),
+              SentenceSpan(a: 5, b: 11, t0: 1, t1: 2),
+              SentenceSpan(a: 11, b: 16, t0: 2, t1: 3),
+            ],
+            audio: 'audio/p1.mp3',
+            words: <WordToken>[],
+          ),
+        ],
+      );
+
+  @override
+  String coverUrl(String bookId, {bool thumb = false}) =>
+      'https://test.local/$bookId-cover.png';
+
+  @override
+  String? audioUrl(String bookId, int chapter, String pid, {bool zh = false}) =>
+      'https://test.local/$bookId/$chapter/$pid${zh ? '-zh' : ''}.mp3';
+
+  @override
+  Future<void> prefetch(String bookId, int chapter) async {}
+
+  @override
+  Future<BooksCacheInfo> cacheInfo() async => BooksCacheInfo.empty;
+
+  @override
+  Future<void> clearCache() async {}
 }
 
 class _FakeReadingSource implements ReadingSource {

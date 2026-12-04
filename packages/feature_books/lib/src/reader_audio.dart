@@ -121,6 +121,9 @@ class ReadingEngine extends ChangeNotifier {
   bool _interrupted = false;
   bool _backgroundBound = false;
 
+  /// 恢复位置时的句内偏移（毫秒）；仅对下一次 [play] 生效。
+  int? _resumeOffsetMs;
+
   bool get hasAudio => _queue.isNotEmpty;
 
   /// 是否因系统中断 / 拔耳机被暂停；UI 据此提示一次。
@@ -132,6 +135,9 @@ class ReadingEngine extends ChangeNotifier {
   double get speed => _speed;
   WordTiming? get activeWord => _word;
   double get positionSeconds => _player.position.inMilliseconds / 1000.0;
+
+  /// 尚未消费的恢复偏移（毫秒）；无恢复位置时为 null。
+  int? get resumeOffsetMs => _resumeOffsetMs;
   Paragraph? paragraphOf(String pid) => _paras[pid];
 
   ReadingSentence? get current {
@@ -150,8 +156,32 @@ class ReadingEngine extends ChangeNotifier {
     _index = 0;
     _word = null;
     _loadedUrl = null;
+    _resumeOffsetMs = null;
     _status = ReadingStatus.idle;
     _generation++;
+    notifyListeners();
+  }
+
+  /// 按 `pid` + 段内句序查找队列下标；找不到返回 null。
+  int? indexOfSentence({required String pid, required int sentence}) {
+    for (var i = 0; i < _queue.length; i++) {
+      final s = _queue[i];
+      if (s.pid == pid && s.index == sentence) return i;
+    }
+    return null;
+  }
+
+  /// 恢复到指定句，并把 [offsetMs] 留到下次播放时 seek；不自动播放。
+  ///
+  /// 恢复只重建定位，不改 bind/publish 语义：状态置 paused，用户点播放后
+  /// 走原有 [play] 路径，`_resumeOffsetMs` 在装载完成后消费一次。
+  void restoreAt(int index, {int offsetMs = 0}) {
+    if (_queue.isEmpty || _disposed) return;
+    _generation++;
+    _index = index.clamp(0, _queue.length - 1);
+    _word = null;
+    _resumeOffsetMs = offsetMs < 0 ? 0 : offsetMs;
+    _status = ReadingStatus.paused;
     notifyListeners();
   }
 
@@ -164,12 +194,19 @@ class ReadingEngine extends ChangeNotifier {
     _status = ReadingStatus.loading;
     notifyListeners();
     final sentence = current!;
+    final resumeOffsetMs = _resumeOffsetMs;
     try {
       await AudioSessionCoordinator.instance.ensureConfigured();
       await _ensureLoaded(sentence.url);
       if (gen != _generation || _disposed) return;
+      _resumeOffsetMs = null;
       final pos = _player.position.inMilliseconds / 1000.0;
-      final from = (pos < sentence.t0 || pos >= sentence.t1)
+      final pending = resumeOffsetMs == null
+          ? null
+          : sentence.t0 + resumeOffsetMs / 1000.0;
+      final from = pending != null
+          ? pending.clamp(sentence.t0, sentence.t1)
+          : (pos < sentence.t0 || pos >= sentence.t1)
           ? sentence.t0
           : pos;
       await _player.seek(Duration(milliseconds: (from * 1000).round()));
@@ -234,12 +271,14 @@ class ReadingEngine extends ChangeNotifier {
     if (_queue.isEmpty || _disposed) return;
     _index = i.clamp(0, _queue.length - 1);
     _word = null;
+    _resumeOffsetMs = null;
     notifyListeners();
     await play();
   }
 
   Future<void> _step(int delta) async {
     if (_queue.isEmpty || _disposed) return;
+    _resumeOffsetMs = null;
     final nextIndex = (_index + delta).clamp(0, _queue.length - 1);
     if (nextIndex == _index && delta > 0) {
       _status = ReadingStatus.finished;
@@ -283,6 +322,7 @@ class ReadingEngine extends ChangeNotifier {
     _index = 0;
     _word = null;
     _loadedUrl = null;
+    _resumeOffsetMs = null;
     _status = ReadingStatus.idle;
     notifyListeners();
   }

@@ -255,7 +255,8 @@
     "offlinePackagedList": "Packaged: {ids}",
     "offlineCleanupAction": "Clean offline packs / shrink cache",
     "offlineCleanupDone": "Offline packs cleaned and cache capacity shrunk",
-    "offlineCleanupFailed": "Failed to clean offline packs, please retry"
+    "offlineCleanupFailed": "Failed to clean offline packs, please retry",
+    "resumeListening": "Resume last listening"
   },
   "practice": {
     "title": "Typing Practice",

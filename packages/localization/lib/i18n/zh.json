@@ -255,7 +255,8 @@
     "offlinePackagedList": "已打包：{ids}",
     "offlineCleanupAction": "清理离线包 / 收缩缓存",
     "offlineCleanupDone": "离线包已清理，缓存容量已收缩",
-    "offlineCleanupFailed": "清理离线包失败，请重试"
+    "offlineCleanupFailed": "清理离线包失败，请重试",
+    "resumeListening": "继续上次朗读"
   },
   "practice": {
     "title": "打字练习",

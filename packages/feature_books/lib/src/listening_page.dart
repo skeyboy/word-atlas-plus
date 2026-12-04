@@ -5,6 +5,7 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'audio_progress.dart';
 import 'books_controller.dart';
 import 'reader_audio.dart';
 
@@ -39,11 +40,20 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
 
   bool _opened = false;
   bool _interruptNotified = false;
+  bool _wasPlaying = false;
+  String? _lastAudioKey;
+  AppLifecycleListener? _lifecycle;
+  late final BooksController _books;
 
   @override
   void initState() {
     super.initState();
+    _books = ref.read(booksControllerProvider.notifier);
     _engine.addListener(_onEngineTick);
+    _lifecycle = AppLifecycleListener(
+      onPause: _saveAudioPosition,
+      onDetach: _saveAudioPosition,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _open());
   }
 
@@ -70,6 +80,24 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
     if (!mounted) return;
     setState(() {});
     _maybeNotifyInterrupt();
+    final playing = _engine.status == ReadingStatus.playing;
+    if (_wasPlaying && !playing) _saveAudioPosition();
+    _wasPlaying = playing;
+    final sentence = _engine.current;
+    if (sentence == null) return;
+    final key = '${sentence.pid}:${sentence.index}';
+    if (key == _lastAudioKey) return;
+    _lastAudioKey = key;
+    _saveAudioPosition();
+  }
+
+  void _saveAudioPosition() {
+    saveAudioPosition(
+      _books,
+      _engine,
+      bookId: widget.bookId,
+      chapter: widget.chapter,
+    );
   }
 
   /// 系统中断 / 拔耳机只提示一次；恢复播放后复位。
@@ -93,6 +121,8 @@ class _ListeningPageState extends ConsumerState<ListeningPage> {
 
   @override
   void dispose() {
+    _saveAudioPosition();
+    _lifecycle?.dispose();
     _engine.removeListener(_onEngineTick);
     _engine.dispose();
     super.dispose();

@@ -10,6 +10,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'audio_progress.dart';
 import 'books_controller.dart';
 import 'offline_controller.dart';
 import 'reader_audio.dart';
@@ -198,6 +199,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     ),
   );
 
+  /// 进度写回通道：在 initState 捕获，dispose 里不能再使用 ref。
+  late final BooksController _books;
+
   final ScrollController _scroll = ScrollController();
   final AudioPlayer _wordPlayer = AudioPlayer();
   final List<GlobalKey> _paraKeys = <GlobalKey>[];
@@ -212,6 +216,9 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
   bool _offline = false;
   bool _interruptNotified = false;
   String? _lastSpeakKey;
+  String? _lastAudioKey;
+  bool _wasPlaying = false;
+  bool _audioRestored = false;
   List<WordToken> _vocab = const <WordToken>[];
   Map<String, WordRef> _wordRefs = const <String, WordRef>{};
   AppLifecycleListener? _lifecycle;
@@ -224,12 +231,19 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
   @override
   void initState() {
     super.initState();
+    _books = ref.read(booksControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_onScroll);
     _engine.addListener(_onEngineTick);
     _lifecycle = AppLifecycleListener(
-      onPause: _flushSave,
-      onDetach: _flushSave,
+      onPause: () {
+        _flushSave();
+        _saveAudioPosition();
+      },
+      onDetach: () {
+        _flushSave();
+        _saveAudioPosition();
+      },
     );
   }
 
@@ -238,6 +252,8 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     _saveTimer?.cancel();
     _prefetchTimer?.cancel();
     _flushSave();
+    // 进程被系统回收前不一定收到 onPause；退出页面时补一次朗读位置。
+    _saveAudioPosition();
     _lifecycle?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _engine.removeListener(_onEngineTick);
@@ -291,6 +307,13 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       _schedulePrefetch();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _restore(booksAsync.value?.progress.pos[widget.bookId]);
+        _restoreAudio(
+          ref
+              .read(booksControllerProvider)
+              .value
+              ?.progress
+              .audio[widget.bookId],
+        );
         _loadWordRefs();
       });
     });
@@ -309,6 +332,12 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
         if (next != null) _engine.setLang(next);
       },
     );
+
+    // 深链进入时进度可能比章节正文晚到：书库数据就绪后补一次朗读位置恢复。
+    ref.listen(booksControllerProvider, (_, next) {
+      final pos = next.value?.progress.audio[widget.bookId];
+      if (pos != null) _restoreAudio(pos);
+    });
 
     final fontSize = 15.0 + prefs.size * 2.0;
     final lineHeight = _leadingHeights[prefs.leading.clamp(0, 2)];
@@ -476,7 +505,20 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     if (!mounted) return;
     setState(() {});
     _maybeNotifyInterrupt();
-    final sentence = _engine.current;
+    final playing = _engine.status == ReadingStatus.playing;
+    // 暂停 / 播放结束：记下句内偏移（Def-01 之后 play() 不阻塞，状态即真）。
+    if (_wasPlaying && !playing) _saveAudioPosition();
+    _wasPlaying = playing;
+    final current = _engine.current;
+    if (current != null) {
+      final audioKey = '${current.pid}:${current.index}';
+      if (audioKey != _lastAudioKey) {
+        _lastAudioKey = audioKey;
+        // 句边界即可（需求允许），暂停 / 退出时再补句内偏移。
+        _saveAudioPosition();
+      }
+    }
+    final sentence = current;
     if (sentence == null || _engine.status != ReadingStatus.playing) return;
     final key = '${sentence.pid}:${sentence.index}';
     if (key == _lastSpeakKey) return;
@@ -488,6 +530,38 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _ensureSentenceVisible(),
     );
+  }
+
+  void _saveAudioPosition() {
+    saveAudioPosition(
+      _books,
+      _engine,
+      bookId: widget.bookId,
+      chapter: widget.chapter,
+    );
+  }
+
+  /// 恢复上次听到的句子；只在位置属于当前书 + 当前章时生效。
+  void _restoreAudio(BookAudioPos? pos) {
+    if (pos == null || _audioRestored || !_opened || _engine.queue.isEmpty) {
+      return;
+    }
+    _audioRestored = true;
+    if (pos.book != widget.bookId || pos.ch != widget.chapter) return;
+    restoreAudioPosition(
+      _engine,
+      pos,
+      bookId: widget.bookId,
+      chapter: widget.chapter,
+    );
+    final sentence = _engine.current;
+    if (sentence == null) return;
+    _lastAudioKey = '${sentence.pid}:${sentence.index}';
+    final i = _pidIndex[sentence.pid];
+    if (i == null || i >= _paraKeys.length) return;
+    final ctx = _paraKeys[i].currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(ctx, alignment: 0.1, duration: Duration.zero);
   }
 
   /// 系统中断只提示一次；用户恢复播放后复位。
@@ -588,17 +662,18 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
     final m = _scroll.position.maxScrollExtent;
     final pct = m <= 0 ? 0.0 : (_scroll.offset / m).clamp(0.0, 1.0);
     if (pct <= 0) return;
-    ref
-        .read(booksControllerProvider.notifier)
-        .savePosition(widget.bookId, widget.chapter, _currentParaIndex(), pct);
+    _books.savePosition(
+      widget.bookId,
+      widget.chapter,
+      _currentParaIndex(),
+      pct,
+    );
   }
 
   void _markRead() {
     if (_markedRead) return;
     _markedRead = true;
-    ref
-        .read(booksControllerProvider.notifier)
-        .markRead(widget.bookId, widget.chapter);
+    _books.markRead(widget.bookId, widget.chapter);
   }
 
   void _restore(BookPos? pos) {

@@ -3,19 +3,21 @@ import 'package:word_atlas_core/core.dart';
 
 /// 书房阅读进度的可变草稿；[BooksStore.update] 结束后统一 copyWith 写回 Progress。
 class BooksDraft {
-  BooksDraft._(this.prefs, this.pos, this.read, this.marks);
+  BooksDraft._(this.prefs, this.pos, this.read, this.marks, this.audio);
 
   BooksPrefs prefs;
   Map<String, BookPos> pos;
   List<String> read;
   List<BookMark> marks;
+  Map<String, BookAudioPos> audio;
 
   BooksProgress build() => BooksProgress(
-        prefs: prefs,
-        pos: pos,
-        read: read,
-        marks: marks,
-      );
+    prefs: prefs,
+    pos: pos,
+    read: read,
+    marks: marks,
+    audio: audio,
+  );
 }
 
 /// 书房进度瘦门面（D1）：不新增 SharedPreferences key，统一写入 Progress.books，
@@ -35,6 +37,7 @@ class BooksStore {
       Map<String, BookPos>.of(books.pos),
       List<String>.of(books.read),
       List<BookMark>.of(books.marks),
+      Map<String, BookAudioPos>.of(books.audio),
     );
     mutator(draft);
     await _store.saveProgress(current.copyWith(books: draft.build()));
@@ -45,20 +48,24 @@ class BooksStore {
 
   /// 保存某本书的阅读位置；`pct >= 0.9` 不自动标记已读，由 [markRead] 显式处理。
   Future<void> setPos(String book, int ch, int p, double pct) => update(
-        (draft) => draft.pos[book] = BookPos(book: book, ch: ch, p: p, pct: pct),
-      );
+    (draft) => draft.pos[book] = BookPos(book: book, ch: ch, p: p, pct: pct),
+  );
+
+  /// 保存某本书最近一次朗读位置（句子 + 句内偏移），随 Progress 一起备份。
+  Future<void> setAudio(BookAudioPos pos) =>
+      update((draft) => draft.audio[pos.book] = pos);
 
   /// 标记章节已读，`key` 约定为 `book:chapter`。
   Future<void> markRead(String key) => update((draft) {
-        if (!draft.read.contains(key)) draft.read.add(key);
-      });
+    if (!draft.read.contains(key)) draft.read.add(key);
+  });
 
   Future<void> addMark(BookMark mark) => update((draft) {
-        final exists = draft.marks.any(
-          (m) => m.book == mark.book && m.ch == mark.ch && m.pid == mark.pid,
-        );
-        if (!exists) draft.marks.add(mark);
-      });
+    final exists = draft.marks.any(
+      (m) => m.book == mark.book && m.ch == mark.ch && m.pid == mark.pid,
+    );
+    if (!exists) draft.marks.add(mark);
+  });
 
   /// 阅读练习题记录（只写 `progress.drills`，不写 cards、不触发复习）。
   Future<void> recordDrill(String key, {int correct = 0}) async {

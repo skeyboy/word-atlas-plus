@@ -7,8 +7,10 @@ import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
+import 'audio_progress.dart';
 import 'books_controller.dart';
 import 'offline_controller.dart';
+import 'shelf_navigation.dart';
 
 /// 线上书架中的 8 本占位书：仅元数据，无正文，点击提示敬请期待。
 const List<_Upcoming> _upcoming = <_Upcoming>[
@@ -172,6 +174,7 @@ class BooksView extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 20),
+              ..._continueListening(context, state),
               if (state.index.books.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
@@ -265,6 +268,77 @@ class BooksView extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// 书架级「继续上次朗读」入口（跨进程恢复）。
+  ///
+  /// 不复用书卡上的「继续阅读」：那是每本书的 *阅读* 位置（滚动段落），
+  /// 而这里只关心全局最近一次 *朗读*（含章节、句子与句内偏移），且需要在
+  /// 书架顶部给用户一个明确的单条入口，而不是每本书一行小字。
+  List<Widget> _continueListening(BuildContext context, BooksState state) {
+    final pos = latestAudioPosition(state.progress.audio);
+    if (pos == null) return const <Widget>[];
+    final book = state.index.books.where((b) => b.id == pos.book).firstOrNull;
+    if (book == null) return const <Widget>[];
+    final meta = book.chapters.where((m) => m.n == pos.ch).firstOrNull;
+    final palette = AppPalette.of(context);
+    final subtitle = StringBuffer(
+      '《${book.titleZh}》 · ${t.books.chapterN.replaceAll('{n}', '${pos.ch}')}',
+    );
+    if (pos.total > 0) {
+      subtitle.write(
+        ' · ${t.books.sentenceProgress.replaceAll('{i}', '${pos.index + 1}').replaceAll('{n}', '${pos.total}')}',
+      );
+    }
+    return <Widget>[
+      Card(
+        color: palette.accentSoft,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => unawaited(
+            context.router.pushPath(
+              chapterPath(book.id, pos.ch, titleZh: meta?.titleZh),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                Icon(Icons.headphones, color: palette.onAccentSoft),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.books.resumeListening,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: palette.onAccentSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle.toString(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.onAccentSoft.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.play_circle, color: palette.onAccentSoft, size: 28),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 16),
+    ];
   }
 
   Widget _bookCard(

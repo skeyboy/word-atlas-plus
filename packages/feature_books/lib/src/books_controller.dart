@@ -23,7 +23,8 @@ class BooksState {
   final BooksIndex index;
   final BooksProgress progress;
 
-  BooksState copyWith({BooksIndex? index, BooksProgress? progress}) => BooksState(
+  BooksState copyWith({BooksIndex? index, BooksProgress? progress}) =>
+      BooksState(
         index: index ?? this.index,
         progress: progress ?? this.progress,
       );
@@ -80,7 +81,9 @@ class BooksController extends _$BooksController {
   /// 朗读语言 en/zh。
   Future<void> setLang(String lang) async {
     final current = state.requireValue;
-    final prefs = current.progress.prefs.copyWith(lang: lang == 'zh' ? 'zh' : 'en');
+    final prefs = current.progress.prefs.copyWith(
+      lang: lang == 'zh' ? 'zh' : 'en',
+    );
     await ref.read(booksStoreProvider).setPrefs(prefs);
     state = AsyncData(
       current.copyWith(progress: current.progress.copyWith(prefs: prefs)),
@@ -109,6 +112,25 @@ class BooksController extends _$BooksController {
 
   Future<void> savePosition(String book, int ch, int p, double pct) =>
       ref.read(booksStoreProvider).setPos(book, ch, p, pct);
+
+  /// 记录朗读位置；同时刷新内存态，书架入口无需重启即可出现。
+  Future<void> saveAudioPosition(BookAudioPos pos) async {
+    await ref.read(booksStoreProvider).setAudio(pos);
+    // 页面 dispose 时仍会补写一次；此时 provider 可能已随之销毁。
+    if (!ref.mounted) return;
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      current.copyWith(
+        progress: current.progress.copyWith(
+          audio: <String, BookAudioPos>{
+            ...current.progress.audio,
+            pos.book: pos,
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> markRead(String book, int ch) =>
       ref.read(booksStoreProvider).markRead('$book:$ch');
