@@ -1,5 +1,6 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_feature_books/feature_books.dart';
 
 import 'routes.dart';
 
@@ -39,8 +40,34 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: BooksRoute.page, path: '/books', fullMatch: true),
     AutoRoute(page: BookDetailRoute.page, path: '/books/:id', fullMatch: true),
     AutoRoute(page: ChapterRoute.page, path: '/books/:id/chapter/:chapter'),
-    AutoRoute(page: ArticleRoute.page),
+    AutoRoute(page: ArticleRoute.page, path: '/article/:id'),
+    // 全屏聆听：章节页「听全文」入口，根栈覆盖 shell。
+    AutoRoute(page: ListeningRoute.page, path: '/listen/:id/:chapter'),
     // 旧「星图」tab 的深链入口统一收敛到图鉴的星图视图。
     RedirectRoute(path: '/galaxy', redirectTo: '/atlas?view=galaxy'),
   ];
+}
+
+/// 全屏聆听页适配器：与 BookDetail/Chapter 一样，args 供应用内跳转、
+/// path/query 供 `/listen/:id/:chapter` 深链回填（§3.7）。
+class ListeningRoute extends PageRouteInfo<void> {
+  ListeningRoute({
+    required String bookId,
+    required int chapter,
+    int startIndex = 0,
+  }) : super(
+         name,
+         rawPathParams: <String, dynamic>{'id': bookId, 'chapter': '$chapter'},
+         rawQueryParams: <String, dynamic>{'startIndex': '$startIndex'},
+       );
+
+  static const String name = 'Listening';
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) => ListeningPage(
+      bookId: data.params.getString('id'),
+      chapter: data.params.getInt('chapter'),
+      startIndex: data.queryParams.optInt('startIndex') ?? 0,
+    ),
+  );
 }

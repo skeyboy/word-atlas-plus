@@ -96,6 +96,22 @@ void main() {
     expect(chapter?.stringMatch, '/books/book-1/chapter/3');
   });
 
+  test('文章 /article/:id 与聆听 /listen/:id/:chapter 深链可达且回填参数', () {
+    final article = router.matcher.match('/article/r4-01');
+    expect(article, isNotNull);
+    expect(article!.last.name, 'Article');
+    expect(article.last.path, '/article/:id');
+    expect(article.last.params.getString('id'), 'r4-01');
+
+    final listen = router.matcher.match('/listen/book-1/2?startIndex=5');
+    expect(listen, isNotNull);
+    expect(listen!.last.name, 'Listening');
+    expect(listen.last.path, '/listen/:id/:chapter');
+    expect(listen.last.params.getString('id'), 'book-1');
+    expect(listen.last.params.getInt('chapter'), 2);
+    expect(listen.last.queryParams.getInt('startIndex'), 5);
+  });
+
   test('书房 ?tab=books 深链把 query 带到 Read 子路由', () {
     final matches = router.matcher.match('/read?tab=books');
     expect(matches, isNotNull);

@@ -15,6 +15,7 @@ import 'package:word_atlas_desktop/src/shell.dart';
 import 'package:word_atlas_feature_atlas/feature_atlas.dart';
 import 'package:word_atlas_feature_learn/feature_learn.dart';
 import 'package:word_atlas_feature_me/feature_me.dart';
+import 'package:word_atlas_feature_reading/feature_reading.dart';
 import 'package:word_atlas_feature_today/feature_today.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -255,6 +256,55 @@ void main() {
     expect(chapter.last.params.getInt('chapter'), 1);
   });
 
+  testWidgets('文章深链 /article/:id 从 path 回填 id', (tester) async {
+    final container = await pumpApp(tester);
+    final router = container.read(appRouterProvider);
+    // desktop 侧栏外壳用 FocusableActionDetector 承载全局快捷键与 tabs scope。
+    final tabs = AutoTabsRouter.of(
+      tester.element(find.byType(FocusableActionDetector)),
+    );
+    tabs.setActiveIndex(2);
+    await settle(tester);
+    expect(find.byType(ReadingPage), findsOneWidget);
+    final before = router.pageCount;
+
+    unawaited(router.pushPath('/article/r4-01'));
+    await settle(tester, frames: 8);
+
+    expect(find.byType(ArticlePage), findsOneWidget);
+    expect(router.currentPath, startsWith('/article/r4-01'));
+    expect(
+      tester.widget<ArticlePage>(find.byType(ArticlePage)).id,
+      'r4-01',
+    );
+    expect(router.pageCount, before + 1);
+  });
+
+  testWidgets('文章页 push/pop 后 tab 索引与页面栈不重置', (tester) async {
+    final container = await pumpApp(tester);
+    final router = container.read(appRouterProvider);
+    final tabs = AutoTabsRouter.of(
+      tester.element(find.byType(FocusableActionDetector)),
+    );
+    tabs.setActiveIndex(2);
+    await settle(tester);
+    final before = router.pageCount;
+    expect(find.byType(ReadingPage), findsOneWidget);
+
+    unawaited(router.pushPath('/article/r4-01'));
+    await settle(tester, frames: 8);
+    expect(find.byType(ArticlePage), findsOneWidget);
+    expect(router.pageCount, before + 1);
+
+    router.pop();
+    await settle(tester, frames: 8);
+
+    expect(router.pageCount, before, reason: 'pop 应只弹出文章页');
+    expect(tabs.activeIndex, 2, reason: '必须回到进入前的书房 tab，而不是 0');
+    expect(find.byType(ReadingPage), findsOneWidget);
+    expect(router.currentPath, isNot(startsWith('/article')));
+  });
+
   test('路由表与 mobile 共享同一张黄金表（含 tab 顺序与 path 约定）', () {
     final router = AppRouter();
 
@@ -268,8 +318,8 @@ void main() {
       'Books': '/books',
       'BookDetail': '/books/:id',
       'Chapter': '/books/:id/chapter/:chapter',
-      // 文章页只按 args 跳转，未声明深链 path，保持既有行为。
-      'Article': '',
+      'Article': '/article/:id',
+      'Listening': '/listen/:id/:chapter',
     });
 
     final shell = pageRoutes.first;

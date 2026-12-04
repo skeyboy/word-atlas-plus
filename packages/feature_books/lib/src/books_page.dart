@@ -8,7 +8,6 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'books_controller.dart';
-import 'chapter_page.dart';
 import 'offline_controller.dart';
 
 /// 线上书架中的 8 本占位书：仅元数据，无正文，点击提示敬请期待。
@@ -277,9 +276,10 @@ class BooksView extends ConsumerWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => BookChaptersPage(bookId: book.id, book: book),
+        // 顶层 /books/:id 由宿主路由表回填 bookId，URL 与页面栈同源。
+        onTap: () => unawaited(
+          context.router.pushPath(
+            Uri(pathSegments: <String>['', 'books', book.id]).toString(),
           ),
         ),
         child: Column(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +9,6 @@ import 'package:word_atlas_feature_books/feature_books.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
-import 'article_page.dart';
 import 'reading_controller.dart';
 import 'reading_recommend.dart';
 
@@ -319,9 +320,12 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                       practiced: isReadingPracticed(progress.drills, item.id),
                       current: state.detail?.id == item.id,
                       offline: state.offlineIds.contains(item.id),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ArticlePage(id: item.id),
+                      // 顶层 /article/:id：path 回填 id，URL 与页面栈同源。
+                      onTap: () => unawaited(
+                        context.router.pushPath(
+                          Uri(
+                            pathSegments: <String>['', 'article', item.id],
+                          ).toString(),
                         ),
                       ),
                     );

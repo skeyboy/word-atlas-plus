@@ -11,13 +11,21 @@ import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'books_controller.dart';
-import 'listening_page.dart';
 import 'offline_controller.dart';
 import 'reader_audio.dart';
 import 'vocab.dart';
 
 /// 行距档位对应行高。
 const List<double> _leadingHeights = <double>[1.5, 1.62, 1.85];
+
+/// 章节页深链：id/chapter 走 path，titleZh 走 query。
+/// 宿主 PageInfo.builder 用 orElse 从这些参数回填，不依赖 args。
+String _chapterPath(String bookId, int chapter, String? titleZh) => Uri(
+  pathSegments: <String>['', 'books', bookId, 'chapter', '$chapter'],
+  queryParameters: titleZh == null || titleZh.isEmpty
+      ? null
+      : <String, String>{'titleZh': titleZh},
+).toString();
 
 /// 书籍详情：章节列表。点击章节进入阅读器。
 @RoutePage()
@@ -157,12 +165,7 @@ class BookChaptersPage extends ConsumerWidget {
     int chapter,
     String? titleZh,
   ) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ChapterPage(bookId: bookId, chapter: chapter, titleZh: titleZh),
-      ),
-    );
+    unawaited(context.router.pushPath(_chapterPath(bookId, chapter, titleZh)));
   }
 }
 
@@ -931,13 +934,18 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
   void _openListening() {
     final index = _engine.hasAudio ? _engine.index : 0;
     _engine.pause();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ListeningPage(
-          bookId: widget.bookId,
-          chapter: widget.chapter,
-          startIndex: index,
-        ),
+    // 全屏聆听是根栈上的独立页面：push 后侧栏/底栏收起，pop 回到原tab。
+    unawaited(
+      context.router.pushPath(
+        Uri(
+          pathSegments: <String>[
+            '',
+            'listen',
+            widget.bookId,
+            '${widget.chapter}',
+          ],
+          queryParameters: <String, String>{'startIndex': '$index'},
+        ).toString(),
       ),
     );
   }
@@ -1153,12 +1161,14 @@ class _ChapterPageState extends ConsumerState<ChapterPage>
       if (hasNext)
         Center(
           child: FilledButton.icon(
-            onPressed: () => Navigator.of(context).pushReplacement(
-              MaterialPageRoute<void>(
-                builder: (_) => ChapterPage(
-                  bookId: widget.bookId,
-                  chapter: widget.chapter + 1,
-                  titleZh: book.chapters
+            // 下一章用 replacePath 替代 pushReplacement：根栈上的 ChapterPage
+            // 被就地替换，返回一次直接回到章节列表，而不是逐章回退。
+            onPressed: () => unawaited(
+              context.router.replacePath(
+                _chapterPath(
+                  widget.bookId,
+                  widget.chapter + 1,
+                  book.chapters
                       .where((m) => m.n == widget.chapter + 1)
                       .firstOrNull
                       ?.titleZh,
