@@ -20,6 +20,12 @@ class _FakePlayer implements ReadingAudioPlayer {
   int setUrls = 0;
   final List<Duration> seeks = <Duration>[];
 
+  /// 调用顺序（按发生时刻），用于锁定「seek 完成后才 play」。
+  final List<String> events = <String>[];
+
+  /// 每次 play() 时播放器所在位置，用于证明起播点就是句子 t0。
+  final List<Duration> playPositions = <Duration>[];
+
   @override
   Stream<Duration> get positionStream => _positions.stream;
   @override
@@ -32,18 +38,27 @@ class _FakePlayer implements ReadingAudioPlayer {
   @override
   Future<void> setUrl(String url) async {
     setUrls++;
+    events.add('setUrl:$url');
     _position = Duration.zero;
   }
 
   @override
-  Future<void> play() async => plays++;
+  Future<void> play() async {
+    plays++;
+    playPositions.add(_position);
+    events.add('play@${_position.inMilliseconds}');
+  }
 
   @override
-  Future<void> pause() async => pauses++;
+  Future<void> pause() async {
+    pauses++;
+    events.add('pause');
+  }
 
   @override
   Future<void> seek(Duration position) async {
     seeks.add(position);
+    events.add('seek:${position.inMilliseconds}');
     _position = position;
     _positions.add(position);
   }
@@ -156,6 +171,51 @@ void main() {
     expect(player.setUrls, 2);
     expect(player.seeks.last, const Duration(milliseconds: 0),
         reason: '每句从句首起播，句尾检测误差不能吃掉下一句开头');
+  });
+
+  test('句首不被吞：seek 目标恒等于句子 t0，且 seek 完成后才 play', () async {
+    final player = _FakePlayer();
+    final engine = _engine(player);
+    addTearDown(engine.dispose);
+    engine.open(_chapter());
+    await engine.play();
+
+    // 起播链路：装载 → 定位句首 → 起播，中间没有 pause、没有等待。
+    expect(player.events, <String>[
+      'setUrl:https://test/p1.mp3',
+      'seek:0',
+      'play@0',
+    ]);
+
+    player.emitPosition(const Duration(milliseconds: 600));
+    await _flush();
+    expect(engine.index, 0, reason: '句内不推进');
+
+    player.emitPosition(const Duration(milliseconds: 1000));
+    await _flush();
+
+    // 同段换句：复用 URL，定位到第二句 t0=1000ms 后立即起播。
+    expect(
+      player.events,
+      <String>[
+        'setUrl:https://test/p1.mp3',
+        'seek:0',
+        'play@0',
+        'seek:1000',
+        'play@1000',
+      ],
+      reason: 'seek 必须在 play 之前完成，起播位置就是句子 t0（没有前置余量/延迟）',
+    );
+
+    // 跨段换句：先装载新 URL，再定位 t0，最后起播。
+    player.emitPosition(const Duration(milliseconds: 2000));
+    await _flush();
+    expect(
+      player.events.skip(5).toList(),
+      <String>['setUrl:https://test/p2.mp3', 'seek:0', 'play@0'],
+      reason: '换段时同样先完成 setUrl + seek 再起播，不能用未装载的播放器起播',
+    );
+    expect(player.playPositions.last, Duration.zero);
   });
 
   test('播放器 completed 事件同样直接推进，不经过定时器', () async {

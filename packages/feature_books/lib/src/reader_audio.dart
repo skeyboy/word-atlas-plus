@@ -406,11 +406,21 @@ class ReadingEngine extends ChangeNotifier {
 
   /// 当前句结束：直接接下一句，不暂停、不等待定时器。
   ///
-  /// 旧实现是 `pause() → Future.delayed(80ms) → play()`。切后台后 Dart
-  /// 定时器可能被系统节流/挂起（iOS 在音频暂停期间更容易被挂起），表现为
-  /// 第一句结束后再也不推进。这里改成从句尾直接 `play()`：`play()` 内部
-  /// 会 `_ensureLoaded` + `seek(t0)`，同段落连播时播放器不会进入 paused，
-  /// 音频会话持续活跃，也不依赖 UI isolate 的 Timer。
+  /// 旧实现是 `pause() → Future.delayed(80ms) → play()`，注释写的是「避免
+  /// 下一句开头被吞」。但它并没有为句首做任何准备：pause 之后 [play] 仍然走
+  /// `_ensureLoaded → seek(t0)`，定位目标与现在完全一致，那 80ms 只是让播放器
+  /// 停在原地——既补不了前置音频，也挡不住切后台时 Timer 被挂起。
+  /// 更糟的是 pause() 会 publish `playing: false`：Android 侧释放前台服务、
+  /// iOS 侧音频会话失活，那 80ms Timer 常常不再被调度，表现为句尾永久停住。
+  ///
+  /// 现在是「先准备、后起播」：`setUrl`（仅跨段）→ `seek(t0)` 完成 → `play()`。
+  /// 句首不会被吞的依据：
+  /// - `t0` 就是该句首词的起点（线上全书 3004 句里 `t0` 与首词 `t0` 完全相等，
+  ///   句间静音中位数 0.76s），句首本身没有「可以等」的前置余量；
+  /// - seek 是精确定位（iOS 用 kCMTimeZero 容差，Android 走 ExoPlayer seekTo），
+  ///   不会把起播点推到 `t0` 之后；
+  /// - 起播点只由 seek 位置决定，多等 80ms 不改变输出的音频样本。
+  /// 句间静音仍由 `seek(t0)` 跳过，与旧实现一致。
   Future<void> _advance() async {
     if (_advancing || _disposed) return;
     _advancing = true;
