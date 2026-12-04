@@ -8,16 +8,20 @@ class AppDelegate: FlutterAppDelegate {
     return false
   }
 
-  // 点 Dock 图标恢复主窗口：关闭窗口时 window_manager 只做 orderOut，
-  // 窗口对象仍在 NSApp.windows 里，makeKeyAndOrderFront 即可重新显示。
+  // 点 Dock 图标恢复主窗口。window_manager.hide() 只做 orderOut，窗口
+  // 仍在 NSApp.windows 里；必须显式 setIsVisible(true)，不能按 canBecomeMain
+  // 过滤（隐藏窗口在某些 macOS 版本上会被判定为不可成为主窗口）。
+  // 这里与 window_manager 官方示例保持一致。
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag {
-      for window in sender.windows where window.canBecomeMain {
+      for window in NSApp.windows {
+        if !window.isVisible {
+          window.setIsVisible(true)
+        }
         window.deminiaturize(nil)
-        window.makeKeyAndOrderFront(nil)
-        break
+        window.makeKeyAndOrderFront(sender)
       }
-      sender.activate(ignoringOtherApps: true)
+      NSApp.activate(ignoringOtherApps: true)
     }
     return true
   }

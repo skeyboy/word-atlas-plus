@@ -17,12 +17,32 @@ const double _trayIconSize = 16;
 /// macOS 用模板图（单色黑 + alpha）；Linux 不复用这套宿主，这里只覆盖
 /// 产品发布的 macOS / Windows 两个平台。
 class TrayManagerTrayPort implements TrayPort {
+  TrayManagerTrayPort({
+    tray.TrayIcon? Function()? iconFactory,
+    tray.Menu? Function()? menuFactory,
+    tray.MenuItem? Function(String label, tray.MenuItemType type)? itemFactory,
+    tray.Image? Function(String assetName)? imageFactory,
+  }) : _iconFactory = iconFactory ?? tray.TrayIcon.create,
+       _menuFactory = menuFactory ?? tray.Menu.create,
+       _itemFactory =
+           itemFactory ??
+           ((label, type) => tray.MenuItem.createWithLabelAndType(label, type)),
+       _imageFactory = imageFactory ?? tray.ImageAsset.fromAsset;
+
+  final tray.TrayIcon? Function() _iconFactory;
+  final tray.Menu? Function() _menuFactory;
+  final tray.MenuItem? Function(String label, tray.MenuItemType type)
+  _itemFactory;
+  final tray.Image? Function(String assetName) _imageFactory;
+
   tray.TrayIcon? _icon;
   tray.Menu? _menu;
   // 与 tray_manager 自己的实现一致：Dart 侧持有 Image 包装，避免它先被
   // 回收而让原生 NSStatusItem 指向已释放的句柄。
   tray.Image? _image;
-  final Map<int, String> _actionByItemId = <int, String>{};
+  List<tray.MenuItem> _menuItems = <tray.MenuItem>[];
+  Map<tray.MenuItem, tray.ListenerId> _itemListeners =
+      <tray.MenuItem, tray.ListenerId>{};
   void Function(String id)? _onSelect;
   void Function()? _onDoubleClick;
 
@@ -34,11 +54,11 @@ class TrayManagerTrayPort implements TrayPort {
 
   @override
   Future<void> setIcon(String assetName, {required bool template}) async {
-    final icon = tray.TrayIcon.create();
+    final icon = _iconFactory();
     if (icon == null) {
       throw StateError('无法创建托盘图标（nativeapi TrayIcon.create 返回 null）');
     }
-    final image = tray.ImageAsset.fromAsset(assetName);
+    final image = _imageFactory(assetName);
     if (image == null) {
       icon.dispose();
       throw StateError('托盘图标资源未打包：$assetName');
@@ -71,35 +91,46 @@ class TrayManagerTrayPort implements TrayPort {
     if (icon == null) {
       throw StateError('setMenu 必须在 setIcon 之后调用');
     }
-    final menu = tray.Menu.create();
+    final menu = _menuFactory();
     if (menu == null) {
       throw StateError('无法创建托盘菜单（nativeapi Menu.create 返回 null）');
     }
 
-    _actionByItemId.clear();
+    final nextActions = <int, String>{};
+    final nextItems = <tray.MenuItem>[];
+    final nextListeners = <tray.MenuItem, tray.ListenerId>{};
     for (final entry in entries) {
-      final item = tray.MenuItem.createWithLabelAndType(
+      final item = _itemFactory(
         entry.label,
         entry.isSeparator
             ? tray.MenuItemType.separator
             : tray.MenuItemType.normal,
       );
       if (item == null) continue;
+      nextItems.add(item);
       final id = entry.id;
-      if (id != null) _actionByItemId[item.id] = id;
+      if (id != null) {
+        nextActions[item.id] = id;
+        // nativeapi 的 MenuItemClickedEvent 由 MenuItem 自己发出，而不是
+        // 由 Menu 转发。监听挂在 Menu 上会导致菜单能弹出、点击项无反应。
+        nextListeners[item] = item.addListener((event) {
+          if (event is tray.MenuItemClickedEvent) {
+            final action = nextActions[event.itemId];
+            if (action != null) _onSelect?.call(action);
+          }
+        });
+      }
       menu.addItem(item);
     }
-    menu.addListener((event) {
-      if (event is tray.MenuItemClickedEvent) {
-        final action = _actionByItemId[event.itemId];
-        if (action != null) _onSelect?.call(action);
-      }
-    });
 
-    final previous = _menu;
+    final previousMenu = _menu;
+    final previousItems = _menuItems;
+    final previousListeners = _itemListeners;
     _menu = menu;
+    _menuItems = nextItems;
+    _itemListeners = nextListeners;
     icon.setContextMenu(menu);
-    previous?.dispose();
+    _disposeMenu(previousMenu, previousItems, previousListeners);
   }
 
   @override
@@ -107,11 +138,26 @@ class TrayManagerTrayPort implements TrayPort {
     _icon?.setVisible(false);
     _icon?.dispose();
     _icon = null;
-    _menu?.dispose();
+    _disposeMenu(_menu, _menuItems, _itemListeners);
     _menu = null;
+    _menuItems = <tray.MenuItem>[];
+    _itemListeners = <tray.MenuItem, tray.ListenerId>{};
     _image?.dispose();
     _image = null;
-    _actionByItemId.clear();
+  }
+
+  void _disposeMenu(
+    tray.Menu? menu,
+    List<tray.MenuItem> items,
+    Map<tray.MenuItem, tray.ListenerId> listeners,
+  ) {
+    if (menu == null) return;
+    for (final item in items) {
+      final listener = listeners[item];
+      if (listener != null) item.removeListener(listener);
+      item.dispose();
+    }
+    menu.dispose();
   }
 
   void _handleTrayEvent(tray.TrayIconEvent event) {
