@@ -45,6 +45,9 @@ dependencies:
   slang_flutter: ^4.19.0
   cached_network_image: ^4.0.7
   just_audio: ^0.10.6
+  # Windows 平台实现：WinRT MediaPlayer 后端，走 just_audio 的
+  # com.ryanheise.just_audio.methods 通道（见 just_audio_platform_interface 4.6.0）。
+  just_audio_windows: ^0.2.4
   file_picker: 13.3.2
   url_launcher: ^6.3.2
   # 桌面外壳：关闭窗口后驻留后台，菜单栏 / 系统托盘图标与菜单。

@@ -22,13 +22,20 @@ class TrayManagerTrayPort implements TrayPort {
     tray.Menu? Function()? menuFactory,
     tray.MenuItem? Function(String label, tray.MenuItemType type)? itemFactory,
     tray.Image? Function(String assetName)? imageFactory,
+    bool? isWindows,
+    bool? isMacOS,
   }) : _iconFactory = iconFactory ?? tray.TrayIcon.create,
        _menuFactory = menuFactory ?? tray.Menu.create,
        _itemFactory =
            itemFactory ??
            ((label, type) => tray.MenuItem.createWithLabelAndType(label, type)),
-       _imageFactory = imageFactory ?? tray.ImageAsset.fromAsset;
+       _imageFactory = imageFactory ?? tray.ImageAsset.fromAsset,
+       _isWindows = isWindows ?? Platform.isWindows,
+       _isMacOS = isMacOS ?? Platform.isMacOS;
 
+  // 平台判断可注入：单测不依赖宿主平台。
+  final bool _isWindows;
+  final bool _isMacOS;
   final tray.TrayIcon? Function() _iconFactory;
   final tray.Menu? Function() _menuFactory;
   final tray.MenuItem? Function(String label, tray.MenuItemType type)
@@ -75,9 +82,9 @@ class TrayManagerTrayPort implements TrayPort {
       ..icon = image
       ..setTooltip('词光 · Word Atlas')
       // macOS：左键点菜单栏图标弹菜单（菜单栏应用惯例）。
-      // Windows：左键留给双击恢复窗口，右键弹菜单。
+      // Windows：左键单击恢复窗口，右键弹菜单。
       ..setContextMenuTrigger(
-        Platform.isMacOS
+        _isMacOS
             ? tray.ContextMenuTrigger.clicked
             : tray.ContextMenuTrigger.rightClicked,
       )
@@ -167,10 +174,11 @@ class TrayManagerTrayPort implements TrayPort {
       case tray.TrayIconRightClickedEvent():
         // 触发方式只配了一个；右键在 macOS 上手动补开菜单，
         // 与左键共用同一个菜单对象。
-        if (Platform.isMacOS) _icon?.openContextMenu();
+        if (_isMacOS) _icon?.openContextMenu();
       case tray.TrayIconClickedEvent():
         // macOS 的菜单由 contextMenuTrigger 自动弹出；
-        // Windows 左键单击不做动作（双击才恢复窗口）。
+        // Windows 单击恢复窗口，双击回调保留兼容。
+        if (_isWindows) _onDoubleClick?.call();
         break;
     }
   }

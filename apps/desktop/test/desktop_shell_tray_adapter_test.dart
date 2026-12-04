@@ -61,6 +61,57 @@ void main() {
     expect(oldMenu.disposed, isTrue);
     expect(icon.contextMenu, isNot(same(oldMenu)));
   });
+
+  test('Windows 单击托盘图标恰好触发一次恢复窗口', () async {
+    final icon = _FakeTrayIcon();
+    final port = TrayManagerTrayPort(
+      isWindows: true,
+      isMacOS: false,
+      iconFactory: () => icon,
+      imageFactory: (_) => _FakeImage(),
+    );
+    final activations = <int>[];
+    port.onDoubleClick(() => activations.add(1));
+
+    await port.setIcon('assets/tray/tray_color.png', template: false);
+    icon.emit(const tray.TrayIconClickedEvent(trayIconId: 1));
+
+    expect(activations, hasLength(1));
+  });
+
+  test('Windows 双击托盘图标仍走窗口恢复回调', () async {
+    final icon = _FakeTrayIcon();
+    final port = TrayManagerTrayPort(
+      isWindows: true,
+      isMacOS: false,
+      iconFactory: () => icon,
+      imageFactory: (_) => _FakeImage(),
+    );
+    final activations = <int>[];
+    port.onDoubleClick(() => activations.add(1));
+
+    await port.setIcon('assets/tray/tray_color.png', template: false);
+    icon.emit(const tray.TrayIconDoubleClickedEvent(trayIconId: 1));
+
+    expect(activations, hasLength(1));
+  });
+
+  test('macOS 单击托盘图标不触发窗口恢复（菜单由 trigger 处理）', () async {
+    final icon = _FakeTrayIcon();
+    final port = TrayManagerTrayPort(
+      isWindows: false,
+      isMacOS: true,
+      iconFactory: () => icon,
+      imageFactory: (_) => _FakeImage(),
+    );
+    final activations = <int>[];
+    port.onDoubleClick(() => activations.add(1));
+
+    await port.setIcon('assets/tray/tray_template.png', template: true);
+    icon.emit(const tray.TrayIconClickedEvent(trayIconId: 1));
+
+    expect(activations, isEmpty);
+  });
 }
 
 int _nextItemId = 1024;
@@ -116,6 +167,12 @@ class _FakeTrayIcon extends Fake implements tray.TrayIcon {
 
   @override
   bool openContextMenu() => true;
+
+  void emit(tray.TrayIconEvent event) {
+    for (final listener in _listeners) {
+      listener(event);
+    }
+  }
 
   @override
   void dispose() => disposed = true;

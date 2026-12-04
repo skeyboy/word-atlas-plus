@@ -37,7 +37,7 @@ abstract interface class TrayPort {
   /// 点击普通菜单项；回调参数是 [TrayMenuEntry.id]。
   void onSelect(void Function(String id) callback);
 
-  /// 双击托盘图标（Windows 用来恢复窗口）。
+  /// 点击托盘图标时恢复窗口（Windows 单击；双击回调保留兼容）。
   void onDoubleClick(void Function() callback);
 
   /// 移除图标与菜单，退出前调用。
