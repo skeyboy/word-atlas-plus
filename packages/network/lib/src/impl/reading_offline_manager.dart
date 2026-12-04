@@ -66,6 +66,30 @@ class ReadingOfflineManager {
   /// 资产缓存本身，供 UI 单独查询 / 渲染。
   ReadingAssetCache get cache => _cache;
 
+  /// 单篇预下载：已缓存（磁盘已落盘）直接成功返回 null；
+  /// 未缓存则在线校验（[ReadingSource.loadReading] 同时预热数据源内存缓存）
+  /// 并由 [ReadingAssetCache] 落盘。
+  ///
+  /// 成功返回 null；任何 IO / 网络 / 解析异常返回失败原因字符串，方法本身
+  /// 不抛出。失败不是永久状态：调用方（批量循环、进程级下载协调器的
+  /// 后台续传）可随时对同一篇重试，已落盘的篇目会经磁盘存在性检查跳过。
+  Future<String?> ensureOfflineArticle(String id) async {
+    try {
+      if (!ReadingAssetCache.isValidId(id)) {
+        throw FormatException('非法文章 id：$id');
+      }
+      if (!await _cache.exists(id)) {
+        // 在线校验并预热详情内存缓存；失败即按单篇失败处理。
+        await _source.loadReading(id);
+        final file = await _cache.fetchArticle(id);
+        if (file == null) throw StateError('文章 JSON 落盘失败：$id');
+      }
+      return null;
+    } on Object catch (e) {
+      return '$e';
+    }
+  }
+
   /// 批量预下载；[onProgress] 在每篇处理完成后回调（done 含当前篇）。
   Future<ReadingOfflinePackResult> ensureOfflinePack(
     List<String> ids, {
@@ -86,21 +110,13 @@ class ReadingOfflineManager {
     var done = 0;
 
     for (final id in unique) {
-      try {
-        if (!ReadingAssetCache.isValidId(id)) {
-          throw FormatException('非法文章 id：$id');
-        }
-        if (!await _cache.exists(id)) {
-          // 在线校验并预热详情内存缓存；失败即按单篇失败处理。
-          await _source.loadReading(id);
-          final file = await _cache.fetchArticle(id);
-          if (file == null) throw StateError('文章 JSON 落盘失败：$id');
-        }
+      final error = await ensureOfflineArticle(id);
+      if (error == null) {
         bytes += await _cache.bytesOf(id);
         succeeded.add(id);
-      } on Object catch (e) {
+      } else {
         failed.add(id);
-        errors[id] = '$e';
+        errors[id] = error;
       }
       done++;
       try {

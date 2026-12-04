@@ -256,6 +256,35 @@ void main() {
       expect(progress, <int>[1, 2, 3, 4, 5]);
       expect(await manager.cachedIds(), <String>['s0', 's2']);
     });
+
+    test('ensureOfflineArticle：未缓存篇目落盘成功，已缓存篇目跳过在线请求',
+        () async {
+      final source = _FakeReadingSource();
+      final manager = buildManager(source);
+
+      expect(await manager.ensureOfflineArticle('u1'), isNull);
+      expect(fileFor('u1').existsSync(), isTrue);
+      expect(source.calls, 1);
+
+      expect(await manager.ensureOfflineArticle('u1'), isNull);
+      expect(source.calls, 1, reason: '磁盘命中不应再次在线拉取');
+    });
+
+    test('ensureOfflineArticle：失败返回原因不抛出，重试可成功', () async {
+      final source = _FakeReadingSource(failIds: <String>{'u2'});
+      final manager = buildManager(source);
+
+      final error = await manager.ensureOfflineArticle('u2');
+      expect(error, isNotNull);
+      expect(error, isNotEmpty);
+      expect(fileFor('u2').existsSync(), isFalse);
+
+      // 网络恢复后对同一篇重试：成功，不被历史失败阻断。
+      source.failIds.clear();
+      expect(await manager.ensureOfflineArticle('u2'), isNull);
+      expect(fileFor('u2').existsSync(), isTrue);
+      expect(source.calls, 2, reason: '失败篇目恰好被重试一次');
+    });
   });
 
   group('RemoteReadingSource 离线回退', () {

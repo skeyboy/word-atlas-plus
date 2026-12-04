@@ -29,8 +29,6 @@ class ReadingState {
     this.round = 1,
     this.result,
     this.offlineIds = const <String>{},
-    this.offlineProgress,
-    this.offlineResult,
   });
 
   final List<ReadingMeta> items;
@@ -51,11 +49,9 @@ class ReadingState {
   /// 已缓存（可离线阅读）的文章 id。
   final Set<String> offlineIds;
 
-  /// 离线包批量下载进度 (done, total)；null 表示未在下载。
-  final (int, int)? offlineProgress;
-
-  /// 最近一次离线包批量下载结果。
-  final ReadingOfflinePackResult? offlineResult;
+  // 离线批量下载的进度与结果住在进程级 ReadingOfflineDownloadController
+  //（reading_offline_download.dart），页面直接订阅它，不放进本 controller：
+  // 下载必须脱离页面生命周期，切走再回来进度与结果仍可查询。
 
   ReadingState copyWith({
     List<ReadingMeta>? items,
@@ -71,10 +67,6 @@ class ReadingState {
     ReadingResult? result,
     bool clearResult = false,
     Set<String>? offlineIds,
-    (int, int)? offlineProgress,
-    bool clearOfflineProgress = false,
-    ReadingOfflinePackResult? offlineResult,
-    bool clearOfflineResult = false,
   }) =>
       ReadingState(
         items: items ?? this.items,
@@ -86,11 +78,6 @@ class ReadingState {
         round: round ?? this.round,
         result: clearResult ? null : (result ?? this.result),
         offlineIds: offlineIds ?? this.offlineIds,
-        offlineProgress: clearOfflineProgress
-            ? null
-            : (offlineProgress ?? this.offlineProgress),
-        offlineResult:
-            clearOfflineResult ? null : (offlineResult ?? this.offlineResult),
       );
 }
 
@@ -122,49 +109,9 @@ class ReadingController extends _$ReadingController {
     }
   }
 
-  /// 批量预下载当前列表文章；进度与失败篇数写回 state 供列表展示。
-  Future<void> downloadOfflinePack(List<String> ids) async {
-    final manager = ref.read(readingOfflineManagerProvider);
-    if (manager == null || ids.isEmpty) return;
-    if (state.value?.offlineProgress != null) return;
-
-    _patch(
-      (s) => s.copyWith(
-        offlineProgress: (0, ids.length),
-        clearOfflineResult: true,
-      ),
-    );
-    try {
-      final result = await manager.ensureOfflinePack(
-        ids,
-        onProgress: (done, total) {
-          if (ref.mounted) {
-            _patch((s) => s.copyWith(offlineProgress: (done, total)));
-          }
-        },
-      );
-      final cached = await manager.cachedIds();
-      if (!ref.mounted) return;
-      _patch(
-        (s) => s.copyWith(
-          offlineIds: cached.toSet(),
-          clearOfflineProgress: true,
-          offlineResult: result,
-        ),
-      );
-    } on Object catch (_) {
-      if (!ref.mounted) return;
-      _patch(
-        (s) => s.copyWith(
-          clearOfflineProgress: true,
-          offlineResult: ReadingOfflinePackResult(
-            failed: ids,
-            errors: <String, String>{for (final id in ids) id: '下载失败'},
-          ),
-        ),
-      );
-    }
-  }
+  /// 批量预下载入口已迁移至进程级 ReadingOfflineDownloadController
+  ///（reading_offline_download.dart）：页面调用其 start，进度与结果由
+  /// 页面订阅下载器状态获得，不再写回本 controller。
 
   Future<void> loadDetail(String id) async {
     _patch(

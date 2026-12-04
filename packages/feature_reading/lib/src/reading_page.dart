@@ -10,6 +10,7 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'reading_controller.dart';
+import 'reading_offline_download.dart';
 import 'reading_recommend.dart';
 
 String _cefrLabel(Translations t, int cefr) => switch (cefr) {
@@ -135,6 +136,14 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
     final t = Translations.of(context);
     final async = ref.watch(readingControllerProvider);
     final manager = ref.watch(readingOfflineManagerProvider);
+    // 离线下载状态住在进程级下载器里：切走再回来，进度 / 失败篇数仍可查。
+    final download = ref.watch(readingOfflineDownloadProvider);
+    // 下载轮结束（含后台续传完成）后刷新磁盘角标。
+    ref.listen(readingOfflineDownloadProvider, (prev, next) {
+      if (prev?.progress != null && next.progress == null) {
+        ref.read(readingControllerProvider.notifier).loadOfflineIds();
+      }
+    });
     final progress =
         ref.watch(progressStreamProvider).value ?? const Progress();
     final refs = ref.watch(atlasControllerProvider).value?.refs;
@@ -190,7 +199,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
         final visible = visibleReadings(ranked, _visibleCount);
         final remaining = ranked.length - visible.length;
         final practiced = practicedReadingCount(state.items, progress.drills);
-        final offlineProgress = state.offlineProgress;
+        final offlineProgress = download.progress;
 
         return ContentWidth(
           maxWidth: 900,
@@ -229,8 +238,9 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                             onPressed: offlineProgress != null
                                 ? null
                                 : () => ref
-                                      .read(readingControllerProvider.notifier)
-                                      .downloadOfflinePack(
+                                      .read(readingOfflineDownloadProvider
+                                          .notifier)
+                                      .start(
                                         state.items.map((e) => e.id).toList(),
                                       ),
                             icon: const Icon(Icons.download_outlined, size: 16),
@@ -253,7 +263,7 @@ class _ShortReadingTabState extends ConsumerState<_ShortReadingTab> {
                                     )
                                   : readingOfflineFailureI18n(
                                           t,
-                                          state.offlineResult?.failed.length ??
+                                          download.lastResult?.failed.length ??
                                               0,
                                         ) ??
                                         '',
