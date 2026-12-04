@@ -208,6 +208,19 @@ flutter build apk --release --no-pub --dart-define=CONTENT_LICENSE=granted   # �
 
 **OBS-6（转 `books-audio-recovery` 取证）**：release 日志在**每次切后台/锁屏/解锁/回前台时刻成对抛出** `I/flutter: Another exception was thrown: Instance of 'DiagnosticsProperty<void>'`（13:35:59、13:45:12、13:54:24、14:10:09、14:12:04、14:22:31、14:28:15 …全程 24 条，恰为场景切换时刻 ±1s）。release 构建无堆栈，异常未中断播放与句子推进（所有场景最终播完），但高频出现于生命周期切换点，与批次 17 生命周期改动同源，建议开发在 debug/profile 下复现抓栈。
 
+**OBS-1 收敛结论（2026-12-04 下午，用户人工确认）**：
+- 用户在实际设备上**点击顶部 MIUI 媒体胶囊控件，人工确认可正常恢复播放**。
+- 因此「暂停后 AudioService 被 app idle 停止」**不等于媒体会话彻底丢失**：更准确的现象画像是——通知栏与锁屏卡片控件失效（服务停止后通知被移除、媒体键 no-op），但**系统级媒体胶囊仍可恢复播放**（MIUI 的 media resumption 入口有效）。
+- 对用户的实际影响降级：暂停几分钟后仍有可用的恢复入口（MIUI 胶囊）；通知栏/锁屏卡片失效 + 无 browsable 恢复树是体验优化项，非阻断缺陷。是否补 `BooksAudioHandler` 的 `androidContentStyle`/browsable 配置由开发决策（本轮只读确认：现状未配置，`MediaResumeListener` 日志显示 `Cannot resume with ComponentInfo`）。
+- 本节后续定向复测（新包场景 A/B、OBS-1 90 秒画像等）**按用户要求暂停，后续再验证**，以本报告既有结论为准。
+
+**未完成/暂停项清单（按用户要求暂停，后续再验证）**：
+- `2f9f477` 新包后台连续播放复测（场景 A）
+- OBS-1 完整画像定向复测（场景 B：精确 idle 触发时间线、通知/锁屏卡片存活性、重开行为）
+- §8 完整时长（30 min 锁屏连播、1 h 暂停静置）、§8.3 划卡、§8.4 拔耳机、§8.5 低电量 10 min 完整版
+- learn 复习队列实机抽查（需有复习数据）、雅思专项抽屉返回键
+- macOS 触控板、变速实际倍速听感核对（OBS-2）
+
 ---
 
 ## 11. 截图与日志索引（/tmp/qa-shots/，不入库）
