@@ -44,6 +44,12 @@ jobs:
               'release:',
               'body_path: release_notes.md',
               'SHA256SUMS.txt',
+              # 安装包形态与双架构 dmg 是产品要求，配置漂移即失败。
+              'word_atlas.iss',
+              'hdiutil create',
+              'FLUTTER_XCODE_ARCHS',
+              'dist/*.exe',
+              'dist/*.dmg',
           ]
           missing = [item for item in required if item not in text]
           if missing:

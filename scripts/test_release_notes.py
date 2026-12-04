@@ -65,12 +65,30 @@ class ReleaseNotesTest(unittest.TestCase):
         dist = self.root / "dist"
         dist.mkdir()
         (dist / "fake.apk").write_bytes(b"fake apk payload\n")
-        (dist / "fake.zip").write_bytes(b"fake zip payload\n")
+        (dist / "fake.exe").write_bytes(b"fake exe payload\n")
+        (dist / "fake-x64.dmg").write_bytes(b"fake dmg x64 payload\n")
+        (dist / "fake-arm64.dmg").write_bytes(b"fake dmg arm64 payload\n")
         (dist / "android.meta").write_text(
             "platform=android\n"
             "mode=release\n"
             "signing=debug\n"
             "asset=fake.apk\n",
+            encoding="utf-8",
+        )
+        (dist / "windows.meta").write_text(
+            "platform=windows\n"
+            "mode=release\n"
+            "signing=unsigned\n"
+            "asset=fake.exe\n",
+            encoding="utf-8",
+        )
+        # macOS 一次产出两个 dmg：重复的 asset= 行必须累积而不是互相覆盖。
+        (dist / "macos.meta").write_text(
+            "platform=macos\n"
+            "mode=release\n"
+            "signing=unsigned\n"
+            "asset=fake-x64.dmg\n"
+            "asset=fake-arm64.dmg\n",
             encoding="utf-8",
         )
 
@@ -148,6 +166,9 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_build_and_signing_table(self) -> None:
         table = self._section(H_BUILD, H_CHECKSUMS)
         self.assertIn("| Android | release | debug | `fake.apk` |", table)
+        self.assertIn("| Windows | release | unsigned | `fake.exe` |", table)
+        # 多产物平台：两个 dmg 都要出现在同一行，不能只剩最后一个。
+        self.assertIn("| macOS | release | unsigned | `fake-x64.dmg / fake-arm64.dmg` |", table)
 
     def test_asset_table_contains_files_and_sha256(self) -> None:
         assets = self.notes[self.notes.index(H_ASSETS) :]
@@ -158,7 +179,7 @@ class ReleaseNotesTest(unittest.TestCase):
             flags=re.MULTILINE,
         )
         expected = {}
-        for name in ("fake.apk", "fake.zip"):
+        for name in ("fake.apk", "fake.exe", "fake-x64.dmg", "fake-arm64.dmg"):
             expected[name] = hashlib.sha256((self.root / "dist" / name).read_bytes()).hexdigest()
         self.assertEqual(dict(rows), expected)
 

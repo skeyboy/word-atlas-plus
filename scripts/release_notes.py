@@ -116,7 +116,14 @@ def load_meta(assets_dir: Path) -> list[dict[str, str]]:
         for line in meta.read_text(encoding="utf-8").splitlines():
             if "=" in line:
                 key, value = line.split("=", 1)
-                data[key.strip()] = value.strip()
+                key = key.strip()
+                value = value.strip()
+                # 同一平台可能产出多个附件（如 macOS 的 x64 / arm64 两个 dmg），
+                # 重复的 asset= 行累积而不是互相覆盖。
+                if key == "asset" and data.get("asset"):
+                    data["asset"] = f"{data['asset']} / {value}"
+                else:
+                    data[key] = value
         result.append(data)
     return result
 
@@ -170,6 +177,10 @@ def build_notes(tag: str, previous: str | None, assets_dir: Path) -> str:
         [
             "",
             "> 说明：Windows 与 macOS 产物未做代码签名 / 公证；Android 未配置签名 secrets 时使用 debug 签名，仅供内测。",
+            "> Windows 附件为 Inno Setup 安装包（向导默认中文、可更改安装目录、默认勾选创建桌面快捷方式）；",
+            "> 未签名安装包首次运行会出现 SmartScreen 提示，需点「更多信息 → 仍要运行」。",
+            "> macOS 分 `x64`（Intel）与 `arm64`（Apple Silicon）两个 dmg，拖入「应用程序」即可；",
+            "> 未签名未公证，首次打开需右键 → 打开。",
             "> 若构建模式标记为 `debug-fallback`，表示 release AOT 在当前 runner 失败后自动改为 debug 构建。",
             "> CI 已执行静态分析、逐包测试与三平台构建；真机交互压测不在本流水线内。",
             "",
@@ -184,7 +195,9 @@ def build_notes(tag: str, previous: str | None, assets_dir: Path) -> str:
         ]
     )
     assets = sorted(
-        path for path in assets_dir.iterdir() if path.is_file() and path.suffix in {".apk", ".zip"} and not path.name.endswith(".meta")
+        path
+        for path in assets_dir.iterdir()
+        if path.is_file() and path.suffix in {".apk", ".exe", ".dmg"} and not path.name.endswith(".meta")
     )
     if assets:
         for path in assets:

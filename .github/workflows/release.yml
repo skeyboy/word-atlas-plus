@@ -113,7 +113,7 @@ jobs:
           echo "- 14 个测试目录：全部通过" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    name: 构建 Windows 包
+    name: 构建 Windows 安装包（exe）
     needs: [prepare, verify]
     runs-on: windows-latest
     steps:
@@ -139,23 +139,88 @@ jobs:
           fi
           cd "$ROOT"
           printf 'platform=windows\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/windows.meta
-      - name: Package
+      - name: Install Inno Setup
         shell: pwsh
         run: |
+          # windows-latest 镜像可能预装 Inno Setup 6 或 7；两台目录都扫一遍并按版本
+          # 升序取（6 优先）：Inno Setup 6 对商业使用免费，7 的编译器声明
+          # “Non-commercial use only”，默认不把项目推向受限许可。
+          function Find-Iscc {
+            $roots = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | Where-Object { $_ -and (Test-Path $_) }
+            foreach ($root in $roots) {
+              $hit = Get-ChildItem -Path $root -Directory -Filter 'Inno Setup *' -ErrorAction SilentlyContinue |
+                Sort-Object Name |
+                ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } |
+                Where-Object { Test-Path $_ } |
+                Select-Object -First 1
+              if ($hit) { return $hit }
+            }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host '未找到 Inno Setup，使用 Chocolatey 安装最新版'
+            choco install innosetup --no-progress -y
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw 'Inno Setup 安装后仍找不到 ISCC.exe' }
+
+          # 中文向导是硬性产品要求：Inno Setup 6.5 起发行包自带
+          # Languages\ChineseSimplified.isl。找不到就升级到最新版再试，仍没有则直接失败，
+          # 不允许悄悄退化成英文向导。
+          function Find-ZhLang([string]$isccPath) {
+            $candidate = Join-Path (Split-Path $isccPath) 'Languages\ChineseSimplified.isl'
+            if (Test-Path $candidate) { return $candidate }
+            return $null
+          }
+
+          $lang = Find-ZhLang $iscc
+          if (-not $lang) {
+            Write-Host "当前 Inno Setup（$((Get-Item $iscc).VersionInfo.ProductVersion)）未自带中文语言文件，尝试升级"
+            choco upgrade innosetup --no-progress -y
+            $iscc = Find-Iscc
+            $lang = Find-ZhLang $iscc
+          }
+          if (-not $lang) {
+            throw "未找到 Inno Setup 的 ChineseSimplified.isl，无法生成中文安装向导。请确认 runner 上的 Inno Setup >= 6.5（当前 ISCC: $iscc）"
+          }
+
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WA_ISCC_LANG=$lang" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ISCC=$iscc"
+          Write-Host "语言文件: $lang"
+          Write-Host "版本: $((Get-Item $iscc).VersionInfo.ProductVersion)"
+
+      - name: Build installer (exe)
+        shell: pwsh
+        env:
+          WA_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
           $mode = (Select-String -Path dist/windows.meta -Pattern '^mode=').Line.Split('=')[1]
-          $src = if ($mode -eq 'release') {
-            'apps/desktop/build/windows/x64/runner/Release'
-          } else {
-            'apps/desktop/build/windows/x64/runner/Debug'
-          }
-          if (-not (Test-Path "$src/word_atlas_desktop.exe")) {
-            throw "Windows 构建产物缺失: $src/word_atlas_desktop.exe"
-          }
-          $suffix = if ($mode -eq 'release') { '' } else { '-debug-fallback' }
-          $asset = "word-atlas-windows-${{ needs.prepare.outputs.version }}$suffix.zip"
-          Compress-Archive -Path "$src/*" -DestinationPath "dist/$asset" -Force
+          $sub = if ($mode -eq 'release') { 'Release' } else { 'Debug' }
+          $root = (Get-Location).Path
+          $src = Join-Path $root "apps\desktop\build\windows\x64\runner\$sub"
+          $appExe = Join-Path $src 'word_atlas_desktop.exe'
+          if (-not (Test-Path $appExe)) { throw "Windows 构建产物缺失: $appExe" }
+
+          # 版本号走环境变量而不是内联表达式：脚本本身保持可独立解析/调试。
+          $version = $env:WA_VERSION
+          if (-not $version) { throw 'WA_VERSION 为空，无法确定安装包版本' }
+          & $env:ISCC `
+            "/DAppVersion=$version" `
+            "/DSourceDir=$src" `
+            "/DOutputDir=$(Join-Path $root 'dist')" `
+            "/DLangFile=$env:WA_ISCC_LANG" `
+            'apps\desktop\windows\installer\word_atlas.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败（exit $LASTEXITCODE）" }
+
+          $asset = "word-atlas-windows-$version-setup.exe"
+          $produced = Join-Path $root "dist\$asset"
+          if (-not (Test-Path $produced)) { throw "安装包未生成: $produced" }
+          $size = [math]::Round((Get-Item $produced).Length / 1MB, 1)
           Add-Content -Path dist/windows.meta -Value "asset=$asset"
-          Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "- Windows: \`$asset\`（\`$mode\`）"
+          Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "- Windows: $asset（$mode，Inno Setup 安装包 $size MB）"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -163,58 +228,109 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: 构建 macOS 包
+    name: 构建 macOS dmg（x64 / arm64）
     needs: [prepare, verify]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/wa-bootstrap
-      - name: Build
+      - name: Build dmg (x64 / arm64)
         shell: bash
         run: |
           set -euo pipefail
           VERSION="${{ needs.prepare.outputs.version }}"
           BUILD_NUMBER="${{ needs.prepare.outputs.build_number }}"
-          MODE="release"
           ROOT="$PWD"
           mkdir -p dist
           # 同 windows：在应用目录内构建。
           cd apps/desktop
-          if flutter build macos --release --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
-            echo "macOS release 构建成功"
-          else
-            echo "::warning::macOS release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
-            MODE="debug-fallback"
-            flutter build macos --debug --no-pub --build-name "$VERSION" --build-number "$BUILD_NUMBER"
-          fi
+
+          # 需求：分别给出「兼容 Intel(x64)」和「Apple Silicon(arm64)」两个包。
+          # Flutter release 默认产 universal 二进制，这里用 FLUTTER_XCODE_ARCHS 收敛到
+          # 单一架构：Flutter 会把 FLUTTER_XCODE_ 前缀的环境变量透传给 xcodebuild，
+          # 而 release 构建时工具自身不传 ARCHS，所以这里不会被覆盖。
+          ASSETS_FILE="$(mktemp)"
+          FALLBACK=0
+          for ARCH in x86_64 arm64; do
+            case "$ARCH" in
+              x86_64) LABEL="x64" ;;
+              arm64)  LABEL="arm64" ;;
+            esac
+            echo "::group::macOS $LABEL ($ARCH)"
+            MODE="release"
+            # 换架构必须清掉上一次的 Xcode 产物，否则会复用到另一架构的 .app。
+            rm -rf build/macos
+            if ! FLUTTER_XCODE_ARCHS="$ARCH" FLUTTER_XCODE_ONLY_ACTIVE_ARCH=NO \
+                 flutter build macos --release --no-pub \
+                   --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
+              echo "::warning::macOS $LABEL release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
+              MODE="debug-fallback"
+              FALLBACK=1
+              # debug 构建的 xcodebuild destination 被 Flutter 固定为宿主架构，
+              # 交叉架构时再传 ARCHS 会与 destination 冲突；只有宿主架构与本包一致
+              # 时才允许兜底，否则宁可直接失败也不产出名不副实的包。
+              if [ "$ARCH" != "$(uname -m)" ]; then
+                echo "release 构建失败，且 $ARCH 与宿主架构 $(uname -m) 不同，debug 兜底不可用" >&2
+                exit 1
+              fi
+              rm -rf build/macos
+              FLUTTER_XCODE_ARCHS="$ARCH" FLUTTER_XCODE_ONLY_ACTIVE_ARCH=NO \
+                flutter build macos --debug --no-pub \
+                  --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+            fi
+
+            if [ "$MODE" = "release" ]; then CONFIG="Release"; SUFFIX=""; else CONFIG="Debug"; SUFFIX="-debug-fallback"; fi
+            PRODUCTS="build/macos/Build/Products/$CONFIG"
+            # PRODUCT_NAME 自批次 12 起为「词光 / Word Atlas」，不再叫
+            # word_atlas_desktop.app；按实际 *.app 发现，兼容两种命名。
+            APP="$(find "$PRODUCTS" -maxdepth 1 -type d -name '*.app' -print -quit)"
+            if [ -z "$APP" ] || [ ! -d "$APP" ]; then
+              echo "macOS $LABEL 构建产物缺失: $PRODUCTS/*.app" >&2
+              find "$PRODUCTS" -maxdepth 2 -type d -print >&2 || true
+              exit 1
+            fi
+
+            # 光看标签不够：必须用 lipo 读真实切片，否则用户会拿到名不副实的包。
+            BIN_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+            BIN="$APP/Contents/MacOS/$BIN_NAME"
+            ARCHS="$(lipo -archs "$BIN")"
+            echo "macOS $LABEL 主二进制架构: $ARCHS（期望 $ARCH）"
+            case " $ARCHS " in
+              *" $ARCH "*) ;;
+              *)
+                echo "架构校验失败：期望 $ARCH，实际 $ARCHS" >&2
+                exit 1
+                ;;
+            esac
+            if [ "$ARCH" = "arm64" ] && [ "${ARCHS#*x86_64}" != "$ARCHS" ]; then
+              echo "arm64 包仍含 x86_64 切片（$ARCHS），不是单独的 arm 包" >&2
+              exit 1
+            fi
+            if [ "$ARCH" = "x86_64" ] && [ "${ARCHS#*arm64}" != "$ARCHS" ]; then
+              echo "::warning::x64 包实际是通用二进制（$ARCHS），Intel 机器仍可运行"
+            fi
+
+            # 拖拽式安装：dmg 内放 Applications 软链，用户把 app 拖进去即可。
+            STAGE="$(mktemp -d)"
+            mkdir -p "$STAGE/$LABEL"
+            cp -R "$APP" "$STAGE/$LABEL/"
+            ln -s /Applications "$STAGE/$LABEL/Applications"
+            ASSET="word-atlas-macos-$VERSION-$LABEL${SUFFIX}.dmg"
+            rm -f "$ROOT/dist/$ASSET"
+            hdiutil create -volname "词光 Word Atlas Plus" \
+              -srcfolder "$STAGE/$LABEL" -ov -format UDZO "$ROOT/dist/$ASSET" >/dev/null
+            rm -rf "$STAGE"
+            printf 'asset=%s\n' "$ASSET" >> "$ASSETS_FILE"
+            echo "- macOS $LABEL: \`$ASSET\` (\`$MODE\`, unsigned)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::endgroup::"
+          done
           cd "$ROOT"
-          printf 'platform=macos\nmode=%s\nsigning=unsigned\n' "$MODE" > dist/macos.meta
-      - name: Package
-        shell: bash
-        run: |
-          set -euo pipefail
-          MODE="$(sed -n 's/^mode=//p' dist/macos.meta)"
-          if [ "$MODE" = "release" ]; then
-            CONFIG="Release"
-            SUFFIX=""
-          else
-            CONFIG="Debug"
-            SUFFIX="-debug-fallback"
-          fi
-          PRODUCTS="apps/desktop/build/macos/Build/Products/$CONFIG"
-          # PRODUCT_NAME 自批次 12 起为 "Word Atlas"，产物不再叫
-          # word_atlas_desktop.app；按实际 *.app 发现，兼容两种命名。
-          APP="$(find "$PRODUCTS" -maxdepth 1 -type d -name '*.app' -print -quit)"
-          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
-            echo "macOS 构建产物缺失: $PRODUCTS/*.app" >&2
-            find "$PRODUCTS" -maxdepth 2 -type d -print >&2 || true
-            exit 1
-          fi
-          echo "macOS app: $APP"
-          ASSET="word-atlas-macos-${{ needs.prepare.outputs.version }}${SUFFIX}.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$ASSET"
-          echo "asset=$ASSET" >> dist/macos.meta
-          echo "- macOS: \`$ASSET\` (\`$MODE\`, unsigned)" >> "$GITHUB_STEP_SUMMARY"
+          # 两个架构共用一份 meta；任一架构走了 debug 兜底就整体标记 debug-fallback。
+          MODE="release"
+          if [ "$FALLBACK" = "1" ]; then MODE="debug-fallback"; fi
+          { printf 'platform=macos\nmode=%s\nsigning=unsigned\n' "$MODE"; cat "$ASSETS_FILE"; } > dist/macos.meta
+          rm -f "$ASSETS_FILE"
+          ls -lh dist
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -308,7 +424,15 @@ jobs:
           set -euo pipefail
           cd dist
           ls -lh
-          sha256sum *.apk *.zip > SHA256SUMS.txt
+          # 附件形态：Windows exe 安装包、macOS 双架构 dmg、Android apk。
+          # 用显式列表而非通配冒号，缺哪类产物就直接报错而不是静默跳过。
+          shopt -s nullglob
+          files=( *.apk *.exe *.dmg )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "dist 下没有任何可发布产物" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Generate release notes
         shell: bash
@@ -333,5 +457,6 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/*.apk
-            dist/*.zip
+            dist/*.exe
+            dist/*.dmg
             dist/SHA256SUMS.txt
