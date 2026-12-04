@@ -6,13 +6,11 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'me_controller.dart';
 import 'reading_activity_section.dart';
-import 'settings/appearance_section.dart';
-import 'settings/data_section.dart';
-import 'settings/exam_section.dart';
-import 'settings/learning_section.dart';
+import 'settings/settings_widgets.dart';
+import 'settings_page.dart';
 
-/// ME-11：Me 页只保留统计、热力图、复习预测与各设置 section 的组合；
-/// 具体设置项分散在 lib/src/settings/ 下（外观/学习/考试/数据）。
+/// ME-11：Me 页只保留统计、热力图、复习预测与阅读活动，
+/// 设置项已拆到独立的 [SettingsPage]，通过底部入口全屏进入。
 @RoutePage()
 class MePage extends ConsumerWidget {
   const MePage({super.key});
@@ -114,13 +112,14 @@ class MePage extends ConsumerWidget {
             const SizedBox(height: 20),
             const ReadingActivitySection(),
             const SizedBox(height: 20),
-            AppearanceSection(),
-            const SizedBox(height: 8),
-            LearningSection(),
-            const SizedBox(height: 16),
-            ExamSection(),
-            const SizedBox(height: 16),
-            DataSection(),
+            Card(
+              child: SettingTile(
+                icon: Icons.settings,
+                title: t.me.settings,
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.router.push(const SettingsRoute()),
+              ),
+            ),
           ],
         ),
       ),

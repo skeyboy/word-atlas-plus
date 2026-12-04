@@ -64,6 +64,14 @@ class LearnRoute extends PageRouteInfo<void> {
   static PageInfo page = PageInfo(name, builder: (_) => const LearnPage());
 }
 
+/// 独立设置页（全屏，脱离 MainShell 根栈），深链 `/settings`。
+class SettingsRoute extends PageRouteInfo<void> {
+  const SettingsRoute() : super(name);
+
+  static const String name = 'Settings';
+  static PageInfo page = PageInfo(name, builder: (_) => const SettingsPage());
+}
+
 /// 书架独立入口（深链 `/books`）， BooksPage 自带 Scaffold / AppBar。
 class BooksRoute extends PageRouteInfo<void> {
   const BooksRoute() : super(name);

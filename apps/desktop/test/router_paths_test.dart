@@ -62,6 +62,18 @@ void main() {
     expect(matches!.last.path, '/learn');
   });
 
+  test('独立设置页 /settings 为根栈全屏路由', () {
+    final matches = router.matcher.match('/settings');
+    expect(matches, isNotNull);
+    expect(matches!.last.name, 'Settings');
+    expect(matches.last.path, '/settings');
+    expect(matches.last.children ?? const [], isEmpty,
+        reason: '设置页不能挂在 MainShell children 下');
+
+    final named = router.matcher.matchByRoute(const SettingsRoute());
+    expect(named?.stringMatch, '/settings');
+  });
+
   test('图鉴级别深链 /atlas?level=B1 携带 query 到子路由', () {
     final matches = router.matcher.match('/atlas?level=B1');
     expect(matches, isNotNull);

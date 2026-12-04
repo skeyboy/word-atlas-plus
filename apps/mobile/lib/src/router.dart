@@ -35,6 +35,8 @@ class AppRouter extends RootStackRouter {
       ],
     ),
     AutoRoute(page: LearnRoute.page, path: '/learn'),
+    // 独立设置页：作为根栈全屏页，不放进 MainShell children。
+    AutoRoute(page: SettingsRoute.page, path: '/settings', fullMatch: true),
     // 书架与章节的显式小写路径：应用内跳转由 args 传参，深链由 :id / :chapter
     // 回填，PageInfo.builder 对两种入口都做了兼容。
     AutoRoute(page: BooksRoute.page, path: '/books', fullMatch: true),

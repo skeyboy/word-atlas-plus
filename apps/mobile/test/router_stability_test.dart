@@ -429,6 +429,7 @@ void main() {
     expect(top, {
       'MainShell': '',
       'Learn': '/learn',
+      'Settings': '/settings',
       'Books': '/books',
       'BookDetail': '/books/:id',
       'Chapter': '/books/:id/chapter/:chapter',
