@@ -119,8 +119,22 @@ sha256sum -c SHA256SUMS.txt
 - **人工汇总部分**：仓库根目录 [`CHANGELOG.md`](../CHANGELOG.md) 记录每个版本「新增了什么 / 修复了什么」的可读摘要。
 - 工作流会把发布说明前 40 行写入 GitHub Actions 的 Step summary，便于在日志中直接核对本版内容与修复项。
 
+## 应用内更新
+
+设置页「检查更新」与每天首次启动各自触发检测：
+
+- 数据源为 GitHub Releases API（`/releases`，可识别 rc 预发布），资产 SHA256 优先取 `digest`，缺失时从同发布 `SHA256SUMS.txt` 回填；下载完成后再次校验，坏包立即删除。
+- 版本比较使用 `pub_semver`，忽略 build metadata；当前版本为 rc 时才纳入预发布，正式用户不会被推向 rc 包。
+- 每日检测只写设备本地 `shared_preferences`（`word-atlas:update:last-check` / `...:skipped-version`），不进备份、不跨设备迁移；「忽略此版本」仅对自动检测生效。
+- 平台动作由宿主实现：`feature_me` 只做检测、弹框与下载；PC/mobile 各自注册 `UpdateInstaller`/`UpdatePlatform`。
+  - Windows：Inno Setup `/VERYSILENT /NORESTART /CLOSEAPPLICATIONS`，UAC 不可绕过，完成后提示重启。
+  - macOS：不自动挂载/复制未签名 dmg，打开 Finder 后由用户右键打开并拖入 Applications（Gatekeeper）。
+  - Android：`REQUEST_INSTALL_PACKAGES` 是特殊权限，先检查/引导「安装未知应用」，再通过 `FileProvider` content URI 交给系统安装器。
+  - iOS：不能自行安装 IPA，只打开发布页 / App Store 引导。
+- 更新弹框正文使用可滚动 `SingleChildScrollView` + `ConstrainedBox(maxHeight)`，长 release notes 不会把操作按钮挤出屏幕；用户可选择更新、稍后或忽略版本。
+
 ## 已知边界
 
-- 不发布 iOS 包（本次需求仅 Windows / macOS / Android）。
+- 不发布 iOS 包（本次需求仅 Windows / macOS / Android）；iOS 端更新只做引导。
 - 真机五场景压测、iOS GUI 自动化不在 CI 内，仍按 `docs/verification.md` 的人工流程执行。
 - 主仓首次克隆需 `git clone --recurse-submodules`；CI 构建不依赖 `reference/word-atlas` 内容，但已保留 checkout full history 以便生成 release notes。

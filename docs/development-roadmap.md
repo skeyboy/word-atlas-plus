@@ -521,3 +521,16 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 
 **下一批候选**：Windows 安装包代码签名（EV 证书或 Azure Trusted Signing）与 macOS 公证（`notarytool`）以消除 SmartScreen / Gatekeeper 提示；dmg 增加背景图与窗口布局（`create-dmg`）；安装器加「开机自启」可选任务；仍待真机复跑 Android §8 / iOS §13。
 
+### §27 批次 19（2026-12-04，应用更新 / 设置拆分 / PC 快捷键）
+
+| 范围 | 问题/需求 | 状态 | 落地要点 |
+| --- | --- | --- | --- |
+| 设置 | 「设置」埋在「我的」里 | ✅ | 拆出独立 `SettingsPage`，两端新增 `/settings` 全屏路由；MePage 保留入口，auto_route 黄金表同步 |
+| 更新 | PC / mobile 各自更新逻辑 | ✅ | core 纯逻辑 + network GitHub Releases + storage 下载校验；宿主各自实现 `UpdateInstaller` |
+| 更新 | 设置入口与每日首次检测 | ✅ | 本地日期键去重，`force=true` 手动检测；弹框可滚动、可更新/稍后/忽略 |
+| 更新 | 平台权限与善后 | ✅ | Windows 静默安装提示重启；macOS 交 Gatekeeper；Android 特殊权限 + FileProvider；iOS 引导发布页 |
+| PC 快捷键 | 快捷键无效与平台文案混杂 | ✅ | 显式焦点修复同帧抢焦点；macOS ⌘ / Windows Ctrl 分平台绑定与文案，11 条单测 |
+| 验证 | — | ✅ | analyze 0 issue；核心/网络/双端相关 377 条通过；真机 GUI 流程待人工复核 |
+
+**下一批候选**：更新包签名校验从「完整性」升级为「来源认证」（代码签名/公证）；Android 前台下载通知与恢复；更新失败后的自动回滚；设置页搜索。
+

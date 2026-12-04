@@ -1403,3 +1403,27 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 - 同轮 macOS 失败是另一独立问题：`echo "... $ARCHS（期望 ...）"` 中 `$VAR` 紧跟全角字符，bash 把多字节字符吞进变量名，`set -u` 下报 `ARCHS? : unbound variable`；已由 `ce72c04` 统一改为 `${VAR}` 并在 `ci.yml` 加契约守卫，rc.7 的 macOS job 已通过。
 - 上述 Windows 修正当时只在工作树中、未纳入 rc.6/rc.7 的提交，故 CI 仍按旧脚本执行；须重新提交并打 rc.8 tag 才能验证。
 
+## 29. 2026-12-04 更新功能 / 设置拆分 / PC 快捷键
+
+#### 29.1 设置页拆分与路由
+- `SettingsPage`（`@RoutePage()`）从 `MePage` 拆出，包含外观 / 学习 / 考试 / 数据四块；「我的」页只保留统计、热力图、预测、阅读活动与设置入口。
+- 两端宿主在根路由栈新增 `Settings → /settings`（fullMatch，不进 MainShell children）；MePage 用 `context.router.push(const SettingsRoute())`，不使用 `pushPath`。
+- `router_paths_test.dart` 补 `/settings` 深链与无 children 断言；`router_stability_test.dart` 黄金路由表补 `Settings: /settings`；AppRouter 仍由 `appRouterProvider` 唯一提供。
+
+#### 29.2 应用内更新
+- core 新增纯逻辑：semver 比较（忽略 build metadata）、平台资产选择、SHA256SUMS 解析与校验、每日日期键门禁；`core/test/update_test.dart` 14 条通过。
+- network `GitHubUpdateSource` 走 `/releases` 而非 `/releases/latest`，支持 rc 预发布；digest 优先，缺失时拉 `SHA256SUMS.txt` 回填；`github_update_source_test.dart` 覆盖正式/预发布分流与校验值补齐。
+- storage：`LocalUpdatePreferences` 写设备本地键（不进备份），`DioUpdateDownloader` 下载到临时目录、校验失败即删。
+- 平台实现：Windows 静默 Inno Setup + 重启提示；macOS 打开 dmg 交 Gatekeeper；Android 特殊权限引导 + FileProvider 安装；iOS 仅打开发布页。
+- 弹框正文限制最大高度并可滚动，按钮固定在操作区；用户可更新、稍后、忽略此版本。
+
+#### 29.3 PC 快捷键
+- 根因：`FocusableActionDetector` 只靠 `autofocus`，子 tab 的 auto_route FocusScope 同帧抢焦点；Windows 上 Alt+数字会被窗口菜单助记键吃掉。
+- 修复：显式 `FocusNode` 首帧补 `requestFocus()`，平台化键位映射与展示文案抽成纯函数并单测；macOS `⌘1–5 / ⌘B`，Windows `Ctrl+1–5 / Ctrl+B`。
+- `apps/desktop/test/shortcuts_platform_test.dart` 11 条覆盖映射与真实按键触发；既有 `app_shell_smoke_test.dart` 2 条 Ctrl 用例通过。
+
+#### 29.4 本轮验证
+- `flutter analyze --no-pub` → No issues found。
+- 相关目录合计 377 条测试全绿；按 CI 14 目录逐包回归见本节末尾记录。
+- 未覆盖：Windows/macOS 安装器真实 GUI 流程、Android `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 真机跳转、iOS 商店审核，均需设备/账号人工验证。
+
