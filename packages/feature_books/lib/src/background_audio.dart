@@ -97,8 +97,30 @@ class BooksBackgroundAudio {
   Future<void>? _initFuture;
   BooksAudioHandler? _handler;
 
+  /// 尚未 init 完成时暂存的回调；init 成功后 attach，[unbind] 时清空。
+  /// 保证「首次播放前 bind」不会因 _handler == null 而丢回调。
+  BooksAudioHandlerCallbacks? _pendingCallbacks;
+
+  /// 仅测试用：替换真实的 AudioService.init，便于控制 init 完成时机。
+  Future<void> Function()? _initOverride;
+
   /// 已主动释放前台（idle / 划掉任务）后抑制迟到的状态发布。
   bool _released = false;
+
+  /// 仅测试用：把单例恢复初始状态，并可注入可控的 init 实现。
+  @visibleForTesting
+  void resetForTesting({Future<void> Function()? initOverride}) {
+    available = false;
+    _initFuture = null;
+    _handler = null;
+    _pendingCallbacks = null;
+    _released = false;
+    _initOverride = initOverride;
+  }
+
+  /// 仅测试用：当前媒体会话 handler（init 未完成时可能为 null）。
+  @visibleForTesting
+  BooksAudioHandler? get handlerForTesting => _handler;
 
   /// 初始化媒体会话；幂等（单 Future 缓存），异常静默降级。
   static Future<void> init() => instance._ensureInit();
@@ -120,9 +142,21 @@ class BooksBackgroundAudio {
     try {
       final handler =
           BooksAudioHandler(onTaskRemovedCallback: _handleTaskRemoved);
-      await AudioService.init(builder: () => handler, config: _config);
+      final override = _initOverride;
+      if (override != null) {
+        await override();
+      } else {
+        await AudioService.init(builder: () => handler, config: _config);
+      }
       _handler = handler;
       available = true;
+      // init 期间 bind 的回调在此时才补齐；若期间已 unbind 则 _pendingCallbacks
+      // 已被清空，迟到的 init 不会把已解绑的回调重新挂上。
+      final pending = _pendingCallbacks;
+      if (pending != null) {
+        handler.attach(pending);
+        _pendingCallbacks = null;
+      }
     } on Object {
       // 测试环境或平台不支持：静默降级，前台播放不受影响。
       available = false;
@@ -135,14 +169,27 @@ class BooksBackgroundAudio {
   }
 
   /// 注册引擎控制回调；重复 bind 覆盖旧回调。
+  ///
+  /// init 未完成时先暂存回调，待 [_init] 成功后 attach；init 已完成则立即
+  /// attach。不要用 `_handler?.attach` 在 await 之前取 handler —— 首次 bind
+  /// 时它仍为 null，会导致通知栏控件永远 no-op。
   void bind(BooksAudioHandlerCallbacks callbacks) {
     _released = false;
+    _pendingCallbacks = callbacks;
+    final handler = _handler;
+    if (handler != null) {
+      handler.attach(callbacks);
+      _pendingCallbacks = null;
+      return;
+    }
     unawaited(_ensureInit());
-    _handler?.attach(callbacks);
   }
 
   /// 解除回调绑定（引擎 dispose 时调用）。
+  ///
+  /// 同时清空暂存回调，避免 init 仍在进行时迟到的完成把已解绑回调挂回。
   void unbind() {
+    _pendingCallbacks = null;
     _handler?.detach();
   }
 
