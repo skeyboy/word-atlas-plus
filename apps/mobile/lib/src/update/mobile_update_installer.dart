@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:word_atlas_core/core.dart';
 
@@ -28,13 +27,24 @@ class MobileUpdateInstaller implements UpdateInstaller {
     }
 
     // REQUEST_INSTALL_PACKAGES 是特殊权限，不会弹系统运行时对话框：
-    // request() 在多数机型上直接返回 denied，必须先引导到「安装未知应用」设置页。
-    var status = await Permission.requestInstallPackages.status;
-    if (!status.isGranted) {
-      status = await Permission.requestInstallPackages.request();
+    // 只能查询状态并跳转本应用的「安装未知应用」设置页（原生实现，
+    // 不引 permission_handler——其 SDK 37 要求会破坏 CI 构建）。
+    bool? granted;
+    try {
+      granted = await _channel.invokeMethod<bool>('canRequestInstall');
+    } on PlatformException {
+      granted = null;
+    } on MissingPluginException {
+      granted = null;
     }
-    if (!status.isGranted) {
-      await openAppSettings();
+    if (granted != true) {
+      try {
+        await _channel.invokeMethod<void>('openInstallPermissionSettings');
+      } on PlatformException {
+        // 个别 ROM 不支持该 action 时退回发布页，让用户手动安装新版。
+        await openStore();
+        return UpdateInstallOutcome.openedStore;
+      }
       return UpdateInstallOutcome.needsPermission;
     }
 

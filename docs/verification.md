@@ -1427,3 +1427,9 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 - 相关目录合计 377 条测试全绿；按 CI 14 目录逐包回归见本节末尾记录。
 - 未覆盖：Windows/macOS 安装器真实 GUI 流程、Android `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 真机跳转、iOS 商店审核，均需设备/账号人工验证。
 
+#### 29.5 rc.8 打包复盘与 Android 修复
+- rc.8 Release run `47280658827`：Windows exe（含中文 Inno Setup 向导）与 macOS 双架构 dmg 构建成功；Android APK 失败，Release job 被跳过。
+- 根因：`permission_handler_android` 要求 Android SDK 37，CI 环境只有 36，`compileReleaseJavaWithJavac` 找不到 `android-37`。`47285610702` 是 CI（分析/测试）成功记录，不代表 APK 打包成功。
+- 修复：去掉 `permission_handler` 依赖，安装未知应用权限的查询/跳转改走已有 `word_atlas/update` MethodChannel 的原生 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（API < 26 退回全局安全设置）；FileProvider 安装流程不变。
+- 回归：`flutter analyze --no-pub apps/mobile` 无问题；移动端 23 条测试通过。Windows 本地复现 `android_file_picker` Kotlin 增量缓存文件锁问题（W: 盘环境，非本次代码引入），CI 需以 rc.9 Release run 结果为准。
+
