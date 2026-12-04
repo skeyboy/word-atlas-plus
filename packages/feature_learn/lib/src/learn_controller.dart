@@ -234,7 +234,22 @@ class LearnController extends _$LearnController {
         c: s.graded.values.where((g) => g != Rating.again).length,
       );
 
-  int _elapsed(LearnState s, DateTime now) => max(0, now.millisecondsSinceEpoch - s.startedAt);
+  /// 单题计时上限：后台挂起或时钟回拨后，离线时长不应计入评分与学习统计。
+  /// 90s 远高于 gradeFor 的最慢阈值（拼写 20s / 其他 9s），正常作答档位不变。
+  int _elapsed(LearnState s, DateTime now) =>
+      min(90_000, max(0, now.millisecondsSinceEpoch - s.startedAt));
+
+  /// 应用从后台回到前台时重置本题计时起点。
+  ///
+  /// 移动端锁屏/切后台期间 [LearnState.startedAt] 不会前进，若直接作答会把整段
+  /// 离线时间算进 gradeFor 与 DayStat.t，出现「答对却被判 hard」。未加载、
+  /// 已完成或题目未就绪时保持原状态不变。
+  void resyncClock() {
+    if (!ref.mounted) return;
+    final s = state.value;
+    if (state is! AsyncData || s == null || s.finished || s.step == null) return;
+    state = AsyncData(s.copyWith(startedAt: DateTime.now().millisecondsSinceEpoch));
+  }
 
   int _cappedSeconds(int ms) => min(90, max(0, (ms / 1000).round()));
 

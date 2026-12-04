@@ -17,16 +17,49 @@ import 'learn_controller.dart';
 import 'pending_learn_ids.dart';
 
 @RoutePage()
-class LearnPage extends ConsumerWidget {
+class LearnPage extends ConsumerStatefulWidget {
   const LearnPage({super.key, this.ids = ''});
 
   /// 逗号连接的词 id（auto_route 便于传参）；为空时恢复/新建今日会话。
   final String ids;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LearnPage> createState() => _LearnPageState();
+}
+
+class _LearnPageState extends ConsumerState<LearnPage>
+    with WidgetsBindingObserver {
+  /// 当前使用的 provider key，build 时同步更新，生命周期回调直接复用。
+  String? _learnKey;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    // removeObserver 已在 dispose 中执行，mounted 额外防止卸载后回调误触发。
+    if (!mounted || lifecycle != AppLifecycleState.resumed) return;
+    final key = _learnKey;
+    if (key == null) return;
+    ref.read(learnControllerProvider(key).notifier).resyncClock();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
-    final key = ids.isNotEmpty ? ids : ref.watch(pendingLearnIdsProvider);
+    final key = widget.ids.isNotEmpty
+        ? widget.ids
+        : ref.watch(pendingLearnIdsProvider);
+    _learnKey = key;
     final async = ref.watch(learnControllerProvider(key));
     // 只有真正从既有会话的中途恢复才叫「继续学习」；
     // 「再学 5 个新词」虽然 ids 为空，但会话是新开的。
