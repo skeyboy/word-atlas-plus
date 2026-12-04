@@ -1,12 +1,18 @@
 /// 星图手势纯逻辑层（GAL-02）。
 ///
 /// 不依赖 Flutter，可独立单测：角度归一化、缩放钳制、围绕焦点缩放、
-/// 命中反变换，以及「拖拽 / 捏合 / 点击」的手势识别状态机。
+/// 双指平移、命中反变换，以及「拖拽 / 捏合 / 点击」的手势识别状态机
+/// 与触控板 PointerPanZoom 增量跟踪。
 library;
 
 import 'dart:math' as math;
 
 /// 缩放范围。
+///
+/// 下限 0.8：话题标签绘制为 11px，0.8× 后不足 9px，窄屏上已经不可读；
+/// 上限 3.0：话题簇沿半径 0.30 的椭圆分布，3× 时相邻簇的屏幕间距已超过
+/// 一个视口，继续放大只是把孤星推远、不再带来更多上下文。HUD 的 1.3 步进
+/// 与「随机已学」的 1.4 聚焦下限都以这一区间为前提标定。
 const double kGalaxyMinScale = 0.8;
 const double kGalaxyMaxScale = 3.0;
 
@@ -63,21 +69,19 @@ class GalaxyTransform {
   final double panX;
   final double panY;
 
-  bool get isIdentity =>
-      rotation == 0 && scale == 1 && panX == 0 && panY == 0;
+  bool get isIdentity => rotation == 0 && scale == 1 && panX == 0 && panY == 0;
 
   GalaxyTransform copyWith({
     double? rotation,
     double? scale,
     double? panX,
     double? panY,
-  }) =>
-      GalaxyTransform(
-        rotation: rotation ?? this.rotation,
-        scale: scale ?? this.scale,
-        panX: panX ?? this.panX,
-        panY: panY ?? this.panY,
-      );
+  }) => GalaxyTransform(
+    rotation: rotation ?? this.rotation,
+    scale: scale ?? this.scale,
+    panX: panX ?? this.panX,
+    panY: panY ?? this.panY,
+  );
 
   /// 增量旋转（自动归一化）。
   GalaxyTransform rotatedBy(double delta) =>
@@ -109,12 +113,33 @@ class GalaxyTransform {
     double deltaY, {
     required double focalDx,
     required double focalDy,
-  }) =>
-      zoomedBy(
-        math.exp(-deltaY * kGalaxyWheelZoomPerDelta),
-        focalDx: focalDx,
-        focalDy: focalDy,
-      );
+  }) => zoomedBy(
+    math.exp(-deltaY * kGalaxyWheelZoomPerDelta),
+    focalDx: focalDx,
+    focalDy: focalDy,
+  );
+
+  /// 平移：pan 定义在屏幕空间（旋转/缩放之后叠加），故直接加上屏幕位移。
+  GalaxyTransform pannedBy(double dx, double dy) =>
+      dx == 0 && dy == 0 ? this : copyWith(panX: panX + dx, panY: panY + dy);
+
+  /// 双指捏合 + 双指平移的合成增量。
+  ///
+  /// 两条手指同时张开与拖动时，焦点从 f 移到 f'（fRel = f - 画布中心），
+  /// 该帧的增量是「先整体平移 Δ = f' - f，再围绕**新**焦点缩放」：
+  /// pan' = fRel' - k·(fRel - pan)，即缩放前位于 f 下的画布点缩放后落在 f'，
+  /// 两指之间的星点跟手。若只调用 `zoomedBy(k, focal: f')`，平移项会丢掉
+  /// k·Δ，画面会滞后于手指。
+  GalaxyTransform pinchedBy(
+    double factor, {
+    required double focalDx,
+    required double focalDy,
+    double panDx = 0,
+    double panDy = 0,
+  }) {
+    final panned = pannedBy(panDx, panDy);
+    return panned.zoomedBy(factor, focalDx: focalDx, focalDy: focalDy);
+  }
 
   /// 命中反变换：屏幕坐标 → 画布（星点原始）坐标。
   ///
@@ -159,6 +184,8 @@ class GalaxyGestureDelta {
   const GalaxyGestureDelta({
     this.rotationDelta = 0,
     this.zoomFactor = 1,
+    this.panDx = 0,
+    this.panDy = 0,
     required this.focalX,
     required this.focalY,
   });
@@ -169,12 +196,17 @@ class GalaxyGestureDelta {
   /// 本帧缩放因子（1 表示不缩放）。
   final double zoomFactor;
 
+  /// 本帧焦点位移（屏幕像素），双指整体拖动时非零。
+  final double panDx;
+  final double panDy;
+
   /// 手势焦点（组件本地坐标），用于围绕焦点缩放。
   final double focalX;
   final double focalY;
 
   bool get rotates => rotationDelta != 0;
   bool get zooms => zoomFactor != 1;
+  bool get pans => panDx != 0 || panDy != 0;
 }
 
 /// 手势识别状态机（纯逻辑）：
@@ -188,6 +220,10 @@ class GalaxyGestureRecognizer {
   final _pointers = <int, ({double x, double y, int ts})>{};
   double _moved = 0;
   double _pinchDist = 0;
+
+  /// 上一帧两指中点（组件本地坐标）：两指整体拖动时产生平移增量。
+  double _pinchFocalX = 0;
+  double _pinchFocalY = 0;
   bool _pinched = false;
   double _rotationVelocity = 0;
 
@@ -203,7 +239,12 @@ class GalaxyGestureRecognizer {
   double get rotationVelocity => _rotationVelocity;
 
   /// 手指按下。([x], [y]) 为组件本地坐标，[timestampMs] 为事件时间戳。
-  void down(int pointer, {required double x, required double y, required int timestampMs}) {
+  void down(
+    int pointer, {
+    required double x,
+    required double y,
+    required int timestampMs,
+  }) {
     _pointers[pointer] = (x: x, y: y, ts: timestampMs);
     if (_pointers.length == 1) {
       _phase = GalaxyGesturePhase.rotating;
@@ -214,6 +255,9 @@ class GalaxyGestureRecognizer {
       _phase = GalaxyGesturePhase.pinching;
       _pinched = true;
       _pinchDist = _distance();
+      final focal = _focal();
+      _pinchFocalX = focal.dx;
+      _pinchFocalY = focal.dy;
       // 捏合属于拖拽范畴，杜绝 pinch 后误触点击。
       _moved = kGalaxyDragThresholdPx + 1;
       _rotationVelocity = 0;
@@ -221,7 +265,12 @@ class GalaxyGestureRecognizer {
   }
 
   /// 手指移动；返回需应用的增量，指针不存在或无操作时返回 null。
-  GalaxyGestureDelta? move(int pointer, {required double x, required double y, required int timestampMs}) {
+  GalaxyGestureDelta? move(
+    int pointer, {
+    required double x,
+    required double y,
+    required int timestampMs,
+  }) {
     final prev = _pointers[pointer];
     if (prev == null) return null;
     _pointers[pointer] = (x: x, y: y, ts: timestampMs);
@@ -230,11 +279,17 @@ class GalaxyGestureRecognizer {
       final newDist = _distance();
       final factor = _pinchDist > 0 ? newDist / _pinchDist : 1.0;
       _pinchDist = newDist;
-      final pts = _pointers.values.toList(growable: false);
+      final focal = _focal();
+      final panDx = focal.dx - _pinchFocalX;
+      final panDy = focal.dy - _pinchFocalY;
+      _pinchFocalX = focal.dx;
+      _pinchFocalY = focal.dy;
       return GalaxyGestureDelta(
         zoomFactor: factor,
-        focalX: (pts[0].x + pts[1].x) / 2,
-        focalY: (pts[0].y + pts[1].y) / 2,
+        panDx: panDx,
+        panDy: panDy,
+        focalX: focal.dx,
+        focalY: focal.dy,
       );
     }
     if (_phase == GalaxyGesturePhase.rotating && _pointers.length == 1) {
@@ -248,18 +303,15 @@ class GalaxyGestureRecognizer {
         // 指数平滑，抑制采样抖动。
         _rotationVelocity = _rotationVelocity * 0.6 + v * 0.4;
       }
-      return GalaxyGestureDelta(
-        rotationDelta: dRot,
-        focalX: x,
-        focalY: y,
-      );
+      return GalaxyGestureDelta(rotationDelta: dRot, focalX: x, focalY: y);
     }
     return null;
   }
 
   /// 手指抬起；返回是否构成一次点击（未拖拽、未捏合、单指旋转阶段）。
   bool up(int pointer) {
-    final tapLike = _phase == GalaxyGesturePhase.rotating &&
+    final tapLike =
+        _phase == GalaxyGesturePhase.rotating &&
         _moved <= kGalaxyDragThresholdPx &&
         !_pinched;
     _pointers.remove(pointer);
@@ -288,4 +340,36 @@ class GalaxyGestureRecognizer {
     final dy = pts[0].y - pts[1].y;
     return math.sqrt(dx * dx + dy * dy);
   }
+
+  /// 当前两指中点。
+  ({double dx, double dy}) _focal() {
+    final pts = _pointers.values.toList(growable: false);
+    if (pts.length < 2) return (dx: 0, dy: 0);
+    return (dx: (pts[0].x + pts[1].x) / 2, dy: (pts[0].y + pts[1].y) / 2);
+  }
+}
+
+/// 触控板 PointerPanZoom* 序列的增量跟踪（桌面双指捏合 / 双指拖动）。
+///
+/// [scale] 是自手势开始起的累计缩放，[panDx]/[panDy] 是单帧平移增量；
+/// 首帧没有基准，缩放因子取 1（只吃平移，避免起手跳变）。
+class GalaxyPanZoomTracker {
+  double? _lastScale;
+
+  void start(double scale) => _lastScale = scale;
+
+  ({double zoomFactor, double panDx, double panDy}) update({
+    required double scale,
+    double panDx = 0,
+    double panDy = 0,
+  }) {
+    final last = _lastScale;
+    _lastScale = scale;
+    final factor = (last == null || last <= 0 || scale <= 0)
+        ? 1.0
+        : scale / last;
+    return (zoomFactor: factor, panDx: panDx, panDy: panDy);
+  }
+
+  void end() => _lastScale = null;
 }

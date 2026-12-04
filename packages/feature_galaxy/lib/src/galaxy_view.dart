@@ -417,8 +417,8 @@ class _GalaxyViewState extends ConsumerState<GalaxyView> {
   }
 }
 
-/// 有状态画布：手势状态机（拖拽旋转 / pinch+wheel 缩放 / 两段式点击 /
-/// dwell 与长按选中 / 双击空白回到全景）+ 慢速呼吸动画。
+/// 有状态画布：手势状态机（拖拽旋转 / pinch 缩放与双指平移 / 滚轮与
+/// 触控板缩放 / 两段式点击 / dwell 与长按选中 / 双击空白回到全景）+ 慢速呼吸动画。
 ///
 /// 手势期间只更新 [_transform] / [_selectedId] 两个 ValueNotifier，
 /// 经 [CustomPaint.repaint] 直接触发重绘，不重建组件树。
@@ -472,6 +472,9 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
   bool _sharing = false;
 
   final GalaxyGestureRecognizer _gesture = GalaxyGestureRecognizer();
+
+  /// 触控板 PointerPanZoom* 序列（桌面双指捏合 / 双指拖动）。
+  final GalaxyPanZoomTracker _panZoom = GalaxyPanZoomTracker();
 
   Size _size = Size.zero;
   bool _disableAnimations = false;
@@ -559,6 +562,9 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
                   onPointerUp: _onPointerUp,
                   onPointerCancel: (_) => _onGestureCancel(),
                   onPointerSignal: _onPointerSignal,
+                  onPointerPanZoomStart: _onPanZoomStart,
+                  onPointerPanZoomUpdate: _onPanZoomUpdate,
+                  onPointerPanZoomEnd: (_) => _panZoom.end(),
                   child: RepaintBoundary(
                     key: _canvasKey,
                     child: CustomPaint(
@@ -934,10 +940,12 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
     if (_gesture.isDrag) _cancelLongPress();
     if (delta == null) return;
     var next = _transform.value;
-    if (delta.zooms) {
+    if (delta.zooms || delta.pans) {
       final c = _center;
-      next = next.zoomedBy(
+      next = next.pinchedBy(
         delta.zoomFactor,
+        panDx: delta.panDx,
+        panDy: delta.panDy,
         focalDx: delta.focalX - c.dx,
         focalDy: delta.focalY - c.dy,
       );
@@ -974,6 +982,33 @@ class _GalaxyCanvasState extends State<_GalaxyCanvas>
       focalDx: event.localPosition.dx - c.dx,
       focalDy: event.localPosition.dy - c.dy,
     );
+  }
+
+  /// 触控板捏合 / 双指拖动（macOS 触控板映射为 PointerPanZoom*）。
+  ///
+  /// Start 事件没有 scale 字段，手势起点按累计基准 1 起算。
+  void _onPanZoomStart(PointerPanZoomStartEvent event) {
+    _stopInertia();
+    _hudAnim.stop();
+    _cancelLongPress();
+    _panZoom.start(1);
+  }
+
+  void _onPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    final d = _panZoom.update(
+      scale: event.scale,
+      panDx: event.panDelta.dx,
+      panDy: event.panDelta.dy,
+    );
+    final c = _center;
+    final next = _transform.value.pinchedBy(
+      d.zoomFactor,
+      panDx: d.panDx,
+      panDy: d.panDy,
+      focalDx: event.localPosition.dx - c.dx,
+      focalDy: event.localPosition.dy - c.dy,
+    );
+    if (next != _transform.value) _transform.value = next;
   }
 
   /// 桌面 hover：600ms dwell 选中星点（不打开词卡）。

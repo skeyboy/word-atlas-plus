@@ -9,10 +9,19 @@ void main() {
     test('归一化到 -pi..pi', () {
       expect(galaxyNormalizeAngle(0), 0);
       expect(galaxyNormalizeAngle(math.pi), closeTo(math.pi, 1e-9));
-      expect(galaxyNormalizeAngle(3 * math.pi / 2), closeTo(-math.pi / 2, 1e-9));
-      expect(galaxyNormalizeAngle(-3 * math.pi / 2), closeTo(math.pi / 2, 1e-9));
+      expect(
+        galaxyNormalizeAngle(3 * math.pi / 2),
+        closeTo(-math.pi / 2, 1e-9),
+      );
+      expect(
+        galaxyNormalizeAngle(-3 * math.pi / 2),
+        closeTo(math.pi / 2, 1e-9),
+      );
       expect(galaxyNormalizeAngle(4 * math.pi), closeTo(0, 1e-9));
-      expect(galaxyNormalizeAngle(math.pi + 0.1), closeTo(-math.pi + 0.1, 1e-9));
+      expect(
+        galaxyNormalizeAngle(math.pi + 0.1),
+        closeTo(-math.pi + 0.1, 1e-9),
+      );
     });
   });
 
@@ -102,8 +111,18 @@ void main() {
           .zoomedBy(1.4, focalDx: 30, focalDy: 10);
       final after = before.zoomedBy(1.6, focalDx: fDx, focalDy: fDy);
       // 焦点的画布坐标在缩放前后应一致。
-      final c1 = before.screenToCanvas(sx: cx + fDx, sy: cy + fDy, cx: cx, cy: cy);
-      final c2 = after.screenToCanvas(sx: cx + fDx, sy: cy + fDy, cx: cx, cy: cy);
+      final c1 = before.screenToCanvas(
+        sx: cx + fDx,
+        sy: cy + fDy,
+        cx: cx,
+        cy: cy,
+      );
+      final c2 = after.screenToCanvas(
+        sx: cx + fDx,
+        sy: cy + fDy,
+        cx: cx,
+        cy: cy,
+      );
       expect(c2.x, closeTo(c1.x, 1e-9));
       expect(c2.y, closeTo(c1.y, 1e-9));
     });
@@ -199,6 +218,212 @@ void main() {
       r.cancel();
       expect(r.phase, GalaxyGesturePhase.idle);
       expect(r.up(1), isFalse);
+    });
+  });
+
+  group('双指平移（pannedBy / pinchedBy）', () {
+    test('纯拖动不改缩放与旋转，只累加屏幕平移', () {
+      const tr = GalaxyTransform(rotation: 0.4, scale: 1.7, panX: 12, panY: -8);
+      final next = tr.pinchedBy(
+        1,
+        panDx: 30,
+        panDy: -20,
+        focalDx: 100,
+        focalDy: 50,
+      );
+      expect(next.scale, 1.7);
+      expect(next.rotation, 0.4);
+      expect(next.panX, 42);
+      expect(next.panY, -28);
+    });
+
+    test('缩放 + 平移同时发生时，原焦点下的画布点跟到新焦点', () {
+      const cx = 400.0;
+      const cy = 300.0;
+      // 旧焦点在屏幕 (cx+80, cy-40)，两指向右下拖 (dx=25, dy=15) 同时张开 1.6×。
+      const fDx = 80.0;
+      const fDy = -40.0;
+      const dx = 25.0;
+      const dy = 15.0;
+      final before = const GalaxyTransform(
+        rotation: 0.9,
+        scale: 1.1,
+        panX: 18,
+        panY: -6,
+      );
+      final after = before.pinchedBy(
+        1.6,
+        panDx: dx,
+        panDy: dy,
+        focalDx: fDx + dx,
+        focalDy: fDy + dy,
+      );
+      final q1 = before.screenToCanvas(
+        sx: cx + fDx,
+        sy: cy + fDy,
+        cx: cx,
+        cy: cy,
+      );
+      final q2 = after.screenToCanvas(
+        sx: cx + fDx + dx,
+        sy: cy + fDy + dy,
+        cx: cx,
+        cy: cy,
+      );
+      expect(after.scale, closeTo(1.1 * 1.6, 1e-12));
+      expect(q2.x, closeTo(q1.x, 1e-9));
+      expect(q2.y, closeTo(q1.y, 1e-9));
+    });
+
+    test('到达缩放上限后仍可双指平移（平移不被钳制吃掉）', () {
+      const tr = GalaxyTransform(scale: kGalaxyMaxScale, panX: 10);
+      final next = tr.pinchedBy(2, panDx: 40, panDy: 0, focalDx: 0, focalDy: 0);
+      expect(next.scale, kGalaxyMaxScale);
+      expect(next.panX, 50);
+    });
+  });
+
+  group('变换下的命中：2.5× + 平移 + 旋转', () {
+    // 正向变换与 painter 一致：screen = 中心 + pan + R·scale·(p - 中心)。
+    ({double x, double y}) screenOf(
+      GalaxyTransform tr,
+      double px,
+      double py, {
+      required double cx,
+      required double cy,
+    }) {
+      final dx = px - cx;
+      final dy = py - cy;
+      final c = math.cos(tr.rotation);
+      final s = math.sin(tr.rotation);
+      return (
+        x: cx + tr.panX + tr.scale * (dx * c - dy * s),
+        y: cy + tr.panY + tr.scale * (dx * s + dy * c),
+      );
+    }
+
+    const cx = 400.0;
+    const cy = 300.0;
+    // 视口 800×600，一颗星在归一化 (0.62, 0.41)。
+    const starPx = 0.62 * 800;
+    const starPy = 0.41 * 600;
+
+    test('缩放到 2.5× 并平移后，星点反变换回原画布坐标', () {
+      final tr = const GalaxyTransform()
+          .rotatedBy(0.35)
+          .zoomedBy(2.5, focalDx: 140, focalDy: -60)
+          .pannedBy(52, -37);
+      expect(tr.scale, 2.5);
+      final screen = screenOf(tr, starPx, starPy, cx: cx, cy: cy);
+      // 屏幕位置确实被变换挪走了，不是原地。
+      expect(screen.x, isNot(closeTo(starPx, 1)));
+      expect(screen.y, isNot(closeTo(starPy, 1)));
+      final back = tr.screenToCanvas(
+        sx: screen.x,
+        sy: screen.y,
+        cx: cx,
+        cy: cy,
+      );
+      expect(back.x, closeTo(starPx, 1e-9));
+      expect(back.y, closeTo(starPy, 1e-9));
+    });
+
+    test('命中半径按屏幕像素恒定：中心命中、16.5px 外不命中', () {
+      final tr = const GalaxyTransform()
+          .rotatedBy(0.35)
+          .zoomedBy(2.5, focalDx: 140, focalDy: -60)
+          .pannedBy(52, -37);
+      final screen = screenOf(tr, starPx, starPy, cx: cx, cy: cy);
+      final onStar = tr.screenToCanvas(
+        sx: screen.x,
+        sy: screen.y,
+        cx: cx,
+        cy: cy,
+      );
+      final d0 = math.sqrt(
+        math.pow(starPx - onStar.x, 2) + math.pow(starPy - onStar.y, 2),
+      );
+      expect(d0, lessThan(1e-9));
+      // 命中半径在屏幕空间恒定 16px，等价于画布空间 16 / scale。
+      final off = tr.screenToCanvas(
+        sx: screen.x + 16.5,
+        sy: screen.y,
+        cx: cx,
+        cy: cy,
+      );
+      final d1 = math.sqrt(
+        math.pow(starPx - off.x, 2) + math.pow(starPy - off.y, 2),
+      );
+      expect(d1, greaterThan(16 / tr.scale));
+    });
+  });
+
+  group('GalaxyGestureRecognizer 双指平移', () {
+    test('两指同向拖动：整段手势等价于纯平移（逐帧合成不漂移）', () {
+      final r = GalaxyGestureRecognizer();
+      r.down(1, x: 100, y: 100, timestampMs: 0);
+      r.down(2, x: 200, y: 100, timestampMs: 0);
+      // 两指同时右移 10、下移 5（一帧内的真实指移幅度）；
+      // 事件逐指到达，中间帧间距会短暂变化。
+      final d1 = r.move(1, x: 110, y: 105, timestampMs: 16)!;
+      final d2 = r.move(2, x: 210, y: 105, timestampMs: 32)!;
+      expect(d1.panDx, 5);
+      expect(d1.panDy, 2.5);
+      expect(d2.panDx, 5);
+      expect(d2.panDy, 2.5);
+      // 把增量逐帧合成：中间帧的缩放必须完全抵消，终态是纯平移。
+      var tr = const GalaxyTransform();
+      for (final d in [d1, d2]) {
+        tr = tr.pinchedBy(
+          d.zoomFactor,
+          panDx: d.panDx,
+          panDy: d.panDy,
+          focalDx: d.focalX - 300,
+          focalDy: d.focalY - 300,
+        );
+      }
+      expect(tr.scale, closeTo(1, 1e-12));
+      expect(tr.panX, closeTo(10, 1e-9));
+      expect(tr.panY, closeTo(5, 1e-9));
+      // 双指手势不旋转，也不触发点击。
+      expect(d1.rotates || d2.rotates, isFalse);
+      expect(r.up(1), isFalse);
+      expect(r.up(2), isFalse);
+    });
+
+    test('两指反向张开：缩放因子与中点位移同时给出', () {
+      final r = GalaxyGestureRecognizer();
+      r.down(1, x: 100, y: 100, timestampMs: 0);
+      r.down(2, x: 200, y: 100, timestampMs: 0);
+      // 左指左移 20：间距 100 → 120，中点 150 → 140。
+      final d1 = r.move(1, x: 80, y: 100, timestampMs: 16)!;
+      expect(d1.zoomFactor, closeTo(1.2, 1e-9));
+      expect(d1.panDx, closeTo(-10, 1e-9));
+      expect(d1.focalX, closeTo(140, 1e-9));
+      // 右指右移 20：间距 120 → 140，中点 140 → 150。
+      final d2 = r.move(2, x: 220, y: 100, timestampMs: 32)!;
+      expect(d2.zoomFactor, closeTo(140 / 120, 1e-9));
+      expect(d2.panDx, closeTo(10, 1e-9));
+      expect(d2.focalX, closeTo(150, 1e-9));
+    });
+  });
+
+  group('GalaxyPanZoomTracker 触控板增量', () {
+    test('累计 scale 换算为逐帧因子，panDelta 原样透传', () {
+      final t = GalaxyPanZoomTracker();
+      t.start(1);
+      final a = t.update(scale: 1, panDx: 12, panDy: -4);
+      expect(a.zoomFactor, 1);
+      expect(a.panDx, 12);
+      expect(a.panDy, -4);
+      final b = t.update(scale: 1.5, panDx: 6);
+      expect(b.zoomFactor, closeTo(1.5, 1e-12));
+      expect(b.panDx, 6);
+      final c = t.update(scale: 1.5);
+      expect(c.zoomFactor, 1);
+      t.end();
+      // 重新开始：首帧不缩放，避免残留基准造成跳变。
+      expect(t.update(scale: 2.7).zoomFactor, 1);
     });
   });
 }
