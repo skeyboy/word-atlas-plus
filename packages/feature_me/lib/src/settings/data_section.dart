@@ -175,6 +175,7 @@ class DataSection extends ConsumerWidget {
       if (!saved || !context.mounted) return;
       _showTip(context, t.me.backupSaved);
     } catch (_) {
+      if (!context.mounted) return;
       _showTip(context, t.me.backupSaveFailed, error: true);
     }
   }
@@ -216,6 +217,7 @@ class DataSection extends ConsumerWidget {
               ),
       );
     } catch (_) {
+      if (!context.mounted) return;
       _showTip(context, t.me.backupSaveFailed, error: true);
     }
   }
@@ -244,7 +246,7 @@ class DataSection extends ConsumerWidget {
     try {
       final picker = appLocator<BackupFilePicker>();
       final content = await picker.pickJson();
-      if (content == null) return;
+      if (content == null || !context.mounted) return;
       if (isBackupTooLarge(utf8.encode(content).length)) {
         _showTip(context, t.me.backupTooLarge, error: true);
         return;
@@ -278,6 +280,7 @@ class DataSection extends ConsumerWidget {
             );
             return;
           case BackupImportDecision.reject:
+            if (!context.mounted) return;
             _showTip(context, t.me.backupInvalid, error: true);
             return;
           case BackupImportDecision.proceed:
@@ -330,6 +333,7 @@ class DataSection extends ConsumerWidget {
         error: count < 0,
       );
     } catch (_) {
+      if (!context.mounted) return;
       _showTip(context, t.me.backupSaveFailed, error: true);
     }
   }
@@ -452,8 +456,10 @@ class DataSection extends ConsumerWidget {
     if (ok != true || !context.mounted) return;
     try {
       await ref.read(meActionsProvider.notifier).reset();
+      if (!context.mounted) return;
       _showTip(context, t.me.cleared);
     } catch (e) {
+      if (!context.mounted) return;
       _showTip(context, '清除失败：$e', error: true);
     }
   }

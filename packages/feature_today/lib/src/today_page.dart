@@ -11,8 +11,10 @@ import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'atlas_navigation.dart';
+import 'exam_banner_data.dart';
 import 'mistake_stats.dart';
 import 'today_controller.dart';
+import 'today_logic.dart';
 import 'today_prefetch.dart';
 import 'topic_tiles.dart';
 import 'widgets/exam_banner.dart';
@@ -33,9 +35,52 @@ class TodayPage extends ConsumerStatefulWidget {
   ConsumerState<TodayPage> createState() => _TodayPageState();
 }
 
-class _TodayPageState extends ConsumerState<TodayPage> {
+class _TodayPageState extends ConsumerState<TodayPage>
+    with WidgetsBindingObserver {
   /// 缩略图预热只在页面生命周期内触发一次，避免每次 rebuild 重复预热。
   bool _thumbnailsWarmed = false;
+
+  /// 页面创建/上次 resumed 时的日期键；resumed 时与当前日期比较以识别跨零点。
+  String? _dayKey;
+
+  /// 问候语基准时间：同天 resumed 也更新，用于时段切换时不等待分钟定时器。
+  DateTime _greetingNow = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final now = todayClock();
+    _dayKey = dayKeyOf(now);
+    _greetingNow = now;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    _onResumed();
+  }
+
+  /// 回到前台：同天只刷新问候语，跨天则失效所有按「今天」计算的 provider。
+  void _onResumed() {
+    final now = todayClock();
+    final key = dayKeyOf(now);
+    final crossedDay = _dayKey != null && _dayKey != key;
+    _dayKey = key;
+    if (!mounted) return;
+    setState(() => _greetingNow = now);
+    if (!crossedDay) return;
+    ref.invalidate(todayNowProvider);
+    ref.invalidate(todayControllerProvider);
+    // 考试横幅按「今天」反推每日新词，必须与今日计划同一口径。
+    ref.invalidate(examPlanDataProvider);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,6 +122,9 @@ class _TodayPageState extends ConsumerState<TodayPage> {
           return ContentWidth(
             child: RefreshIndicator(
               onRefresh: () async {
+                // 下拉刷新也取一次最新时间，避免跨零点后仍用旧日期重算。
+                if (mounted) setState(() => _greetingNow = todayClock());
+                ref.invalidate(todayNowProvider);
                 ref.invalidate(todayControllerProvider);
                 // 路线面板按级别双进度消费一次性 progressStream，需同步失效。
                 ref.invalidate(progressStreamProvider);
@@ -90,7 +138,7 @@ class _TodayPageState extends ConsumerState<TodayPage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
                 children: [
-                  const GreetingHeader(),
+                  GreetingHeader(now: _greetingNow),
                   const SizedBox(height: 18),
                   JourneyCard(
                     state: s,

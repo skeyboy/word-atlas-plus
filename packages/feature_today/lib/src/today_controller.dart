@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:word_atlas_core/core.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
@@ -6,6 +7,16 @@ import 'mistake_stats.dart';
 import 'today_logic.dart';
 
 part 'today_controller.g.dart';
+
+/// 今日页统一时钟：生产恒为 [DateTime.now]，测试可临时替换以模拟跨零点。
+///
+/// 页面在 `resumed` 检测到日期键变化时会失效 [todayNowProvider]，
+/// 因此同一天内各区块读到的是同一个基准时间，跨天后一起重算。
+DateTime Function() todayClock = DateTime.now;
+
+/// 今日计算的基准时间。普通 Provider 会缓存到手动失效为止，
+/// 这正是「同日稳定、跨天刷新」需要的语义。
+final todayNowProvider = Provider<DateTime>((ref) => todayClock());
 
 /// 今日计划状态：计划由 core 的 [StudySessionService] 统一生成，
 /// 并暴露未完成会话信息以支持断点续学。
@@ -95,7 +106,7 @@ class TodayController extends _$TodayController {
     final refs = await source.loadWordRefs();
     final progress = store.progress;
     final settings = store.settings;
-    final now = DateTime.now();
+    final now = ref.watch(todayNowProvider);
     final service = StudySessionService(refs, fsrs: fsrs);
 
     final plan = service.todayPlan(
