@@ -187,6 +187,29 @@ flutter build apk --release --no-pub --dart-define=CONTENT_LICENSE=granted   # �
 
 ---
 
+## 10-A. 原版书后台朗读（增测：用户新报场景，2026-12-04 下午追加）
+
+> 单独成节，不并入 DEF-01/DEF-02。设备：真机 Android 16，包同 §1（sha256 9a9c0982…）。判据口径：句序号（uiautomator「朗读控制 · 第 N 句」）× `dumpsys media_session` PlaybackState × `dumpsys activity services` FGS × logcat。
+
+| # | 场景 | 切后台前 | 后台期间 media_session / FGS | 回前台句序号 | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| A | 英文朗读，Home 后台 **3 min 不锁屏**（13:35:58 HOME） | 第 5 句 PLAYING pos=22000 | 13:38:22（+2.4min）`PLAYING` `isForeground=true`；13:39:22 起 `PAUSED pos=32509`（章末）FGS 退出 | **第 46 句**（章末自然暂停） | **后台继续播放**：5→46 连续推进至整章播完 |
+| B | 英文朗读，Home + **锁屏 3 min**（13:45:12 锁屏） | 第 5 句 PLAYING pos=16100 | 13:47:08（+2min）`PLAYING` `isForeground=true` 唤醒锁 ACQ `Dozing`；13:48:09 起 `PAUSED pos=32481`（章末） | **第 46 句** | **后台继续播放**：锁屏下完整播完一章 |
+| C-A | **中文（译文）朗读**，Home 后台 3 min 不锁屏（14:22:30 HOME） | 第 27 句 PLAYING pos=11840 | 14:23:43（+73s）`PAUSED pos=32505`（章末） | **第 46 句** | **后台继续播放**：27→46（19 句/约 70s，中文音频更快），播完自然暂停 |
+| C-B | **中文朗读**，Home + 锁屏 3 min（14:28:15 锁屏） | 第 3 句 PLAYING pos=4320 | 14:30:15（+2min）`PLAYING` `isForeground=true` 唤醒锁 ACQ `Dozing`；14:31:16 起 `PAUSED pos=32525`（章末） | **第 46 句** | **后台继续播放**：锁屏下 3→46 完整播完 |
+
+**关键判据的正面回答**：四个后台场景中，`media_session` 为 `PLAYING` 的采样点句子均在实际推进（终态都是第 46 句 + 章末 `PAUSED` + FGS 正常退出前台），**不存在「会话 PLAYING 但句子不动」的推进链断裂**——即本场景与 DEF-01 同族的表现为「**正常播完**」，不是「引擎在放但不动」。后台朗读在英文与中文两条音频路径、不锁屏与锁屏两种条件下均持续。
+
+附注：
+1. 所有后台场景的终态都是「整章播完 → 章末自然 PAUSED → FGS 退出前台」，与前台播放一致；不存在无声挂着 PLAYING 的中间态。
+2. 后台期间无 `ForegroundServiceStartNotAllowedException` / 播放异常；`logcat-bgplay.txt`（126k 行，13:35–14:48 全程）中应用相关异常见 OBS-6。
+3. 通知栏/媒体键后台回归（批次 17 bind 修复）：后台播放中 `keyevent 127` 暂停（`PAUSED pos=926`）→ 3 秒 → `keyevent 126` 恢复（`PLAYING pos=2260`，同一句内续播、未重播），回前台 UI 与会话一致。媒体键与通知栏传输按钮走同一回调链（`MediaButtonReceiver` → audio_service callback）；通知栏 shade 直接点击已在 §5 实证（真机锁屏卡片 + 模拟器 shade）。MIUI 展开通知栏的按钮坐标 uiautomator 标注 `clickable=false`、点击会收起 shade，无法作为点击入口（环境限制，不影响功能判定）。
+4. 朗读语言切换入口正常：阅读设置 → 朗读语言 → 中文（`selected=true`），切换后即时按新语言播放。
+
+**OBS-6（转 `books-audio-recovery` 取证）**：release 日志在**每次切后台/锁屏/解锁/回前台时刻成对抛出** `I/flutter: Another exception was thrown: Instance of 'DiagnosticsProperty<void>'`（13:35:59、13:45:12、13:54:24、14:10:09、14:12:04、14:22:31、14:28:15 …全程 24 条，恰为场景切换时刻 ±1s）。release 构建无堆栈，异常未中断播放与句子推进（所有场景最终播完），但高频出现于生命周期切换点，与批次 17 生命周期改动同源，建议开发在 debug/profile 下复现抓栈。
+
+---
+
 ## 11. 截图与日志索引（/tmp/qa-shots/，不入库）
 
 - `launcher5.png` 桌面「词光」图标 + 旧包并存；`launcher4.png` 锁屏媒体卡片（新图标）
@@ -194,6 +217,7 @@ flutter build apk --release --no-pub --dart-define=CONTENT_LICENSE=granted   # �
 - `shade-state.png` 真机锁屏卡片（播放中）；`lock-paused.png` / `lock-pause2.png` 暂停后卡片
 - `emu-practice-wpm.png` 练习页（egg 题后台测试）；`emu-learn-4of20.png` 学习卡跨零点前后；`emu-book-detail.png` 书详情（Continue reading 徽标）
 - `logcat-emulator.txt` 模拟器 logcat（含 idle-stop 与 `Background started FGS: Allowed` 行）
+- `logcat-bgplay.txt` 真机后台朗读增测全程 logcat（13:35–14:48，含 flutter 异常时间线）；`shade-pause-check.png` / `media-pill.png` MIUI shade 点击环境限制证据
 
 ## 12. git 提交
 
