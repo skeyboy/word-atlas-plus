@@ -65,5 +65,34 @@ jobs:
               raise SystemExit(
                   f'release.yml 表达式分隔符不平衡: {opening} x{opens}, {closing} x{closes}'
               )
+
+          # bash 步骤里 $VAR 紧跟中文（或全角标点）时，bash 会把多字节字符吞进变量名，
+          # 运行时直接 unbound variable（rc.6 的 macOS 构建就是这么挂的）。要求写 ${VAR}。
+          import re
+
+          lines = text.splitlines()
+          hits = []
+          i = 0
+          while i < len(lines):
+              if lines[i].strip() == 'shell: bash':
+                  j = i + 1
+                  while j < len(lines) and not lines[j].strip().startswith('run:'):
+                      j += 1
+                  if j < len(lines) and lines[j].strip().endswith('|'):
+                      indent = len(lines[j]) - len(lines[j].lstrip())
+                      k = j + 1
+                      while k < len(lines):
+                          cur = lines[k]
+                          if cur.strip() and (len(cur) - len(cur.lstrip())) <= indent:
+                              break
+                          if re.search(r'\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])', cur):
+                              hits.append(f'  line {k + 1}: {cur.strip()}')
+                          k += 1
+                      i = k
+                      continue
+              i += 1
+          if hits:
+              raise SystemExit('bash 步骤中变量紧跟非 ASCII 字符，请写成 ${VAR}:\n' + '\n'.join(hits))
+
           print(f'release.yml 结构检查通过: {len(required)} 项, {opening} x{opens}')
           PY

@@ -183,7 +183,7 @@ jobs:
             $lang = Find-ZhLang $iscc
           }
           if (-not $lang) {
-            throw "未找到 Inno Setup 的 ChineseSimplified.isl，无法生成中文安装向导。请确认 runner 上的 Inno Setup >= 6.5（当前 ISCC: $iscc）"
+            throw "未找到 Inno Setup 的 ChineseSimplified.isl，无法生成中文安装向导。请确认 runner 上的 Inno Setup >= 6.5（当前 ISCC: ${iscc}）"
           }
 
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -213,14 +213,14 @@ jobs:
             "/DOutputDir=$(Join-Path $root 'dist')" `
             "/DLangFile=$env:WA_ISCC_LANG" `
             'apps\desktop\windows\installer\word_atlas.iss'
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败（exit $LASTEXITCODE）" }
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败（exit ${LASTEXITCODE}）" }
 
           $asset = "word-atlas-windows-$version-setup.exe"
           $produced = Join-Path $root "dist\$asset"
           if (-not (Test-Path $produced)) { throw "安装包未生成: $produced" }
           $size = [math]::Round((Get-Item $produced).Length / 1MB, 1)
           Add-Content -Path dist/windows.meta -Value "asset=$asset"
-          Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "- Windows: $asset（$mode，Inno Setup 安装包 $size MB）"
+          Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "- Windows: ${asset}（${mode}，Inno Setup 安装包 ${size} MB）"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -263,14 +263,14 @@ jobs:
             if ! FLUTTER_XCODE_ARCHS="$ARCH" FLUTTER_XCODE_ONLY_ACTIVE_ARCH=NO \
                  flutter build macos --release --no-pub \
                    --build-name "$VERSION" --build-number "$BUILD_NUMBER"; then
-              echo "::warning::macOS $LABEL release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
+              echo "::warning::macOS ${LABEL} release 构建失败（历史：Flutter 3.47.8 + Xcode 27 AOT 工具链），改用 debug 兜底"
               MODE="debug-fallback"
               FALLBACK=1
               # debug 构建的 xcodebuild destination 被 Flutter 固定为宿主架构，
               # 交叉架构时再传 ARCHS 会与 destination 冲突；只有宿主架构与本包一致
               # 时才允许兜底，否则宁可直接失败也不产出名不副实的包。
               if [ "$ARCH" != "$(uname -m)" ]; then
-                echo "release 构建失败，且 $ARCH 与宿主架构 $(uname -m) 不同，debug 兜底不可用" >&2
+                echo "release 构建失败，且 ${ARCH} 与宿主架构 $(uname -m) 不同，debug 兜底不可用" >&2
                 exit 1
               fi
               rm -rf build/macos
@@ -285,7 +285,7 @@ jobs:
             # word_atlas_desktop.app；按实际 *.app 发现，兼容两种命名。
             APP="$(find "$PRODUCTS" -maxdepth 1 -type d -name '*.app' -print -quit)"
             if [ -z "$APP" ] || [ ! -d "$APP" ]; then
-              echo "macOS $LABEL 构建产物缺失: $PRODUCTS/*.app" >&2
+              echo "macOS ${LABEL} 构建产物缺失: ${PRODUCTS}/*.app" >&2
               find "$PRODUCTS" -maxdepth 2 -type d -print >&2 || true
               exit 1
             fi
@@ -294,20 +294,20 @@ jobs:
             BIN_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
             BIN="$APP/Contents/MacOS/$BIN_NAME"
             ARCHS="$(lipo -archs "$BIN")"
-            echo "macOS $LABEL 主二进制架构: $ARCHS（期望 $ARCH）"
+            echo "macOS ${LABEL} 主二进制架构: ${ARCHS}（期望 ${ARCH}）"
             case " $ARCHS " in
               *" $ARCH "*) ;;
               *)
-                echo "架构校验失败：期望 $ARCH，实际 $ARCHS" >&2
+                echo "架构校验失败：期望 ${ARCH}，实际 ${ARCHS}" >&2
                 exit 1
                 ;;
             esac
             if [ "$ARCH" = "arm64" ] && [ "${ARCHS#*x86_64}" != "$ARCHS" ]; then
-              echo "arm64 包仍含 x86_64 切片（$ARCHS），不是单独的 arm 包" >&2
+              echo "arm64 包仍含 x86_64 切片（${ARCHS}），不是单独的 arm 包" >&2
               exit 1
             fi
             if [ "$ARCH" = "x86_64" ] && [ "${ARCHS#*arm64}" != "$ARCHS" ]; then
-              echo "::warning::x64 包实际是通用二进制（$ARCHS），Intel 机器仍可运行"
+              echo "::warning::x64 包实际是通用二进制（${ARCHS}），Intel 机器仍可运行"
             fi
 
             # 拖拽式安装：dmg 内放 Applications 软链，用户把 app 拖进去即可。
@@ -321,7 +321,7 @@ jobs:
               -srcfolder "$STAGE/$LABEL" -ov -format UDZO "$ROOT/dist/$ASSET" >/dev/null
             rm -rf "$STAGE"
             printf 'asset=%s\n' "$ASSET" >> "$ASSETS_FILE"
-            echo "- macOS $LABEL: \`$ASSET\` (\`$MODE\`, unsigned)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- macOS ${LABEL}: \`${ASSET}\` (\`${MODE}\`, unsigned)" >> "$GITHUB_STEP_SUMMARY"
             echo "::endgroup::"
           done
           cd "$ROOT"
