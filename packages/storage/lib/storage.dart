@@ -6,4 +6,6 @@ export 'src/offline/cache_database.dart';
 export 'src/offline/cache_rows.dart';
 export 'src/offline/offline_cache_store.dart';
 export 'src/specialty_drill_store.dart';
+export 'src/update_downloader.dart';
+export 'src/update_preferences.dart';
 export 'src/books_store.dart';

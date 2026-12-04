@@ -1,11 +1,17 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_feature_books/src/background_audio.dart';
+import 'package:word_atlas_core/core.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'src/app.dart';
 import 'src/di.dart';
+import 'src/update/mobile_update_installer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,5 +23,22 @@ Future<void> main() async {
   } on Object catch (e) {
     debugPrint('BooksBackgroundAudio.init failed: $e');
   }
-  runApp(const ProviderScope(child: WordAtlasApp()));
+  final platform = defaultTargetPlatform == TargetPlatform.android
+      ? UpdatePlatform.android
+      : UpdatePlatform.ios;
+  final dio = appLocator<Dio>();
+  runApp(
+    ProviderScope(
+      overrides: [
+        updatePlatformProvider.overrideWithValue(platform),
+        updateSourceProvider.overrideWithValue(GitHubUpdateSource(dio)),
+        updateDownloaderProvider.overrideWithValue(DioUpdateDownloader(dio)),
+        updatePreferencesProvider.overrideWithValue(LocalUpdatePreferences()),
+        updateInstallerProvider.overrideWithValue(
+          MobileUpdateInstaller(platform),
+        ),
+      ],
+      child: const WordAtlasApp(),
+    ),
+  );
 }

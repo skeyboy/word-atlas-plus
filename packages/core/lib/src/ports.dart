@@ -4,6 +4,7 @@ import 'domain/confusables.dart';
 import 'domain/paraphrase.dart';
 import 'domain/progress.dart';
 import 'domain/reading.dart';
+import 'domain/update.dart';
 
 /// 词库数据源端口（网络实现位于 word_atlas_network）。
 abstract interface class AtlasSource {
@@ -89,4 +90,70 @@ abstract interface class ConfusableSource {
 
   /// 清掉内存缓存以便下次拉取；无缓存的实现可为空操作。
   void invalidate();
+}
+
+/// 更新元数据端口（网络实现位于 word_atlas_network）。
+abstract interface class UpdateSource {
+  /// 拉取最新可用版本；无网络或无 Release 时返回 null。
+  /// 当前版本本身是预发布时才允许 [includePrerelease]，避免正式用户被推向 rc 包。
+  Future<UpdateRelease?> fetchLatest({bool includePrerelease});
+}
+
+/// 更新包下载端口（实现位于 word_atlas_storage）。
+abstract interface class UpdateDownloader {
+  /// 下载并校验资产，返回本地文件路径；校验失败必须抛异常。
+  Future<String> download(
+    UpdateAsset asset, {
+    void Function(int received, int total)? onProgress,
+  });
+}
+
+/// 更新检测日期与「忽略此版本」的本地持久化端口。
+abstract interface class UpdatePreferences {
+  /// 上次检测日期 `yyyy-MM-dd`，空串表示从未检测。
+  String get lastCheckDate;
+
+  /// 用户选择忽略的版本号，空串表示未忽略。
+  String get skippedVersion;
+
+  /// 尚未 getInstance 时也能异步读取上次检测日期。
+  Future<String> readLastCheckDate();
+
+  Future<void> markChecked(String date);
+
+  Future<void> setSkippedVersion(String version);
+}
+
+/// 平台安装动作端口（桌面与 mobile 各自实现）。
+abstract interface class UpdateInstaller {
+  /// 用本地安装包执行安装；实现负责平台特有的权限与善后。
+  Future<UpdateInstallOutcome> install(String filePath, UpdateRelease release);
+
+  /// 打开应用商店页面（iOS 与权限被永久拒绝时的引导）。
+  Future<void> openStore();
+}
+
+/// 更新检测失败原因，UI 用于给出可执行的提示。
+enum UpdateFailure {
+  network,
+  noAsset,
+  download,
+  checksum,
+  install,
+  permission,
+}
+
+/// 安装动作结束后的善后提示。
+enum UpdateInstallOutcome {
+  /// 已完成，无需额外操作（如打开商店页）。
+  done,
+
+  /// 安装包已交给系统，需用户关闭并重开应用。
+  needsRestart,
+
+  /// iOS 等平台只能引导用户去商店/发布页。
+  openedStore,
+
+  /// 需要用户先授予安装权限。
+  needsPermission,
 }

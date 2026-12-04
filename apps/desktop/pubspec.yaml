@@ -46,6 +46,7 @@ dependencies:
   cached_network_image: ^4.0.7
   just_audio: ^0.10.6
   file_picker: 13.3.2
+  url_launcher: ^6.3.2
   # 桌面外壳：关闭窗口后驻留后台，菜单栏 / 系统托盘图标与菜单。
   # 两个插件的原生层（NSStatusItem / Shell_NotifyIcon、WM_CLOSE 拦截）
   # 是被广泛验证的实现，宿主只负责 Dart 侧的动作分发。

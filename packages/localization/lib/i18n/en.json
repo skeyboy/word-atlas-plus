@@ -635,5 +635,35 @@
     "today": "Today",
     "atlas": "Atlas",
     "quit": "Quit"
+  },
+  "desktop": {
+    "expandSidebar": "Expand sidebar · {shortcut}",
+    "collapseSidebar": "Collapse sidebar · {shortcut}",
+    "sidebarHint": "{tabs} · {toggle} collapse"
+  },
+  "update": {
+    "check": "Check for updates",
+    "checkHint": "Check GitHub Releases for a newer version",
+    "checking": "Checking…",
+    "upToDate": "You're up to date",
+    "available": "Update available",
+    "current": "Current version",
+    "latest": "Latest version",
+    "notes": "What's new",
+    "download": "Download & update",
+    "later": "Later",
+    "skip": "Skip this version",
+    "downloading": "Downloading…",
+    "verifying": "Verifying package…",
+    "openPage": "View release page",
+    "iosGuide": "iOS does not allow apps to install themselves. Open the release page to update through the App Store or TestFlight.",
+    "windowsGuide": "The installer may ask for administrator permission. After it finishes, close and reopen Word Atlas.",
+    "macGuide": "Double-click the downloaded dmg, right-click the app and choose Open, then drag it into Applications. macOS may require you to approve it in System Settings → Privacy & Security.",
+    "androidGuide": "Allow installing unknown apps for Word Atlas when prompted, then retry.",
+    "done": "Installer finished. Please restart Word Atlas.",
+    "failed": "Update failed",
+    "noAsset": "No package is available for this platform",
+    "permission": "Install permission is required",
+    "permissionDenied": "Install permission was not granted. Enable it in system settings and try again."
   }
 }

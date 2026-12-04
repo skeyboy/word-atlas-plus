@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 更新包下载到应用临时目录；只授权这两个根，避免暴露整个外部存储。 -->
+    <cache-path name="update_cache" path="." />
+    <external-cache-path name="update_external_cache" path="." />
+</paths>

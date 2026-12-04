@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
@@ -37,8 +38,10 @@ class WordAtlasApp extends ConsumerWidget {
           theme: AppTheme.lightOf(settings.theme),
           darkTheme: AppTheme.darkOf(settings.theme),
           themeMode: mode,
-          builder: (context, child) => DesktopShellLocaleSync(
-            child: TourOverlay(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) => UpdateAutoCheck(
+            child: DesktopShellLocaleSync(
+              child: TourOverlay(child: child ?? const SizedBox.shrink()),
+            ),
           ),
           routerConfig: router.config(),
         ),

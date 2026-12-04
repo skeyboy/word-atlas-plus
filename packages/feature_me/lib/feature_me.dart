@@ -3,3 +3,7 @@ export 'src/exam_plan.dart';
 export 'src/me_controller.dart';
 export 'src/me_page.dart';
 export 'src/reading_activity_section.dart';
+export 'src/settings_page.dart';
+export 'src/update/update_auto_check.dart';
+export 'src/update/update_controller.dart';
+export 'src/update/update_dialog.dart';

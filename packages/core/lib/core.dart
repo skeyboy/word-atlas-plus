@@ -8,6 +8,7 @@ export 'src/domain/progress_guard.dart';
 export 'src/domain/progress_readonly.dart';
 export 'src/domain/reading.dart';
 export 'src/domain/specialty_drills.dart';
+export 'src/domain/update.dart';
 export 'src/fsrs/fsrs.dart';
 export 'src/licensing.dart';
 export 'src/ports.dart';

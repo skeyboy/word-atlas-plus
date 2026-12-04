@@ -635,5 +635,35 @@
     "today": "今日",
     "atlas": "图鉴",
     "quit": "退出词光"
+  },
+  "desktop": {
+    "expandSidebar": "展开侧栏 · {shortcut}",
+    "collapseSidebar": "收起侧栏 · {shortcut}",
+    "sidebarHint": "{tabs} · {toggle} 折叠"
+  },
+  "update": {
+    "check": "检查更新",
+    "checkHint": "从 GitHub Releases 检查新版本",
+    "checking": "正在检查…",
+    "upToDate": "已是最新版本",
+    "available": "发现新版本",
+    "current": "当前版本",
+    "latest": "最新版本",
+    "notes": "更新内容",
+    "download": "下载并更新",
+    "later": "稍后",
+    "skip": "忽略此版本",
+    "downloading": "正在下载…",
+    "verifying": "正在校验安装包…",
+    "openPage": "查看发布页",
+    "iosGuide": "iOS 不允许应用自行安装。请打开发布页，通过 App Store 或 TestFlight 更新。",
+    "windowsGuide": "安装程序可能请求管理员权限。安装完成后请关闭并重新打开词光。",
+    "macGuide": "双击下载的 dmg，右键应用选择「打开」，再拖入「应用程序」。macOS 可能要求在「系统设置 → 隐私与安全性」中允许打开。",
+    "androidGuide": "系统提示时请允许词光安装未知应用，然后重试。",
+    "done": "安装程序已完成，请重启词光。",
+    "failed": "更新失败",
+    "noAsset": "当前平台没有可用安装包",
+    "permission": "需要安装权限",
+    "permissionDenied": "未获得安装权限，请在系统设置中开启后重试。"
   }
 }

@@ -1,17 +1,37 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
+import 'package:word_atlas_network/network.dart';
 import 'package:word_atlas_storage/storage.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'src/app.dart';
 import 'src/desktop_shell/bootstrap.dart';
 import 'src/di.dart';
+import 'src/update/desktop_update_installer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await configureDependencies();
   await appLocator<LocalProgressStore>().initialize();
+
+  // 桌面端更新装配：平台探测与安装包动作只在宿主决定，feature_me 只处理
+  // 检测/展示/下载，遵循 PC 与 mobile 各自更新逻辑的原则。
+  final platform = await detectDesktopUpdatePlatform();
+  final dio = appLocator<Dio>();
   runApp(
-    const ProviderScope(child: DesktopShellBootstrap(child: WordAtlasApp())),
+    ProviderScope(
+      overrides: [
+        updatePlatformProvider.overrideWithValue(platform),
+        updateSourceProvider.overrideWithValue(GitHubUpdateSource(dio)),
+        updateDownloaderProvider.overrideWithValue(DioUpdateDownloader(dio)),
+        updatePreferencesProvider.overrideWithValue(LocalUpdatePreferences()),
+        updateInstallerProvider.overrideWithValue(
+          DesktopUpdateInstaller(platform),
+        ),
+      ],
+      child: const DesktopShellBootstrap(child: WordAtlasApp()),
+    ),
   );
 }

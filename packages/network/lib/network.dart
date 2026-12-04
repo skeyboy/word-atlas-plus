@@ -15,6 +15,7 @@ export 'src/impl/remote_books_source.dart';
 export 'src/impl/remote_confusable_source.dart';
 export 'src/impl/remote_paraphrase_source.dart';
 export 'src/impl/remote_reading_source.dart';
+export 'src/impl/github_update_source.dart';
 export 'src/impl/book_offline_manager.dart';
 export 'src/impl/books_asset_cache.dart';
 export 'src/impl/reading_asset_cache.dart';

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:word_atlas_feature_me/feature_me.dart';
 import 'package:word_atlas_localization/localization.dart';
 import 'package:word_atlas_ui_kit/ui_kit.dart';
 
@@ -43,8 +44,9 @@ class WordAtlasApp extends ConsumerWidget {
             final isDark = Theme.of(context).brightness == Brightness.dark;
             // 导览全屏遮罩覆盖在路由之上；状态栏样式仍由内层 AnnotatedRegion 决定，
             // 导览显示时由 TourOverlay 自己接管为反白图标。
-            return TourOverlay(
-              child: AnnotatedRegion<SystemUiOverlayStyle>(
+            return UpdateAutoCheck(
+              child: TourOverlay(
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
                 value: SystemUiOverlayStyle(
                   statusBarColor: Colors.transparent,
                   statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
@@ -58,7 +60,8 @@ class WordAtlasApp extends ConsumerWidget {
                   systemNavigationBarDividerColor: Colors.transparent,
                   systemNavigationBarContrastEnforced: false,
                 ),
-                child: child ?? const SizedBox.shrink(),
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },

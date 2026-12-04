@@ -70,6 +70,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // 应用内更新：FileProvider 生成 content:// URI 供系统安装器读取 APK。
+    implementation("androidx.core:core-ktx:1.13.1")
+}
+
 flutter {
     source = "../.."
 }

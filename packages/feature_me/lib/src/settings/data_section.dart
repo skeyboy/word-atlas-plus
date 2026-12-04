@@ -15,6 +15,8 @@ import 'backup_import_decision.dart';
 import 'backup_version.dart';
 import 'settings_format.dart';
 import 'settings_widgets.dart';
+import '../update/update_controller.dart';
+import '../update/update_dialog.dart';
 
 /// ME-09/10/11 数据设置：备份导出/导入、清除进度、关于页入口、
 /// 词库 dev 项（仅 kDebugMode）与功能导览。
@@ -56,6 +58,12 @@ class DataSection extends ConsumerWidget {
             title: t.me.reset,
             destructive: true,
             onTap: () => _confirmReset(context, ref, t),
+          ),
+          SettingTile(
+            icon: Icons.system_update,
+            title: t.update.check,
+            subtitle: t.update.checkHint,
+            onTap: () => _checkUpdate(context, ref, t),
           ),
           SettingTile(
             icon: Icons.info_outline,
@@ -103,6 +111,27 @@ class DataSection extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _checkUpdate(
+    BuildContext context,
+    WidgetRef ref,
+    Translations t,
+  ) async {
+    await ref.read(updateControllerProvider.notifier).check(force: true);
+    if (!context.mounted) return;
+    final state = ref.read(updateControllerProvider);
+    if (state.hasUpdate) {
+      await UpdateDialog.show(context, ref);
+      return;
+    }
+    _showTip(
+      context,
+      state.failure == UpdateFailure.noAsset
+          ? t.update.noAsset
+          : t.update.upToDate,
+      error: state.failure != null,
     );
   }
 
