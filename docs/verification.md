@@ -1395,3 +1395,11 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 - **Windows 安装包做了真实编译**：用本机 Inno Setup 7.1.1 + `ChineseSimplified.isl`，对假产物目录（`word_atlas_desktop.exe` + `flutter_windows.dll` + `data/`）执行 `ISCC /DAppVersion=0.0.0-test /DSourceDir=... /DOutputDir=... /DLangFile=... word_atlas.iss` → 退出码 0，产出 `word-atlas-windows-0.0.0-test-setup.exe`（2.0 MB）；把 `x64` 改为 `x64compatible` 后重编无警告。
 - 未覆盖：向导语言与快捷方式默认勾选未做 GUI 点击验证（编译期已是单一语言且 `[Languages]` 完整解析成功，逻辑上只能渲染中文）；macOS 双架构 dmg 需 macOS runner 才能真跑，本轮无 macOS 设备，未声称已产出 dmg。
 
+#### 28.5 CI 首次验证失败与修正（2026-12-04）
+
+- `v1.0.0-rc.6`（run `47254058564`）Windows job 在 `Install Inno Setup` 步骤失败：runner 上是 `C:\Program Files (x86)\Inno Setup 6\ISCC.exe`，`Languages` 目录没有 `ChineseSimplified.isl`；脚本走 `choco upgrade innosetup`，Chocolatey 报「InnoSetup v6.7.1 is the latest version available」，实际 upgraded 0/1，随后 throw。`v1.0.0-rc.7`（run `47256213479`）同一根因再次失败，macOS / Android / verify 均通过。
+- 根因是**把「Inno Setup 6.5+ 自带中文语言文件」当成了事实**：6.x 官方发行包只有 29 种语言，简体中文属第三方翻译，7.x 才内置；而 Chocolatey 包停留在 6.7.1，upgrade 永远拿不到 7.x。
+- 修正：`apps/desktop/windows/installer/ChineseSimplified.isl` 随仓库携带；`word_atlas.iss` 的 `LangFile` 默认值由 `compiler:Languages\ChineseSimplified.isl` 改为同目录文件；`Install Inno Setup` 步骤不再 `choco upgrade`，优先 `Test-Path` 仓库文件，其次才用 runner 自带文件，并用 `/DLangFile=` 传绝对路径。6.7.4 / 7.1.1 均实测可编译。
+- 同轮 macOS 失败是另一独立问题：`echo "... $ARCHS（期望 ...）"` 中 `$VAR` 紧跟全角字符，bash 把多字节字符吞进变量名，`set -u` 下报 `ARCHS? : unbound variable`；已由 `ce72c04` 统一改为 `${VAR}` 并在 `ci.yml` 加契约守卫，rc.7 的 macOS job 已通过。
+- 上述 Windows 修正当时只在工作树中、未纳入 rc.6/rc.7 的提交，故 CI 仍按旧脚本执行；须重新提交并打 rc.8 tag 才能验证。
+

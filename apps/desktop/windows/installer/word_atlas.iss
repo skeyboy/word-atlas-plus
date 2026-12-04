@@ -22,7 +22,9 @@
   #define OutputDir "..\..\..\dist"
 #endif
 #ifndef LangFile
-  #define LangFile "compiler:Languages\ChineseSimplified.isl"
+  ; 同目录携带官方第三方简体中文词条（Inno Setup 6.x 发行包不自带中文），
+  ; 与 runner 上的 Inno 版本解耦；CI 会传绝对路径覆盖。
+  #define LangFile "ChineseSimplified.isl"
 #endif
 
 #define AppFullName "词光 · Word Atlas Plus"

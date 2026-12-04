@@ -160,30 +160,23 @@ jobs:
 
           $iscc = Find-Iscc
           if (-not $iscc) {
-            Write-Host '未找到 Inno Setup，使用 Chocolatey 安装最新版'
+            Write-Host '未找到 Inno Setup，使用 Chocolatey 安装'
             choco install innosetup --no-progress -y
             $iscc = Find-Iscc
           }
           if (-not $iscc) { throw 'Inno Setup 安装后仍找不到 ISCC.exe' }
 
-          # 中文向导是硬性产品要求：Inno Setup 6.5 起发行包自带
-          # Languages\ChineseSimplified.isl。找不到就升级到最新版再试，仍没有则直接失败，
-          # 不允许悄悄退化成英文向导。
-          function Find-ZhLang([string]$isccPath) {
-            $candidate = Join-Path (Split-Path $isccPath) 'Languages\ChineseSimplified.isl'
-            if (Test-Path $candidate) { return $candidate }
-            return $null
-          }
-
-          $lang = Find-ZhLang $iscc
+          # 中文向导是硬性产品要求。实测 Inno Setup 6.7.4 的 Languages 目录只有 29 种
+          # 语言、没有 ChineseSimplified（7.x 才自带），而 7.x 编译器声明
+          # “Non-commercial use only”。因此把中文词条随仓库携带，与 runner 上的
+          # Inno 版本解耦：6.7.4 与 7.1.1 均已实测可编译。
+          $repoLang = Join-Path (Get-Location) 'apps\desktop\windows\installer\ChineseSimplified.isl'
+          $bundledLang = Join-Path (Split-Path $iscc) 'Languages\ChineseSimplified.isl'
+          $lang = $null
+          if (Test-Path $repoLang) { $lang = $repoLang }
+          elseif (Test-Path $bundledLang) { $lang = $bundledLang }
           if (-not $lang) {
-            Write-Host "当前 Inno Setup（$((Get-Item $iscc).VersionInfo.ProductVersion)）未自带中文语言文件，尝试升级"
-            choco upgrade innosetup --no-progress -y
-            $iscc = Find-Iscc
-            $lang = Find-ZhLang $iscc
-          }
-          if (-not $lang) {
-            throw "未找到 Inno Setup 的 ChineseSimplified.isl，无法生成中文安装向导。请确认 runner 上的 Inno Setup >= 6.5（当前 ISCC: ${iscc}）"
+            throw "仓库内缺少 apps/desktop/windows/installer/ChineseSimplified.isl，无法生成中文安装向导（当前 ISCC: ${iscc}）"
           }
 
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8

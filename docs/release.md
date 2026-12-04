@@ -42,7 +42,7 @@ GitHub Actions 工作流：[`.github/workflows/release.yml`](../.github/workflow
 
 | 要求 | 实现 |
 | --- | --- |
-| 安装引导默认中文 | `[Languages]` 只声明简体中文（`Languages\ChineseSimplified.isl`），`ShowLanguageDialog=no` |
+| 安装引导默认中文 | `[Languages]` 只声明简体中文（仓库携带 `apps/desktop/windows/installer/ChineseSimplified.isl`），`ShowLanguageDialog=no` |
 | 可更改安装目录 | 不设置 `DisableDirPage`，保留「选择安装位置」页 |
 | 默认创建桌面快捷方式 | `[Tasks] desktopicon` 用 `Flags: checkedonce`，默认勾选、可取消 |
 
@@ -51,7 +51,8 @@ GitHub Actions 工作流：[`.github/workflows/release.yml`](../.github/workflow
 - 安装包内含 Flutter 的整个 `runner/Release` 目录（exe、DLL、`data\`），是真正的安装器而不是自解压压缩包。
 - `AppId` 为固定 GUID，装过旧版本时走升级路径而不是并排装第二份。
 - 非管理员用户可在提权对话框里改为「仅为我安装」，安装目录随之落到 `%LOCALAPPDATA%\Programs`。
-- Inno Setup 用 6 优先、7 兜底：6.5 起发行包自带中文语言文件，且 Inno Setup 6 对商业使用免费（7 的编译器声明 Non-commercial use only）。若 runner 上的版本 < 6.5，流水线会先 `choco upgrade`，仍拿不到中文语言文件则**直接失败**，不会偷偷产出英文向导。
+- Inno Setup 用 6 优先、7 兜底（6 对商业使用免费，7 的编译器声明 Non-commercial use only）。**中文词条随仓库携带**：`apps/desktop/windows/installer/ChineseSimplified.isl`（6.5.0+ 格式；Inno Setup 6.3+ 支持无 BOM 的 UTF-8 .iss/.isl），CI 通过 `/DLangFile=` 传绝对路径，与 runner 是否自带语言文件解耦。
+- **不要退回 `choco upgrade` 找语言文件**：实测 windows-latest 预装的 Inno Setup 6.7.x 的 `Languages` 目录只有 29 种语言、不含简体中文，而 Chocolatey 的 `innosetup` 最新只到 6.7.1，upgrade 是空操作。rc.6 / rc.7 的 Windows job 就是在 `Install Inno Setup` 步骤因此抛错；找不到仓库内语言文件时直接失败，不退化成英文向导。
 
 ### macOS：x64 与 arm64 两个 dmg
 
@@ -79,7 +80,7 @@ Android 始终使用 `--release`，不走 debug 兜底。
 | macOS | 未做 Apple 签名 / 公证，dmg 打开后首次运行需右键 → 打开（或 `xattr -dr com.apple.quarantine`） |
 | Android | 未配置 secrets 时使用工程现有 debug 签名配置，仅供内测；配置下列 secrets 后自动切换为 release 签名 |
 
-> Inno Setup 版本选择：流水线优先用 6（对商业使用免费），找不到才用 7。Inno Setup 7 的编译器声明 “Non-commercial use only”，若本项目将来商用，请在 Windows runner 上固定使用 Inno Setup 6.x。
+> Inno Setup 版本选择：流水线优先用 6（对商业使用免费），找不到才用 7。Inno Setup 7 的编译器声明 “Non-commercial use only”，若本项目将来商用，请在 Windows runner 上固定使用 Inno Setup 6.x。中文语言文件随仓库携带，6.7.4 / 7.1.1 均已实测可编译。
 
 Android release 签名需在仓库 Settings → Secrets and variables → Actions 中配置：
 

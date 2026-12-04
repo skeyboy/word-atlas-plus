@@ -50,10 +50,25 @@ jobs:
               'FLUTTER_XCODE_ARCHS',
               'dist/*.exe',
               'dist/*.dmg',
+              # 中文向导必须靠仓库携带的语言文件，不能依赖 runner 上的 Inno Setup。
+              'ChineseSimplified.isl',
+              '/DLangFile=',
           ]
           missing = [item for item in required if item not in text]
           if missing:
               raise SystemExit('release.yml 缺少必需内容: ' + ', '.join(missing))
+
+          # windows-latest 预装的 Inno Setup 6.x 不含简体中文语言文件，Chocolatey
+          # 的 innosetup 包停留在 6.7.1，choco upgrade 是空操作（rc.6/rc.7 根因）。
+          lang_file = Path('apps/desktop/windows/installer/ChineseSimplified.isl')
+          iss_file = Path('apps/desktop/windows/installer/word_atlas.iss')
+          if not lang_file.is_file():
+              raise SystemExit('缺少随仓库携带的中文语言文件: ' + str(lang_file))
+          if 'choco upgrade innosetup' in text:
+              raise SystemExit('release.yml 不应再用 choco upgrade 寻找中文语言文件')
+          iss_text = iss_file.read_text(encoding='utf-8')
+          if 'compiler:Languages' in iss_text or 'ChineseSimplified.isl' not in iss_text:
+              raise SystemExit('word_atlas.iss 应引用随仓库携带的 ChineseSimplified.isl')
 
           # Build delimiters at runtime so GitHub does not treat them as
           # workflow expressions inside this run block.
