@@ -629,5 +629,11 @@
     "card": "View word card",
     "error": "This word could not load",
     "tapHint": "Tap any word in an example to look it up"
+  },
+  "tray": {
+    "open": "Open Word Atlas",
+    "today": "Today",
+    "atlas": "Atlas",
+    "quit": "Quit"
   }
 }
