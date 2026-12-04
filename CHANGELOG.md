@@ -36,6 +36,8 @@
 - **雅思专项 drill**：同义替换与易混词两个入口从占位变为可用关卡/组练习，含筛选、作答、星级/通过状态、错题重练与空态；进度沿用 `drills`，不改 `Progress.version`。
 - **专项数据链**：core 新增词形/判定/星级/筛选纯逻辑，network 增加受内容授权门控的数据源，storage 提供统一 drill 读写；线上私有 JSON 未入库。
 - **mobile 功能对齐 desktop**：逐项核对后确认宿主层无遗漏业务能力，补齐批次 14 新增 API / 数据源 / drill store 的 DI 注册；移动端平台特有能力不迁移。
+- **Windows 改为 exe 安装包**：新增 `apps/desktop/windows/installer/word_atlas.iss`（Inno Setup），安装向导默认简体中文、保留「选择安装位置」允许改目录、默认勾选创建桌面快捷方式；`AppId` 固定 GUID，装过旧版走升级而不是并排装。
+- **macOS 拆双架构 dmg**：同一 job 用 `FLUTTER_XCODE_ARCHS` 各构建一次，产出 `-x64.dmg` 与 `-arm64.dmg`（dmg 内含 `/Applications` 软链，拖入即装），并用 `lipo -archs` 校验主二进制真实切片，arm 包带 x64 切片即判失败。
 
 ### 问题修复
 
@@ -66,7 +68,9 @@
 - `flutter analyze --no-pub`：No issues found。
 - 14 个测试目录合计 **856** 条测试全绿（批次 16 为 815 条）：core 133、storage 107、ui_kit 73、today 88、practice 86、network 76、me 68、galaxy 60、atlas 45、desktop 34、books 31、reading 25、mobile 20、learn 10。
 - 注意：本地 `apps/desktop` / `apps/mobile` 测试曾因生成代码过期出现「analyze 通过但编译失败」，按 CI 流程逐包 `dart run build_runner build` 后恢复；生成文件不入库，改模型后必须重建。
-- `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿；三份 YAML 均通过 js-yaml 解析。
+- `python3 scripts/test_release_notes.py -v`：8 条端到端测试全绿（含新增的 `.exe` / `.dmg` 附件表与 macOS 多产物 meta 累积断言）；三份 YAML 均通过 js-yaml 解析。
+- Windows 安装包：本地用 Inno Setup 7.1.1 对 `word_atlas.iss` 做了真实编译冒烟（假产物目录 → `word-atlas-windows-0.0.0-test-setup.exe`，退出码 0，无警告），并把 `x64` 旧标识改为 `x64compatible` 消除弃用警告。
+- macOS 双架构 dmg 需 macOS runner 才能真跑；本地仅做了 `bash -n` 语法检查与 `FLUTTER_XCODE_` 透传路径的源码核对（`flutter_tools/lib/src/macos/build_macos.dart` 在 release 时不传 `ARCHS`，故环境变量生效）。
 - Android release APK：本地 NTFS 快照构建成功，59.7MB；`aapt dump badging` 确认 `INTERNET` 权限合并后仅 1 次。
 - 真机交互压测与 iOS GUI 自动化仍待设备 / macOS 授权，不在 CI 覆盖范围。
 

@@ -506,3 +506,18 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 
 **下一批候选**：`ReadingEngine` 在后台被系统回收后的恢复路径（当前只保证前台播放状态不丢）；章节页末尾「回到书架」仍是 `Navigator.popUntil`，可评估改 `popUntilRoot` 语义；图鉴星图平移/缩放手势（PC 滚轮 + 移动双指）；真机复跑 Android §8 / iOS §13 剩余场景。
 
+### §26 批次 18（2026-12-04，Windows exe 安装包 / macOS 双架构 dmg）
+
+| 范围 | 问题/需求 | 状态 | 落地要点 |
+| --- | --- | --- | --- |
+| Windows 打包 | 需要 exe 安装包，向导默认中文、默认建桌面快捷方式、可改安装目录 | ✅ | 新增 `word_atlas.iss`：单语言简体中文 + `ShowLanguageDialog=no`、保留目录页、`desktopicon` 用 `checkedonce`；固定 `AppId` 支持覆盖升级 |
+| Windows CI | Inno Setup 版本与中文语言文件的不确定性 | ✅ | 扫 6 / 7 两台安装并按版本升序（6 优先，商用免费）；缺中文语言文件先 `choco upgrade`，仍缺则失败，不退化成英文 |
+| macOS 打包 | 要兼容 x64 的包与单独 arm 的包 | ✅ | 同 job 跑两遍 `FLUTTER_XCODE_ARCHS=x86_64 / arm64`，各出 dmg（含 `/Applications` 软链），`lipo -archs` 校验真实切片 |
+| 发布任务 | 附件与校验和需改成 exe / dmg | ✅ | `sha256sum *.apk *.exe *.dmg`；Release 附件去掉 `*.zip`；`load_meta()` 支持多 `asset=` |
+| 自检 | CI 契约与单测需跟上 | ✅ | `test_release_notes.py` 8/8（含 exe / dmg 与新 meta 断言）；ci.yml 契约新增 iss / hdiutil / FLUTTER_XCODE_ARCHS / dist 模式 |
+| 验收 | — | ✅ | 本机 Inno Setup 7.1.1 真编译安装器成功（退出码 0、无警告）；bash / pwsh / YAML 全通过；macOS dmg 待 runner 实跑 |
+
+> 许可提醒：Inno Setup 6 对商业使用免费，7 的编译器声明 Non-commercial use only。流水线优先 6；若项目将来商用，请在 runner 上固定 Inno Setup 6.x。
+
+**下一批候选**：Windows 安装包代码签名（EV 证书或 Azure Trusted Signing）与 macOS 公证（`notarytool`）以消除 SmartScreen / Gatekeeper 提示；dmg 增加背景图与窗口布局（`create-dmg`）；安装器加「开机自启」可选任务；仍待真机复跑 Android §8 / iOS §13。
+

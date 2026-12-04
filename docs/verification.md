@@ -1364,3 +1364,34 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 - 14 个测试目录合计 **856 条**全绿（815 → 856）：core 133、storage 107、ui_kit 73、today 88、practice 86、network 76、me 68、galaxy 60、atlas 45、desktop 34、books 31、reading 25、mobile 20、learn 10。
 - 未覆盖：真机物理返回键、真实切后台/锁屏、Android 通知栏实机点击均未验证（本轮以 widget 级 `handleAppLifecycleStateChanged` / `handlePopRoute()` 模拟）；页面始终保持前台跨零点仍需下拉刷新。
 
+## 28. 2026-12-04 批次 18 验证（Windows exe 安装包 / macOS 双架构 dmg）
+
+发布产物形态调整，属于产品要求而非重构：Windows 从「Release 目录 zip」改为真正的安装器，macOS 从「universal zip」改为 x64 / arm64 两个 dmg。
+
+#### 28.1 Windows：Inno Setup 安装包
+- 新增 `apps/desktop/windows/installer/word_atlas.iss`，三条要求直接写在脚本里：`[Languages]` 只有简体中文 + `ShowLanguageDialog=no`（默认中文）、不设 `DisableDirPage`（可改安装目录）、`[Tasks] desktopicon` 用 `Flags: checkedonce`（默认勾选桌面快捷方式）。
+- `AppId` 固定 GUID，旧版覆盖安装走升级路径；`PrivilegesRequiredOverridesAllowed=dialog` 允许非管理员选「仅为我安装」，此时目录落到 `%LOCALAPPDATA%\Programs`。
+- CI 新增 `Install Inno Setup` 步骤：扫 `Program Files` / `Program Files (x86)` 下的 `Inno Setup *` 目录，**按版本升序取 6 优先**（Inno Setup 6 商用免费；7 的编译器会打印 “Non-commercial use only”）；缺失则 `choco install`，中文语言文件缺失则 `choco upgrade` 后重试，仍缺失直接失败——不接受悄悄退化成英文向导。
+- 版本号经 `env: WA_VERSION` 传入而不是内联表达式，脚本可独立解析与本地复现；`ArchitecturesAllowed/InstallIn64BitMode` 由弃用的 `x64` 改为 `x64compatible`。
+- 附件名 `word-atlas-windows-<版本>-setup.exe`，`windows.meta` 的 `asset=` 指向该安装器。
+
+#### 28.2 macOS：x64 / arm64 两个 dmg
+- 同一 job 内 `for ARCH in x86_64 arm64`：`FLUTTER_XCODE_ARCHS` + `FLUTTER_XCODE_ONLY_ACTIVE_ARCH=NO` 透传给 xcodebuild。已核对 `flutter_tools/lib/src/macos/build_macos.dart`：release 分支 `archs == null`，工具自身不传 `ARCHS`，因此环境变量不会被覆盖（同时确认 `environmentVariablesAsXcodeBuildSettings()` 会剥 `FLUTTER_XCODE_` 前缀）。
+- 每次换架构前 `rm -rf build/macos`，避免复用上次架构的 `.app` / derived data。
+- 校验不靠标签：`PlistBuddy` 取 `CFBundleExecutable` → `lipo -archs` 读主二进制真实切片；缺少目标切片判失败，arm64 包含 `x86_64` 切片也判失败（否则就是把通用包冒充成单独 arm 包）。x64 若仍是通用二进制只告警（Intel 机器照常可跑）。
+- dmg 用 `hdiutil create -format UDZO`，卷内放 app + `/Applications` 软链，拖入即安装。
+- debug 兜底收窄：debug 的 `-destination` 被 Flutter 固定为宿主架构，交叉架构时再传 `ARCHS` 会冲突，因此只有「目标架构 == 宿主架构」才允许兜底，否则直接失败。
+- `macos.meta` 写两行 `asset=`；`release_notes.py` 的 `load_meta()` 改为累积重复的 `asset` 键，构建与签名表里显示为 `a.dmg / b.dmg`。
+
+#### 28.3 发布任务与自检
+- 校验和改为 `sha256sum *.apk *.exe *.dmg`（`nullglob` + 空列表判错），Release 附件列表同步为 `dist/*.apk`、`dist/*.exe`、`dist/*.dmg`、`SHA256SUMS.txt`——去掉了不存在的 `*.zip`，否则 `fail_on_unmatched_files` 会直接失败。
+- `ci.yml` 的 workflow 契约检查新增 `word_atlas.iss`、`hdiutil create`、`FLUTTER_XCODE_ARCHS`、`dist/*.exe`、`dist/*.dmg`，防止配置漂移。
+- `scripts/test_release_notes.py`：fixture 改为 apk / exe / 两个 dmg + windows / macos / android 三份 meta，新增「Windows 行」「macOS 两个 dmg 同一行」断言，附件表断言覆盖 4 个文件。
+
+#### 28.4 本轮真实验证
+- `python scripts/test_release_notes.py -v` → **8/8 通过**（21.6s）。
+- `yaml.safe_load(release.yml)` 通过；表达式分隔符各 27 处平衡；CI 契约必需项 0 缺失。
+- 所有 `shell: bash` 步骤用 `bash -n` 逐个语法检查 → 0 失败；两个 `shell: pwsh` 步骤用 .NET `Parser::ParseFile` 解析 → 均 OK（本地 PS 5.1 需 UTF-8 BOM，CI 是 pwsh 7 默认 UTF-8）。
+- **Windows 安装包做了真实编译**：用本机 Inno Setup 7.1.1 + `ChineseSimplified.isl`，对假产物目录（`word_atlas_desktop.exe` + `flutter_windows.dll` + `data/`）执行 `ISCC /DAppVersion=0.0.0-test /DSourceDir=... /DOutputDir=... /DLangFile=... word_atlas.iss` → 退出码 0，产出 `word-atlas-windows-0.0.0-test-setup.exe`（2.0 MB）；把 `x64` 改为 `x64compatible` 后重编无警告。
+- 未覆盖：向导语言与快捷方式默认勾选未做 GUI 点击验证（编译期已是单一语言且 `[Languages]` 完整解析成功，逻辑上只能渲染中文）；macOS 双架构 dmg 需 macOS runner 才能真跑，本轮无 macOS 设备，未声称已产出 dmg。
+

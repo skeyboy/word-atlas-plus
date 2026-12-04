@@ -32,11 +32,32 @@ GitHub Actions 工作流：[`.github/workflows/release.yml`](../.github/workflow
 
 | 平台 | Runner | 构建命令 | 附件 |
 | --- | --- | --- | --- |
-| Windows | `windows-latest` | `flutter build windows --release --build-name <版本> --build-number <构建号>` | `word-atlas-windows-<版本>.zip` |
-| macOS | `macos-latest` | `flutter build macos --release --build-name <版本> --build-number <构建号>` | `word-atlas-macos-<版本>.zip` |
+| Windows | `windows-latest` | `flutter build windows --release --build-name <版本> --build-number <构建号>` | `word-atlas-windows-<版本>-setup.exe`（Inno Setup 安装包） |
+| macOS | `macos-latest` | `FLUTTER_XCODE_ARCHS=x86_64\|arm64 flutter build macos --release …`（同一 job 跑两遍） | `word-atlas-macos-<版本>-x64.dmg`、`word-atlas-macos-<版本>-arm64.dmg` |
 | Android | `ubuntu-latest` | `flutter build apk --release --build-name <版本> --build-number <构建号>` | `word-atlas-android-<版本>.apk` |
 
-Windows 包为 `runner/Release`（或兜底时的 `runner/Debug`）目录整包压缩，包含 exe、DLL 与 `data/`。macOS 包为 `word_atlas_desktop.app` 的 `ditto` zip。Android 包为单 APK。
+### Windows：Inno Setup 安装包
+
+脚本在 [`apps/desktop/windows/installer/word_atlas.iss`](../apps/desktop/windows/installer/word_atlas.iss)，CI 通过 `ISCC.exe` 编译，三条产品要求都写在脚本里：
+
+| 要求 | 实现 |
+| --- | --- |
+| 安装引导默认中文 | `[Languages]` 只声明简体中文（`Languages\ChineseSimplified.isl`），`ShowLanguageDialog=no` |
+| 可更改安装目录 | 不设置 `DisableDirPage`，保留「选择安装位置」页 |
+| 默认创建桌面快捷方式 | `[Tasks] desktopicon` 用 `Flags: checkedonce`，默认勾选、可取消 |
+
+补充约定：
+
+- 安装包内含 Flutter 的整个 `runner/Release` 目录（exe、DLL、`data\`），是真正的安装器而不是自解压压缩包。
+- `AppId` 为固定 GUID，装过旧版本时走升级路径而不是并排装第二份。
+- 非管理员用户可在提权对话框里改为「仅为我安装」，安装目录随之落到 `%LOCALAPPDATA%\Programs`。
+- Inno Setup 用 6 优先、7 兜底：6.5 起发行包自带中文语言文件，且 Inno Setup 6 对商业使用免费（7 的编译器声明 Non-commercial use only）。若 runner 上的版本 < 6.5，流水线会先 `choco upgrade`，仍拿不到中文语言文件则**直接失败**，不会偷偷产出英文向导。
+
+### macOS：x64 与 arm64 两个 dmg
+
+Flutter 的 release 构建默认产 universal 二进制；这里用 `FLUTTER_XCODE_ARCHS` 收敛到单一架构（Flutter 会把 `FLUTTER_XCODE_` 前缀的环境变量透传给 `xcodebuild`，且 release 时工具自身不传 `ARCHS`）。两个架构各构建一次、各自出 dmg，dmg 内除 app 还放了 `/Applications` 软链，拖入即安装。
+
+标签不作数：流水线会用 `lipo -archs` 读主二进制的真实切片，`arm64` 包里只要还带 `x86_64` 切片就判定失败，避免把「通用包」冒充成单独 arm 包。
 
 ### Release 兜底规则
 
@@ -46,15 +67,19 @@ Windows 包为 `runner/Release`（或兜底时的 `runner/Debug`）目录整包�
 2. 失败则自动重试 `--debug`，附件名追加 `-debug-fallback`；
 3. 发布说明的「构建与签名说明」表会显式标记 `debug-fallback`，不会把兜底包冒充 release 包。
 
+macOS 的 debug 兜底只在宿主架构与目标架构一致时可用（debug 的 `-destination` 被 Flutter 固定为宿主架构），交叉架构失败会直接报错而不是产出错标包。
+
 Android 始终使用 `--release`，不走 debug 兜底。
 
 ## 签名与安全说明
 
 | 平台 | 当前状态 |
 | --- | --- |
-| Windows | 未做代码签名，首次运行可能触发 SmartScreen 提示 |
-| macOS | 未做 Apple 签名 / 公证，首次打开需右键 → 打开 |
+| Windows | 安装包与可执行文件均未做代码签名，首次运行会触发 SmartScreen「更多信息 → 仍要运行」 |
+| macOS | 未做 Apple 签名 / 公证，dmg 打开后首次运行需右键 → 打开（或 `xattr -dr com.apple.quarantine`） |
 | Android | 未配置 secrets 时使用工程现有 debug 签名配置，仅供内测；配置下列 secrets 后自动切换为 release 签名 |
+
+> Inno Setup 版本选择：流水线优先用 6（对商业使用免费），找不到才用 7。Inno Setup 7 的编译器声明 “Non-commercial use only”，若本项目将来商用，请在 Windows runner 上固定使用 Inno Setup 6.x。
 
 Android release 签名需在仓库 Settings → Secrets and variables → Actions 中配置：
 
