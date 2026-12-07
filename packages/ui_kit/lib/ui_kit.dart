@@ -3,6 +3,7 @@ export 'src/theme/contrast.dart';
 export 'src/layout/responsive.dart';
 export 'src/widgets/word_tile.dart';
 export 'src/widgets/audio_bar.dart';
+export 'src/widgets/pronunciation_bar.dart';
 export 'src/widgets/heatmap.dart';
 export 'src/widgets/starlight_splash.dart';
 export 'src/widgets/starlight_splash_logic.dart';

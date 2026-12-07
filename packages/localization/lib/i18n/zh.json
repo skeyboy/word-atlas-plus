@@ -161,6 +161,7 @@
     "constellation": "话题星座",
     "constellationProgress": "已点亮 {x} / {n} 座",
     "constellationHint": "本话题中有学习记录的词达到 80%，即可点亮星座。点亮不代表已经掌握。",
+    "constellationSwipeHint": "左右滑动查看全部星座",
     "constellationShare": "分享 {name} 座海报",
     "constellationLit": "已点亮",
     "constellationUnlit": "未点亮",

@@ -161,6 +161,7 @@
     "constellation": "Topic constellations",
     "constellationProgress": "{x} / {n} lit",
     "constellationHint": "A constellation lights up when 80% of its words have been studied. Lit does not mean mastered.",
+    "constellationSwipeHint": "Swipe left or right to see all constellations",
     "constellationShare": "Share the {name} poster",
     "constellationLit": "Lit",
     "constellationUnlit": "Not lit",

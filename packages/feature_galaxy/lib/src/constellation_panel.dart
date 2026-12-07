@@ -37,7 +37,10 @@ List<PosterStarInput> posterStarsForTopic(GalaxyState state, int topic) => state
     .toList();
 
 /// 「话题星座」可折叠面板：标题 + 点亮进度 + 横向滚动星座卡片。
-class ConstellationPanel extends StatelessWidget {
+///
+/// 星座数量多于屏幕宽度时，卡片条必须能左右滑动；滚动条与「左右滑动」
+/// 提示同时给出可滚动的视觉线索，避免右侧卡片被误认为不存在。
+class ConstellationPanel extends StatefulWidget {
   const ConstellationPanel({
     super.key,
     required this.constellations,
@@ -60,10 +63,25 @@ class ConstellationPanel extends StatelessWidget {
   final ValueChanged<Constellation>? onShare;
 
   @override
+  State<ConstellationPanel> createState() => _ConstellationPanelState();
+}
+
+class _ConstellationPanelState extends State<ConstellationPanel> {
+  /// 横向卡片条共用控制器：供 Scrollbar 显示滑块、测试断言可滚动。
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final theme = Theme.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final constellations = widget.constellations;
     final lit = litCountOf(constellations);
     final progress = t.galaxy.constellationProgress
         .replaceAll('{x}', '$lit')
@@ -74,10 +92,10 @@ class ConstellationPanel extends StatelessWidget {
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: highlighted
+          color: widget.highlighted
               ? theme.colorScheme.primary
               : theme.colorScheme.outlineVariant,
-          width: highlighted ? 1.6 : 1,
+          width: widget.highlighted ? 1.6 : 1,
         ),
       ),
       child: Column(
@@ -86,10 +104,10 @@ class ConstellationPanel extends StatelessWidget {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(16),
-            onTap: onToggle,
+            onTap: widget.onToggle,
             child: Semantics(
               button: true,
-              label: expanded
+              label: widget.expanded
                   ? t.galaxy.constellationCollapse
                   : t.galaxy.constellation,
               child: Padding(
@@ -118,7 +136,7 @@ class ConstellationPanel extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      expanded ? Icons.expand_less : Icons.expand_more,
+                      widget.expanded ? Icons.expand_less : Icons.expand_more,
                       size: 20,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -134,7 +152,7 @@ class ConstellationPanel extends StatelessWidget {
                 : const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: expanded
+            child: widget.expanded
                 ? _buildBody(context, t, theme)
                 : const SizedBox(width: double.infinity),
           ),
@@ -144,6 +162,8 @@ class ConstellationPanel extends StatelessWidget {
   }
 
   Widget _buildBody(BuildContext context, Translations t, ThemeData theme) {
+    final constellations = widget.constellations;
+    if (constellations.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
       child: Column(
@@ -155,16 +175,55 @@ class ConstellationPanel extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 158,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          if (constellations.length > 1) ...[
+            const SizedBox(height: 2),
+            Row(
               children: [
-                for (final c in constellations)
-                  _ConstellationCard(constellation: c, onShare: onShare),
+                Icon(
+                  Icons.compare_arrows_rounded,
+                  size: 13,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    t.galaxy.constellationSwipeHint,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ],
             ),
+          ],
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 窄屏略收卡片宽度，让更多星座同屏可见；其余仍可左右滑动。
+              final cardWidth = constraints.maxWidth < 420 ? 190.0 : 224.0;
+              return SizedBox(
+                height: 158,
+                child: Scrollbar(
+                  controller: _scroll,
+                  thumbVisibility: true,
+                  child: ListView.separated(
+                    key: const PageStorageKey('constellation-card-strip'),
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(bottom: 8),
+                    itemCount: constellations.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) => SizedBox(
+                      width: cardWidth,
+                      child: _ConstellationCard(
+                        constellation: constellations[i],
+                        onShare: widget.onShare,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -189,8 +248,7 @@ class _ConstellationCard extends StatelessWidget {
     final shareLabel = t.galaxy.constellationShare.replaceAll('{name}', c.name);
 
     return Container(
-      width: 224,
-      margin: const EdgeInsets.only(right: 10),
+      width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: theme.colorScheme.onSurface.withValues(alpha: 0.04),

@@ -178,7 +178,6 @@ class _TodayPageState extends ConsumerState<TodayPage>
                     WordOfDayCard(
                       word: s.wordOfDay!,
                       chunkSize: max(1, s.info.chunk),
-                      onTap: () => _openAtlas(context),
                     ),
                   ],
                 ],

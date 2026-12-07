@@ -15,6 +15,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'learn_controller.dart';
 import 'pending_learn_ids.dart';
+import 'widgets/learn_intro_card.dart';
 
 @RoutePage()
 class LearnPage extends ConsumerStatefulWidget {
@@ -113,7 +114,7 @@ class _LearnPageState extends ConsumerState<LearnPage>
                 ),
                 const SizedBox(height: 20),
                 switch (step) {
-                  StudyIntro() => _intro(context, ref, key, s, step.id, t),
+                  StudyIntro() => _intro(ref, key, s, step.id),
                   StudyQuiz() => _quiz(context, ref, key, s, step, t),
                   _ => const SizedBox.shrink(),
                 },
@@ -182,97 +183,19 @@ class _LearnPageState extends ConsumerState<LearnPage>
   // -------------------------------------------------------------------------
 
   Widget _intro(
-    BuildContext context,
     WidgetRef ref,
     String key,
     LearnState s,
     String id,
-    Translations t,
   ) {
     final word = s.byId[id];
     if (word == null) return Text(id, textAlign: TextAlign.center);
-    final entry = s.entries[id];
-    final source = ref.read(atlasSourceProvider);
     final notifier = ref.read(learnControllerProvider(key).notifier);
-    // 插画风格与图鉴/词卡统一跟随 AppSettings.illus。
-    final illusUrl = ref.watch(illusImageUrlProvider((id: id, thumb: false)));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (MediaFlag.has(word.media, MediaFlag.img))
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: CachedNetworkImage(
-              imageUrl: illusUrl,
-              height: 200,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => const SizedBox(height: 200),
-            ),
-          ),
-        const SizedBox(height: 16),
-        Text(
-          word.word,
-          style: Theme.of(context).textTheme.headlineMedium,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '/${word.ipa}/',
-          style: Theme.of(context).textTheme.bodySmall,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 12),
-        Center(
-          child: _AudioButtons(
-            key: ValueKey('audio-$id-intro'),
-            urls: {
-              if (MediaFlag.has(word.media, MediaFlag.uk))
-                'uk': source.audioUrl(id, 'uk', word.media),
-              if (MediaFlag.has(word.media, MediaFlag.us))
-                'us': source.audioUrl(id, 'us', word.media),
-              if (MediaFlag.has(word.media, MediaFlag.ex))
-                'ex': source.audioUrl(id, 'ex', word.media),
-            },
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          word.zh,
-          style: Theme.of(context).textTheme.titleMedium,
-          textAlign: TextAlign.center,
-        ),
-        if (entry != null) ...[
-          const SizedBox(height: 16),
-          for (final sense in entry.senses)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                [
-                  sense.pos,
-                  sense.zh,
-                  sense.en,
-                ].where((e) => e.isNotEmpty).join('  '),
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-          const SizedBox(height: 8),
-          for (final ex in entry.ex)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(ex.en, style: Theme.of(context).textTheme.bodyMedium),
-                  const SizedBox(height: 2),
-                  Text(ex.zh, style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-        ],
-        const SizedBox(height: 24),
-        FilledButton(onPressed: notifier.next, child: Text(t.quiz.knownIt)),
-      ],
+    return LearnIntroCard(
+      key: ValueKey('learn-intro-$id'),
+      word: word,
+      entry: s.entries[id],
+      onKnown: notifier.next,
     );
   }
 
