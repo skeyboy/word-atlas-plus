@@ -235,8 +235,9 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
       ),
       body: switch (phase) {
         _LoadPhase.loading => const Center(child: CircularProgressIndicator()),
-        _LoadPhase.error => Center(
-          child: Text('${t.common.loading} · $errorText'),
+        _LoadPhase.error => AtlasErrorView(
+          onRetry: () => ref.invalidate(atlasControllerProvider),
+          detail: errorText.isEmpty ? null : errorText,
         ),
         _LoadPhase.data => ContentWidth(
           maxWidth: 1400,
@@ -244,6 +245,111 @@ class _AtlasPageState extends ConsumerState<AtlasPage> {
           child: _AtlasBody(view: _view, searchController: _search),
         ),
       },
+    );
+  }
+}
+
+/// 图鉴加载失败视图：图标 + 友好失败文案 + 重试按钮（附技术细节供排查）。
+/// 独立公开供页面与回归测试复用，结构参照 feature_reading 的 _StatusView。
+class AtlasErrorView extends StatelessWidget {
+  const AtlasErrorView({super.key, required this.onRetry, this.detail});
+
+  final VoidCallback onRetry;
+
+  /// 原始异常文本，作为灰色小字补充展示，不与用户文案混排。
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    return Center(
+      child: ContentWidth(
+        maxWidth: 480,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: 48,
+                color: AppPalette.of(context).danger,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                t.atlas.errorTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t.atlas.errorBody,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppPalette.of(context).muted,
+                ),
+              ),
+              if (detail != null && detail!.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  detail!,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppPalette.of(context).muted,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton(onPressed: onRetry, child: Text(t.common.retry)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 图鉴空结果视图：无命中文案 + 可选「清除筛选」动作。
+class AtlasEmptyResult extends StatelessWidget {
+  const AtlasEmptyResult({super.key, this.canClearFilters = false, this.onClearFilters});
+
+  /// 当前是否存在搜索词或级别/话题筛选；存在时才显示清除按钮。
+  final bool canClearFilters;
+  final VoidCallback? onClearFilters;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.search_off,
+            size: 40,
+            color: AppPalette.of(context).muted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.atlas.noResult,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          if (canClearFilters && onClearFilters != null) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: onClearFilters,
+              child: Text(t.atlas.clearFilters),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -264,7 +370,9 @@ class _AtlasBody extends StatelessWidget {
         _SearchBar(controller: searchController),
         const _FilterBar(),
         const _ResultCount(),
-        Expanded(child: _ResultArea(view: view)),
+        Expanded(
+          child: _ResultArea(view: view, searchController: searchController),
+        ),
       ],
     );
   }
@@ -340,45 +448,67 @@ class _FilterBar extends ConsumerWidget {
       child: Row(
         children: [
           Expanded(
-            child: DropdownButton<String?>(
-              value: level,
-              isExpanded: true,
-              hint: Text(t.atlas.filterByLevel),
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(t.common.all),
-                ),
-                ...info.cefr.map(
-                  (l) => DropdownMenuItem<String?>(value: l, child: Text(l)),
-                ),
-              ],
-              onChanged: notifier.setLevel,
+            // 与全局输入风格（OutlineInputBorder · borderSide.none · 圆角 14）
+            // 保持一致：去下划线，改用填充圆角容器承载。
+            child: _filterContainer(
+              context,
+              DropdownButton<String?>(
+                value: level,
+                isExpanded: true,
+                isDense: true,
+                hint: Text(t.atlas.filterByLevel),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(t.common.all),
+                  ),
+                  ...info.cefr.map(
+                    (l) => DropdownMenuItem<String?>(value: l, child: Text(l)),
+                  ),
+                ],
+                onChanged: notifier.setLevel,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: DropdownButton<String?>(
-              value: topic,
-              isExpanded: true,
-              hint: Text(t.atlas.filterByTopic),
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(t.common.all),
-                ),
-                ...info.topics.map(
-                  (topic) => DropdownMenuItem<String?>(
-                    value: topic[0],
-                    child: Text(topic[1], overflow: TextOverflow.ellipsis),
+            child: _filterContainer(
+              context,
+              DropdownButton<String?>(
+                value: topic,
+                isExpanded: true,
+                isDense: true,
+                hint: Text(t.atlas.filterByTopic),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(t.common.all),
                   ),
-                ),
-              ],
-              onChanged: notifier.setTopic,
+                  ...info.topics.map(
+                    (topic) => DropdownMenuItem<String?>(
+                      value: topic[0],
+                      child: Text(topic[1], overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: notifier.setTopic,
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 筛选下拉的统一容器：填充卡片色 + 圆角 14，替代原生下划线样式。
+  Widget _filterContainer(BuildContext context, Widget child) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppPalette.of(context).card,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: DropdownButtonHideUnderline(child: child),
     );
   }
 }
@@ -413,13 +543,13 @@ class _ResultCount extends ConsumerWidget {
 }
 
 class _ResultArea extends ConsumerWidget {
-  const _ResultArea({required this.view});
+  const _ResultArea({required this.view, required this.searchController});
 
   final AtlasView view;
+  final TextEditingController searchController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = Translations.of(context);
     final s = ref.watch(atlasControllerProvider.select((a) => a.value));
     if (s == null) return const SizedBox.shrink();
     return switch (view) {
@@ -432,7 +562,19 @@ class _ResultArea extends ConsumerWidget {
       ),
       _ =>
         s.filtered.isEmpty
-            ? Center(child: Text(t.atlas.noResult))
+            ? AtlasEmptyResult(
+                canClearFilters:
+                    s.query.trim().isNotEmpty ||
+                    s.level != null ||
+                    s.topic != null,
+                onClearFilters: () {
+                  searchController.clear();
+                  final notifier = ref.read(atlasControllerProvider.notifier);
+                  notifier.setQuery('');
+                  notifier.setLevel(null);
+                  notifier.setTopic(null);
+                },
+              )
             : LayoutBuilder(
                 builder: (context, constraints) =>
                     _scrollable(context, constraints, s),

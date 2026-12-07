@@ -75,7 +75,10 @@ class _LearnPageState extends ConsumerState<LearnPage>
       ),
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
+        error: (e, _) => _LearnErrorView(
+          detail: '$e',
+          onRetry: () => ref.invalidate(learnControllerProvider(key)),
+        ),
         data: (s) =>
             s.finished ? _done(context, s, t) : _body(context, ref, key, s, t),
       ),
@@ -136,6 +139,9 @@ class _LearnPageState extends ConsumerState<LearnPage>
   ) {
     if (event is! KeyDownEvent) return false;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
+      // 拼写输入中 ESC 是输入框的一部分，冒泡到页面级快捷键前先挡住，
+      // 否则输入中途按 ESC 会直接 pop 整个页面丢掉会话进度。
+      if (isEditableTextFocused()) return false;
       context.router.pop();
       return true;
     }
@@ -182,12 +188,7 @@ class _LearnPageState extends ConsumerState<LearnPage>
   // 初见词卡（intro）
   // -------------------------------------------------------------------------
 
-  Widget _intro(
-    WidgetRef ref,
-    String key,
-    LearnState s,
-    String id,
-  ) {
+  Widget _intro(WidgetRef ref, String key, LearnState s, String id) {
     final word = s.byId[id];
     if (word == null) return Text(id, textAlign: TextAlign.center);
     final notifier = ref.read(learnControllerProvider(key).notifier);
@@ -640,6 +641,60 @@ class _LearnPageState extends ConsumerState<LearnPage>
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 错误态：icon + 友好文案 + 重试（详情降级为次要文本）
+// -----------------------------------------------------------------------------
+
+class _LearnErrorView extends StatelessWidget {
+  const _LearnErrorView({required this.detail, required this.onRetry});
+
+  /// 原始异常串，仅作为次要详情展示。
+  final String detail;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 48,
+              color: AppPalette.of(context).danger,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              t.lookup.error,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              detail,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppPalette.of(context).muted,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: Text(t.common.retry),
+            ),
+          ],
         ),
       ),
     );

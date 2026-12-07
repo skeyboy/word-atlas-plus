@@ -2,6 +2,7 @@ export 'src/theme/app_theme.dart';
 export 'src/theme/contrast.dart';
 export 'src/layout/responsive.dart';
 export 'src/widgets/word_tile.dart';
+export 'src/widgets/focus_guards.dart';
 export 'src/widgets/audio_bar.dart';
 export 'src/widgets/pronunciation_bar.dart';
 export 'src/widgets/heatmap.dart';

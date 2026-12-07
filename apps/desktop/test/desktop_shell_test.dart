@@ -48,6 +48,7 @@ void main() {
     _FakeWindowPort? window,
     _FakeTrayPort? tray,
     AppRouter? router,
+    Future<void> Function()? onProcessExit,
   }) {
     return DesktopShellController(
       router: router ?? AppRouter(),
@@ -56,6 +57,7 @@ void main() {
       labels: labels,
       iconAsset: 'assets/tray/tray_32.png',
       iconIsTemplate: false,
+      onProcessExit: onProcessExit,
     );
   }
 
@@ -181,11 +183,15 @@ void main() {
     expect(container.read(appRouterProvider).pageCount, 1);
   });
 
-  testWidgets('点「退出词光」先解除关闭拦截，再销毁托盘与窗口', (tester) async {
+  test('点「退出词光」先解除关闭拦截，再销毁托盘与窗口，最后兜底结束进程', () async {
     final window = _FakeWindowPort();
     final tray = _FakeTrayPort();
-    final container = await pumpApp(tester, window: window, tray: tray);
-    final controller = container.read(desktopShellControllerProvider);
+    final exits = <int>[];
+    final controller = buildController(
+      window: window,
+      tray: tray,
+      onProcessExit: () async => exits.add(1),
+    );
 
     await controller.start();
     window.calls.clear();
@@ -195,6 +201,45 @@ void main() {
     expect(window.calls, ['setPreventClose(false)', 'destroy']);
     expect(tray.destroyed, isTrue);
     expect(window.preventClose, isFalse, reason: '退出前必须解除拦截，否则 Cmd+Q/关窗会退不掉');
+  });
+
+  testWidgets('start 时给窗口下发最小尺寸，防止缩到任意小', (tester) async {
+    final window = _FakeWindowPort();
+    final tray = _FakeTrayPort();
+    final container = await pumpApp(tester, window: window, tray: tray);
+    final controller = container.read(desktopShellControllerProvider);
+
+    await controller.start();
+
+    expect(
+      window.calls,
+      contains('setMinimumSize(900.0, 600.0)'),
+      reason: 'Windows 原生模板没有 minSize，必须由 Dart 侧兜底 900×600',
+    );
+  });
+
+  test('退出兜底：销毁窗口后触发进程结束动作（macOS 僵尸进程防护）', () async {
+    final window = _FakeWindowPort();
+    final tray = _FakeTrayPort();
+    var processExitCount = 0;
+    final controller = DesktopShellController(
+      router: AppRouter(),
+      window: window,
+      tray: tray,
+      labels: zhLabels,
+      iconAsset: 'assets/tray/tray_32.png',
+      iconIsTemplate: false,
+      onProcessExit: () async => processExitCount += 1,
+    );
+
+    await controller.start();
+    await controller.quit();
+
+    expect(processExitCount, 1,
+        reason: 'macOS 上 window_manager 的 destroy 不终止进程，'
+            'quit 必须补 SystemNavigator.pop（这里用注入函数验证路径）');
+    expect(window.destroyed, isTrue);
+    expect(tray.destroyed, isTrue);
   });
 
   test('托盘创建失败时解除关闭拦截，避免窗口只能隐藏、无法恢复', () async {
@@ -239,6 +284,11 @@ class _FakeWindowPort implements WindowPort {
 
   @override
   Future<void> ensureInitialized() async => calls.add('ensureInitialized');
+
+  @override
+  Future<void> setMinimumSize(double width, double height) async {
+    calls.add('setMinimumSize($width, $height)');
+  }
 
   @override
   Future<void> hide() async {

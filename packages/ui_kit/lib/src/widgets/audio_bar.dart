@@ -51,6 +51,7 @@ class _AudioBarState extends State<AudioBar> {
   Widget build(BuildContext context) {
     return Wrap(
       spacing: 8,
+      runSpacing: 8,
       children: [
         _button('uk', Icons.record_voice_over, 'UK'),
         _button('us', Icons.record_voice_over, 'US'),

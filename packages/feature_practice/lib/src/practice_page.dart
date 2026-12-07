@@ -37,6 +37,10 @@ class _PracticePageState extends ConsumerState<PracticePage>
 
   final _textController = TextEditingController();
   final _focusNode = FocusNode();
+
+  /// 页面级快捷键焦点：不 autofocus（不抢桌面 shell 首帧焦点），
+  /// 输入框未聚焦时也能收到 Space / Ctrl+Enter（事件沿焦点祖先链冒泡）。
+  final _pageFocusNode = FocusNode(debugLabel: 'practice-page-shortcuts');
   Timer? _ticker;
   Timer? _autoAdvanceTimer;
   late final AudioPlayer _player;
@@ -95,6 +99,7 @@ class _PracticePageState extends ConsumerState<PracticePage>
     _player.dispose();
     _textController.dispose();
     _focusNode.dispose();
+    _pageFocusNode.dispose();
     super.dispose();
   }
 
@@ -254,86 +259,95 @@ class _PracticePageState extends ConsumerState<PracticePage>
 
     return Scaffold(
       appBar: AppBar(title: Text(t.practice.title)),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
-        data: (s) => ContentWidth(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  t.practice.eyebrow,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
+      // 页面级快捷键焦点挂在 body 外层：任何页面内聚焦（含输入框）的按键
+      // 都会冒泡到这里；未聚焦输入框时 Space / Ctrl+Enter 同样可用。
+      body: Focus(
+        key: const ValueKey('practice-page-focus'),
+        focusNode: _pageFocusNode,
+        onKeyEvent: _onKeyEvent,
+        child: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => _PracticeErrorView(
+            detail: '$e',
+            onRetry: () => ref.invalidate(provider),
+          ),
+          data: (s) => ContentWidth(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    t.practice.eyebrow,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  headline,
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  t.practice.notCounted,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                SegmentedButton<PracticeMode>(
-                  segments: [
-                    ButtonSegment(
-                      value: PracticeMode.word,
-                      label: Text(t.practice.word),
-                    ),
-                    ButtonSegment(
-                      value: PracticeMode.sentence,
-                      label: Text(t.practice.sentence),
-                    ),
-                    ButtonSegment(
-                      value: PracticeMode.dictation,
-                      label: Text(t.practice.dictation),
-                    ),
-                  ],
-                  selected: {_mode},
-                  onSelectionChanged: (v) => _switch(v.first),
-                ),
-                const SizedBox(height: 12),
-                if (_mode == PracticeMode.dictation) ...[
-                  _setAndPrefs(s),
-                  const SizedBox(height: 12),
-                ] else
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final scope in PracticeScope.values)
-                        ChoiceChip(
-                          label: Text(_scopeLabel(scope)),
-                          selected: _scope == scope,
-                          onSelected: (_) => _switchScope(scope),
-                        ),
+                  const SizedBox(height: 6),
+                  Text(
+                    headline,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.practice.notCounted,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                  SegmentedButton<PracticeMode>(
+                    segments: [
+                      ButtonSegment(
+                        value: PracticeMode.word,
+                        label: Text(t.practice.word),
+                      ),
+                      ButtonSegment(
+                        value: PracticeMode.sentence,
+                        label: Text(t.practice.sentence),
+                      ),
+                      ButtonSegment(
+                        value: PracticeMode.dictation,
+                        label: Text(t.practice.dictation),
+                      ),
                     ],
+                    selected: {_mode},
+                    onSelectionChanged: (v) => _switch(v.first),
                   ),
-                const SizedBox(height: 16),
-                _progressRow(s),
-                const SizedBox(height: 16),
-                if (!s.hasItems)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 48),
-                    child: Text(
-                      t.practice.empty,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge,
+                  const SizedBox(height: 12),
+                  if (_mode == PracticeMode.dictation) ...[
+                    _setAndPrefs(s),
+                    const SizedBox(height: 12),
+                  ] else
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final scope in PracticeScope.values)
+                          ChoiceChip(
+                            label: Text(_scopeLabel(scope)),
+                            selected: _scope == scope,
+                            onSelected: (_) => _switchScope(scope),
+                          ),
+                      ],
                     ),
-                  )
-                else if (s.finished)
-                  _summary(t, s)
-                else ...[
-                  _questionCard(context, t, s),
-                  const SizedBox(height: 20),
-                  Focus(
-                    onKeyEvent: _onKeyEvent,
-                    child: TextField(
+                  const SizedBox(height: 16),
+                  _progressRow(s),
+                  const SizedBox(height: 16),
+                  if (!s.hasItems)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 48),
+                      child: Text(
+                        t.practice.empty,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                    )
+                  else if (s.finished)
+                    _summary(t, s)
+                  else ...[
+                    _questionCard(context, t, s),
+                    const SizedBox(height: 20),
+                    // 快捷键（Space 播放 / Ctrl+Enter 重播）已上移到 body 外层的
+                    // 页面级 Focus：输入框未聚焦时也能触发（见 _pageFocusNode）。
+                    TextField(
                       controller: _textController,
                       focusNode: _focusNode,
                       maxLines:
@@ -398,33 +412,33 @@ class _PracticePageState extends ConsumerState<PracticePage>
                             : t.practice.blindHintOff,
                       ),
                     ),
-                  ),
-                  if (s.checked && s.currentJudgement != null) ...[
+                    if (s.checked && s.currentJudgement != null) ...[
+                      const SizedBox(height: 12),
+                      _judgementView(s.currentJudgement!),
+                    ],
                     const SizedBox(height: 12),
-                    _judgementView(s.currentJudgement!),
-                  ],
-                  const SizedBox(height: 12),
-                  _statsRow(t, s),
-                  const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: () => _submit(ref.read(provider.notifier)),
-                    icon: const Icon(Icons.check),
-                    label: Text(
-                      s.mode == PracticeMode.dictation
-                          ? (s.checked
-                                ? (s.index + 1 >= s.items.length
-                                      ? t.practice.seeSummary
-                                      : t.practice.nextSentence)
-                                : '${t.practice.checkAnswer} Enter')
-                          : (s.index + 1 >= s.items.length
-                                ? t.common.confirm
-                                : t.quiz.next),
+                    _statsRow(t, s),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: () => _submit(ref.read(provider.notifier)),
+                      icon: const Icon(Icons.check),
+                      label: Text(
+                        s.mode == PracticeMode.dictation
+                            ? (s.checked
+                                  ? (s.index + 1 >= s.items.length
+                                        ? t.practice.seeSummary
+                                        : t.practice.nextSentence)
+                                  : '${t.practice.checkAnswer} Enter')
+                            : (s.index + 1 >= s.items.length
+                                  ? t.common.confirm
+                                  : t.quiz.next),
+                      ),
                     ),
-                  ),
+                  ],
+                  const SizedBox(height: 24),
+                  _specialtyEntries(),
                 ],
-                const SizedBox(height: 24),
-                _specialtyEntries(),
-              ],
+              ),
             ),
           ),
         ),
@@ -639,14 +653,16 @@ class _PracticePageState extends ConsumerState<PracticePage>
   }
 
   /// 逐词着色 + 明细行 + 脚注（practice-reading.md §1.5）。
+  /// 颜色走 AppPalette 语义令牌，深浅主题下都保证对比度。
   Widget _judgementView(PracticeJudgement j) {
+    final palette = AppPalette.of(context);
     final spans = <InlineSpan>[];
     for (final op in j.ops) {
       final color = switch (op.kind) {
-        PracticeWordOpKind.ok => Colors.green.shade700,
-        PracticeWordOpKind.wrong => Colors.red.shade700,
-        PracticeWordOpKind.extra => Colors.orange.shade700,
-        PracticeWordOpKind.missed => Colors.grey.shade700,
+        PracticeWordOpKind.ok => palette.success,
+        PracticeWordOpKind.wrong => palette.danger,
+        PracticeWordOpKind.extra => palette.accentText,
+        PracticeWordOpKind.missed => palette.muted,
       };
       final text = op.kind == PracticeWordOpKind.missed
           ? (op.target ?? '')
@@ -662,7 +678,7 @@ class _PracticePageState extends ConsumerState<PracticePage>
               children: [
                 Text(
                   op.target!,
-                  style: TextStyle(fontSize: 11, color: Colors.red.shade700),
+                  style: TextStyle(fontSize: 11, color: palette.danger),
                 ),
                 Text(text, style: TextStyle(color: color)),
               ],
@@ -687,14 +703,14 @@ class _PracticePageState extends ConsumerState<PracticePage>
         spans.add(
           TextSpan(
             text: t.practice.judgeVariant,
-            style: TextStyle(fontSize: 11, color: Colors.green.shade700),
+            style: TextStyle(fontSize: 11, color: palette.success),
           ),
         );
       } else if (op.near && op.kind == PracticeWordOpKind.wrong) {
         spans.add(
           TextSpan(
             text: t.practice.judgeNear,
-            style: TextStyle(fontSize: 11, color: Colors.orange.shade700),
+            style: TextStyle(fontSize: 11, color: palette.accentText),
           ),
         );
       }
@@ -741,7 +757,14 @@ class _PracticePageState extends ConsumerState<PracticePage>
               ),
             ),
             const SizedBox(height: 8),
-            RichText(text: TextSpan(children: spans)),
+            RichText(
+              // 根 TextSpan 给出正文样式，子 span 未显式覆盖的属性（字号/行高）
+              // 才能正确继承，不再回落到默认样式。
+              text: TextSpan(
+                style: Theme.of(context).textTheme.bodyMedium,
+                children: spans,
+              ),
+            ),
             if (details.isNotEmpty) ...[
               const SizedBox(height: 8),
               ...details.map(
@@ -861,4 +884,58 @@ class _PracticePageState extends ConsumerState<PracticePage>
 
   /// 雅思专项入口：同义替换关卡 / 易混词辨析。
   Widget _specialtyEntries() => const SpecialtyEntryButtons();
+}
+
+// -----------------------------------------------------------------------------
+// 错误态：icon + 友好文案 + 重试（详情降级为次要文本）
+// -----------------------------------------------------------------------------
+
+class _PracticeErrorView extends StatelessWidget {
+  const _PracticeErrorView({required this.detail, required this.onRetry});
+
+  /// 原始异常串，仅作为次要详情展示。
+  final String detail;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Translations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 48,
+              color: AppPalette.of(context).danger,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              t.lookup.error,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              detail,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppPalette.of(context).muted,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: Text(t.common.retry),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

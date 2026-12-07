@@ -47,8 +47,16 @@ class _DesktopShellBootstrapState extends ConsumerState<DesktopShellBootstrap> {
 
 /// 语言切换后同步托盘菜单文案。
 ///
+/// 驱动方式：[LocaleSettings.getLocaleStream]（slang 单例的语言变化流）
+/// 桥成 riverpod provider，`ref.listenManual` 订阅；收到切换事件后
+/// postFrame 排一次推送（等 TranslationProvider 本帧重建完成，`context.t`
+/// 才是新语言）。不在 build 里做副作用。
+///
 /// 必须放在 `TranslationProvider` 之下（`MaterialApp.builder` 里），
 /// 这样 `context.t` 才是新语言；文案没变时不重复 setMenu。
+final StreamProvider<AppLocale> _localeStreamProvider =
+    StreamProvider<AppLocale>((ref) => LocaleSettings.getLocaleStream());
+
 class DesktopShellLocaleSync extends ConsumerStatefulWidget {
   const DesktopShellLocaleSync({super.key, required this.child});
 
@@ -62,17 +70,39 @@ class DesktopShellLocaleSync extends ConsumerStatefulWidget {
 class _DesktopShellLocaleSyncState
     extends ConsumerState<DesktopShellLocaleSync> {
   TrayMenuLabels? _pushed;
+  bool _syncScheduled = false;
 
   @override
-  Widget build(BuildContext context) {
-    final labels = trayMenuLabelsFrom(context.t);
-    final controller = ref.read(desktopShellControllerProvider);
-    if (controller.isStarted && labels != _pushed) {
-      _pushed = labels;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(controller.updateLabels(labels));
-      });
-    }
-    return widget.child;
+  void initState() {
+    super.initState();
+    // 语言切换主路径：slang 事件流 → 调度一次推送。
+    // listenManual 挂在 State 生命周期内，无需手动取消。
+    ref.listenManual(_localeStreamProvider, (_, __) => _scheduleSync());
+    // 兜底：控制器在首帧后的 postFrame 里才异步 start，就绪后补推一次文案。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleSync());
   }
+
+  /// 同一帧内的多次触发（连续 rebuild / 流事件）只排一个 postFrame 回调，
+  /// 避免重复排队；推送本身再用 [_pushed] 做幂等守卫。
+  void _scheduleSync() {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      unawaited(_pushLabels());
+    });
+  }
+
+  Future<void> _pushLabels() async {
+    if (!mounted) return;
+    final controller = ref.read(desktopShellControllerProvider);
+    if (!controller.isStarted) return;
+    final labels = trayMenuLabelsFrom(context.t);
+    if (labels == _pushed) return;
+    _pushed = labels;
+    await controller.updateLabels(labels);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

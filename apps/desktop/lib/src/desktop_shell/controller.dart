@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/services.dart' show SystemNavigator;
 
 import '../router.dart';
 import 'ports.dart';
+
+/// 主窗口最小尺寸。Windows 原生模板没有 minSize，不设会允许缩到任意小
+/// 导致 UI 溢出；macOS 原生已有同值，重复下发幂等。
+const double _windowMinWidth = 900;
+const double _windowMinHeight = 600;
 
 /// 菜单项 id。端口只传字符串，具体动作由 [DesktopShellController] 分发。
 abstract final class DesktopMenuAction {
@@ -64,18 +71,24 @@ class DesktopShellController {
     required TrayMenuLabels labels,
     required String iconAsset,
     required bool iconIsTemplate,
+    Future<void> Function()? onProcessExit,
   }) : _router = router,
        _window = window,
        _tray = tray,
        _labels = labels,
        _iconAsset = iconAsset,
-       _iconIsTemplate = iconIsTemplate;
+       _iconIsTemplate = iconIsTemplate,
+       _onProcessExit = onProcessExit;
 
   final AppRouter _router;
   final WindowPort _window;
   final TrayPort _tray;
   final String _iconAsset;
   final bool _iconIsTemplate;
+
+  /// 退出兜底的进程结束动作，默认 macOS 用 [SystemNavigator.pop]。
+  /// 可注入以便单测断言；生产代码不传。
+  final Future<void> Function()? _onProcessExit;
 
   TrayMenuLabels _labels;
   bool _started = false;
@@ -98,6 +111,8 @@ class DesktopShellController {
     if (_started) return;
     _started = true;
     await _window.ensureInitialized();
+    // 窗口最小尺寸兜底：Windows 原生模板没有 minSize。
+    await _window.setMinimumSize(_windowMinWidth, _windowMinHeight);
     try {
       // 先拦关闭，再创建托盘：任何时刻点红叉都只隐藏窗口。
       await _window.setPreventClose(true);
@@ -137,11 +152,19 @@ class DesktopShellController {
     }
   }
 
-  /// 退出：先解除关闭拦截，再销毁托盘与窗口，避免「退不掉」。
+  /// 退出：先解除关闭拦截，再销毁托盘与窗口，最后兜底结束进程。
+  ///
+  /// macOS 上 window_manager 的 destroy 只关窗口、不终止进程，会留下
+  /// 「无窗口无托盘」的僵尸状态，所以补一次 `SystemNavigator.pop`
+  /// （macOS 等价 terminate）。Windows 的 destroy 销毁 HWND 后消息循环
+  /// 结束、进程自然退出，不需要额外处理。
   Future<void> quit() async {
     await _window.setPreventClose(false);
     await _tray.destroy();
     await _window.destroy();
+    if (Platform.isMacOS) {
+      await (_onProcessExit ?? SystemNavigator.pop)();
+    }
   }
 
   /// 语言切换后重建菜单（文案由调用方从 slang 取）。

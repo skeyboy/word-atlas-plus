@@ -185,7 +185,7 @@ class MePage extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(label, style: const TextStyle(fontSize: 10)),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
       ],
     );
   }

@@ -133,7 +133,8 @@ class _MainShellState extends State<MainShell> {
 ///
 /// Windows 的 Win(Meta) 键被系统保留（Win+1 切任务栏、Win+B 开通知中心），
 /// Alt+数字 会触发窗口菜单助记键；两者都无法稳定到达 Flutter 层。
-/// macOS 以 Command(Meta) 为主键，Control 仅作为兼容副键。
+/// macOS 以 Command(Meta) 为主键，Control 只作为切 tab 的兼容副键
+/// （数字键与 SDK 默认编辑快捷键无冲突；Ctrl+B 不能注册，见下）。
 enum DesktopShortcutPlatform { macOS, windows }
 
 /// 只按 `defaultTargetPlatform` 决定平台；未知平台按 Windows 处理（主键 Ctrl）。
@@ -183,13 +184,16 @@ List<LogicalKeySet> tabShortcutActivatorsFor(
         .toList();
 
 /// 侧栏折叠的显式绑定。Alt+S 是 Windows 的历史兼容键，Alt+数字不再注册。
+///
+/// macOS 只保留 ⌘B：Flutter SDK 在 macOS 上把 Ctrl+B 映射为文本编辑的
+/// 光标左移（ExtendSelectionByCharacterIntent），本 shell 的 Shortcuts 离
+/// 焦点更近，注册 Ctrl+B 会把它吞掉，导致输入框内光标无法左移。
 List<LogicalKeySet> toggleSidebarShortcutActivatorsFor(
   DesktopShortcutPlatform platform,
 ) =>
     switch (platform) {
       DesktopShortcutPlatform.macOS => [
         LogicalKeySet(LogicalKeyboardKey.meta, LogicalKeyboardKey.keyB),
-        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyB),
       ],
       DesktopShortcutPlatform.windows => [
         LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyB),

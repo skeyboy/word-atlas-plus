@@ -136,7 +136,7 @@ class BooksView extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('暂时无法打开书架，请稍后重试。'),
+            Text(t.books.shelfError),
             const SizedBox(height: 8),
             Text(
               '$e',
@@ -148,7 +148,7 @@ class BooksView extends ConsumerWidget {
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => ref.invalidate(booksControllerProvider),
-              child: const Text('重试'),
+              child: Text(t.books.retry),
             ),
           ],
         ),
@@ -161,14 +161,14 @@ class BooksView extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
             children: [
               Text(
-                '书房 · 在原版书里，慢慢读。',
+                t.books.shelfHeadline,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                '中英对照 · 雅思词高亮 · 逐章阅读',
+                t.books.shelfSubtitle,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppPalette.of(context).muted,
                 ),
@@ -176,11 +176,11 @@ class BooksView extends ConsumerWidget {
               const SizedBox(height: 20),
               ..._continueListening(context, state),
               if (state.index.books.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Center(
                     child: Text(
-                      '书页正在装订\n第一本原版书准备好后，会在这里与你见面。',
+                      '${t.books.emptyTitle}\n${t.books.empty}',
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -216,16 +216,20 @@ class BooksView extends ConsumerWidget {
               Row(
                 children: [
                   Text(
-                    '即将上架',
+                    t.books.upcoming,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '更多原版书正在排版、翻译与录音。',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppPalette.of(context).muted,
+                  Expanded(
+                    child: Text(
+                      t.books.upcomingHint,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppPalette.of(context).muted,
+                      ),
                     ),
                   ),
                 ],
@@ -402,7 +406,7 @@ class BooksView extends ConsumerWidget {
                         child: Text(
                           pos != null
                               ? '${t.books.continueReading} · ${t.books.chapterN.replaceAll('{n}', '${pos.ch}')}'
-                              : '${book.chapterCount} 章',
+                              : '${book.chapterCount} ${t.books.chaptersUnit}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -473,7 +477,7 @@ class BooksView extends ConsumerWidget {
                 children: [
                   _chip(context, item.level),
                   const SizedBox(width: 8),
-                  const Text('即将上架', style: TextStyle(fontSize: 12)),
+                  Text(t.books.upcoming, style: const TextStyle(fontSize: 12)),
                 ],
               ),
             ],

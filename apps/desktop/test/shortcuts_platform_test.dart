@@ -59,14 +59,19 @@ void main() {
       expect(keys.any((key) => key.keys.contains(LogicalKeyboardKey.meta)), isFalse);
     });
 
-    test('侧栏 toggle：macOS ⌘B/Ctrl+B，Windows Ctrl+B/Alt+S', () {
+    test('侧栏 toggle：macOS 仅 ⌘B（Ctrl+B 留给文本编辑），Windows Ctrl+B/Alt+S', () {
       final mac = toggleSidebarShortcutActivatorsFor(DesktopShortcutPlatform.macOS);
       expect(
         mac.map((key) => key.keys.toSet()),
         containsAll(<Set<LogicalKeyboardKey>>[
           {LogicalKeyboardKey.meta, LogicalKeyboardKey.keyB},
-          {LogicalKeyboardKey.control, LogicalKeyboardKey.keyB},
         ]),
+      );
+      expect(
+        mac.any((key) => key.keys.contains(LogicalKeyboardKey.control)),
+        isFalse,
+        reason: 'SDK 在 macOS 把 Ctrl+B 映射为文本光标左移，'
+            'shell 注册它会把输入框内的光标左移吞掉',
       );
       final win = toggleSidebarShortcutActivatorsFor(DesktopShortcutPlatform.windows);
       expect(

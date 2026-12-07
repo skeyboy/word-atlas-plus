@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
@@ -198,7 +199,20 @@ class WindowManagerWindowPort implements WindowPort {
   }
 
   @override
-  Future<void> ensureInitialized() => windowManager.ensureInitialized();
+  Future<void> ensureInitialized() async {
+    await windowManager.ensureInitialized();
+    // 等窗口就绪再下发最小尺寸：Windows 原生模板（runner/main.cpp）没有
+    // minSize，窗口可缩到任意小导致 UI 溢出；macOS 原生已有 900×600，
+    // 这里重复下发是幂等的。只设 minimumSize，不设 size 以免覆盖平台
+    // 各自的初始尺寸逻辑。
+    await windowManager.waitUntilReadyToShow(
+      const WindowOptions(minimumSize: Size(900, 600)),
+    );
+  }
+
+  @override
+  Future<void> setMinimumSize(double width, double height) =>
+      windowManager.setMinimumSize(Size(width, height));
 
   @override
   Future<void> hide() => windowManager.hide();

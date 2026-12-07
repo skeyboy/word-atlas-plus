@@ -48,6 +48,12 @@ abstract interface class TrayPort {
 abstract interface class WindowPort {
   Future<void> ensureInitialized();
 
+  /// 强制主窗口最小尺寸（Windows 侧原生模板没有 minSize，不设会允许缩到
+  /// 任意小导致 UI 溢出）。macOS 原生已有 900×600，重复设置是幂等的。
+  ///
+  /// 入参用 double 而非 `Size`：本文件保持纯 Dart，不依赖 `dart:ui`。
+  Future<void> setMinimumSize(double width, double height);
+
   Future<void> hide();
 
   Future<void> show();
