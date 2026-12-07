@@ -27,11 +27,14 @@ Future<void> main() async {
       ? UpdatePlatform.android
       : UpdatePlatform.ios;
   final dio = appLocator<Dio>();
+  // Releases API 必须走 api.github.com；复用词库 Dio 会把 /repos/... 拼到
+  // 词库域名上，404 被吞成网络失败，表现为永远检测不到新版本。
+  final updateDio = createGitHubApiDio();
   runApp(
     ProviderScope(
       overrides: [
         updatePlatformProvider.overrideWithValue(platform),
-        updateSourceProvider.overrideWithValue(GitHubUpdateSource(dio)),
+        updateSourceProvider.overrideWithValue(GitHubUpdateSource(updateDio)),
         updateDownloaderProvider.overrideWithValue(DioUpdateDownloader(dio)),
         updatePreferencesProvider.overrideWithValue(LocalUpdatePreferences()),
         updateInstallerProvider.overrideWithValue(

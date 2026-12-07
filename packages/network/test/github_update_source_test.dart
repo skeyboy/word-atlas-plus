@@ -72,4 +72,48 @@ void main() {
       dmg,
     );
   });
+
+  test('GitHub 源走独立 api.github.com Dio，不复用词库域名', () async {
+    final dio = createGitHubApiDio();
+    expect(dio.options.baseUrl, 'https://api.github.com/');
+    expect(
+      dio.options.headers['Accept'],
+      'application/vnd.github+json',
+    );
+
+    // 拦截请求，验证真实拼接结果而不依赖外网。
+    Uri? requested;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          requested = options.uri;
+          handler.reject(DioException(requestOptions: options));
+        },
+      ),
+    );
+    await expectLater(
+      GitHubUpdateSource(dio).fetchLatest(),
+      throwsA(isA<DioException>()),
+    );
+    expect(requested?.host, 'api.github.com');
+    expect(
+      requested?.path,
+      '/repos/skeyboy/word-atlas-plus/releases',
+    );
+    expect(requested?.queryParameters['per_page'], '10');
+  });
+
+  test('fetchLatest 使用 releases 列表而非 latest，保留 rc 识别', () async {
+    String? path;
+    final source = GitHubUpdateSource(createGitHubApiDio())
+      ..fetchOverride = (p) async {
+        path = p;
+        return <dynamic>[];
+      };
+    await source.fetchLatest();
+    expect(
+      path,
+      '/repos/skeyboy/word-atlas-plus/releases?per_page=10',
+    );
+  });
 }

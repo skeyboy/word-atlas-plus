@@ -2,6 +2,23 @@ import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
 import 'package:word_atlas_core/core.dart';
 
+/// GitHub Releases 专用 Dio。
+///
+/// 必须独立于词库服务的 Dio：词库 Dio 的 baseUrl 是 `https://0xlei.tech/words/`，
+/// 复用它时 [_fetchReleases] 的相对路径 `/repos/...` 会被拼到词库域名上并返回
+/// 404，表现为「一直检测不到新版本」。绝不把 UpdateSource 装配成词库 Dio。
+Dio createGitHubApiDio() => Dio(
+      BaseOptions(
+        baseUrl: 'https://api.github.com/',
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 20),
+        headers: const <String, String>{
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      ),
+    );
+
 /// GitHub Releases 更新源。
 ///
 /// 使用 `/releases` 而不是 `/releases/latest`：后者会跳过 pre-release，
@@ -29,12 +46,6 @@ class GitHubUpdateSource implements UpdateSource {
     }
     final res = await _dio.get<List<dynamic>>(
       '/repos/$defaultOwner/$defaultRepo/releases?per_page=10',
-      options: Options(
-        headers: const <String, String>{
-          'Accept': 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      ),
     );
     return res.data ?? const <dynamic>[];
   }
