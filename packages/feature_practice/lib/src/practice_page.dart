@@ -150,7 +150,8 @@ class _PracticePageState extends ConsumerState<PracticePage>
   void _submit(PracticeController notifier) {
     _autoAdvanceTimer?.cancel();
     notifier.submit();
-    _focusNode.requestFocus();
+    // 提交/换题后不抢焦点：输入框只在用户主动点击时才获得焦点。
+    // 桌面 shell 的全局快捷键焦点因此不会被练习页首帧抢走。
   }
 
   /// 六档反馈直接使用 i18n key，判定条件与 practiceFeedback 保持一致。
@@ -240,11 +241,10 @@ class _PracticePageState extends ConsumerState<PracticePage>
       if (value != null) _applyPrefs(value);
     });
 
-    // 换题后同步输入框并保持焦点。
+    // 换题后只同步文本，不抢焦点：是否进入输入状态交给用户点击决定。
     ref.listen(provider.select((a) => a.value?.index), (prev, next) {
       if (prev != next) {
         _textController.text = ref.read(provider).value?.currentInput ?? '';
-        _focusNode.requestFocus();
       }
     });
 
@@ -341,7 +341,18 @@ class _PracticePageState extends ConsumerState<PracticePage>
                               s.mode == PracticeMode.dictation
                           ? 3
                           : 1,
-                      autofocus: true,
+                      // 英文输入：练习目标均为英文单词/句子，用 ASCII 可打印
+                      // 字符过滤（含空格与常见标点），从源头挡住中文候选；
+                      // 关闭自动更正与联想，避免输入法改写答案。
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.text,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp(r'[\x20-\x7E]'),
+                        ),
+                      ],
+                      // 不自动获焦：由用户点击输入框才进入输入状态。
                       readOnly: s.checked,
                       enabled: s.current != null,
                       onChanged: (v) {

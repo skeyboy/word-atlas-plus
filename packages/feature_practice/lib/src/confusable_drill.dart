@@ -99,6 +99,10 @@ class _ConfusableDrillState extends ConsumerState<ConfusableDrill> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: TextField(
+            // 搜索同时匹配英文词与中文释义，不限制字符集；关闭自动更正与
+            // 联想，且不自动获焦，由用户点击决定输入时机。
+            autocorrect: false,
+            enableSuggestions: false,
             decoration: InputDecoration(
               hintText: t.practice.confusableSearchHint,
               prefixIcon: const Icon(Icons.search),

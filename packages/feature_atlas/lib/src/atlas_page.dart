@@ -286,6 +286,11 @@ class _SearchBar extends ConsumerWidget {
         label: t.atlas.searchHint,
         child: TextField(
           controller: controller,
+          // 搜索同时支持英文词与中文释义，不过滤字符集；但关闭英文自动
+          // 更正与联想，避免输入单词时被输入法改写。不设 autofocus，
+          // 焦点完全由用户点击决定。
+          autocorrect: false,
+          enableSuggestions: false,
           decoration: InputDecoration(
             hintText: t.common.search,
             prefixIcon: const Icon(Icons.search),
