@@ -80,8 +80,13 @@ class ReadingOfflineDownload extends _$ReadingOfflineDownload
     return const ReadingOfflineDownloadState();
   }
 
-  ReadingOfflineManager? get _manager =>
-      ref.read(readingOfflineManagerProvider);
+  ReadingOfflineManager? get _manager {
+    // provider 已销毁（容器 teardown / 页面级重建）后不得再触碰 ref：
+    // 后台泵可能在 dispose 之后才走到这里，直接 read 会抛
+    // 「Cannot use the Ref ... after it has been disposed」。
+    if (!ref.mounted) return null;
+    return ref.read(readingOfflineManagerProvider);
+  }
 
   /// 发起（或并入）一次批量下载。
   ///
@@ -163,7 +168,8 @@ class ReadingOfflineDownload extends _$ReadingOfflineDownload
     if (_pumping) return;
     _pumping = true;
     try {
-      while (_queue.isNotEmpty) {
+      // dispose 后立即停泵：队列里剩余篇目不再处理，避免在失效 ref 上继续。
+      while (_queue.isNotEmpty && ref.mounted) {
         final id = _queue.removeFirst();
         _pending.remove(id);
         _attempted.add(id);
@@ -173,7 +179,7 @@ class ReadingOfflineDownload extends _$ReadingOfflineDownload
       }
     } finally {
       _pumping = false;
-      if (_queue.isNotEmpty) {
+      if (_queue.isNotEmpty && ref.mounted) {
         // 泵空期间又有新篇目并入：继续本轮。
         unawaited(_pump());
       } else {

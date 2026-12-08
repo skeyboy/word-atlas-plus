@@ -104,6 +104,9 @@ void main() {
     unawaited(notifier().start(ids));
     // 前 2 篇落盘（慢门控只挡 a3/a4，模拟慢速网络）。
     await waitUntilCached(const <String>['a1', 'a2']);
+    // 落盘与 _done 自增之间隔着一个事件循环窗口，CI 慢机器会放大该窗口：
+    // 断进度前直接等同一数据源的计数，避免读到「文件已落盘但 progress 未更新」。
+    await waitUntil(() => (state().progress?.$1 ?? 0) >= 2);
 
     // —— 模拟页面销毁后重新进入：无任何监听重建，直接订阅状态。——
     final st = state();
