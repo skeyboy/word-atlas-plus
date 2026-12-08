@@ -93,4 +93,29 @@ void main() {
     expect(find.textContaining('A daily example.'), findsOneWidget);
     expect(find.textContaining('An IELTS example.'), findsOneWidget);
   });
+
+  testWidgets('整句不响应点击：播放手势只在按钮上，例句文本外层无 GestureDetector', (tester) async {
+    final entry = WordEntry(
+      id: 'word',
+      w: 'word',
+      uk: '/wɜːd/',
+      us: '/wɝːd/',
+      senses: const [],
+      ex: const [
+        Example(en: 'A daily example.', zh: '日常例句'),
+      ],
+      m: MediaFlag.ex,
+    );
+    await tester.pumpWidget(_app(entry));
+    await tester.pumpAndSettle();
+
+    final text = find.byKey(const ValueKey<String>('example-text-0'));
+    expect(text, findsOneWidget);
+    // 整句点击播放已移除：文本本身不包播放手势，只有右侧按钮可播。
+    expect(
+      find.ancestor(of: text, matching: find.byType(GestureDetector)),
+      findsNothing,
+      reason: '点击例句内容不应触发语音播放，播放只由播放按钮发起',
+    );
+  });
 }

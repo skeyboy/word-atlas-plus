@@ -148,22 +148,14 @@ class _ExampleSentencesState extends ConsumerState<ExampleSentences> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Semantics(
-                  button: url != null,
-                  enabled: url != null,
-                  label: '${t.word.sentence} ${position + 1}',
-                  child: GestureDetector(
-                    onTap: url == null
-                        ? null
-                        : () => unawaited(_toggle(position, url)),
-                    child: ExampleSentenceText(
-                      key: ValueKey('example-text-$position'),
-                      text: example.en,
-                      style: widget.style,
-                      entryId: entry.id,
-                      index: index,
-                    ),
-                  ),
+                // 整句不响应点击：只有右侧播放按钮触发语音。例句内的单词
+                // 由 ExampleSentenceText 的 WidgetSpan 单独承接查词手势。
+                child: ExampleSentenceText(
+                  key: ValueKey('example-text-$position'),
+                  text: example.en,
+                  style: widget.style,
+                  entryId: entry.id,
+                  index: index,
                 ),
               ),
               const SizedBox(width: 4),
