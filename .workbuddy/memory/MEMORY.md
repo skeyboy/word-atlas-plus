@@ -44,3 +44,10 @@
 - 更新本地状态写独立 SP 键 `word-atlas:update:last-check` / `...:skipped-version`，不进备份；「忽略此版本」只挡自动检测，手动 force 仍提示。
 - 平台动作只在宿主：`UpdateInstaller` / `UpdatePlatform` 由 main 的 ProviderScope.overrides 注入。Windows 静默 Inno 安装后必须提示重启（[Run] 段 `skipifsilent` 不会自动拉起）；macOS 不自动挂载/复制 dmg，交 Gatekeeper；Android `REQUEST_INSTALL_PACKAGES` 是特殊权限，需 FileProvider content URI 安装；iOS 只能引导发布页/App Store。
 - PC 快捷键：FAD 仅 `autofocus` 会被子 tab 的 auto_route FocusScope 同帧抢焦点，需显式 FocusNode 首帧 requestFocus；Windows Alt+数字会被系统菜单助记吃掉，改为 Ctrl+1–5 / Ctrl+B，macOS 用 ⌘1–5 / ⌘B。
+
+## 批次 21 关键不变量（2026-12-08）
+- mobile 更新 Channel `word_atlas/update` 的下载三方法参数必须传 Map：`startBackgroundDownload{url,fileName}`、`queryBackgroundDownload{id}`、`clearBackgroundDownload{id,deleteFile}`；`start` 的 path 只做有效性校验，安装必须用 `query` 返回的 path（COLUMN_LOCAL_URI 可能不同）。
+- Android 后台下载走系统 `DownloadManager` 到 `getExternalFilesDir(DIRECTORY_DOWNLOADS)`；`file_paths.xml` 必须有 `external-files-path path="Download"`；同 URL 的 pending/running/successful 任务复用，failed 重入队；`POST_NOTIFICATIONS` 仅声明，拒绝不影响下载；sha256 校验在 Dart 侧，失败 `deleteFile=true`。
+- 安装续装：`installApk` 返回 `started`/`needsPermission`/`store`；无权限时 pending 路径写 `word_atlas_update`（30min TTL，拒负 age），`onResume` 短重试后 `claimPending` 原子清空再启动安装器；每次调用先覆盖 pending，避免重复点击失效。
+- 更新状态机：`check()` 提前 return 必须复位 `checking`；`markChecked` 只在 fetch 成功后写；`install()` 失败复位 `busy/progress` 以便重试。
+- `progress_guard` 已接入 `load()`/只读保护/导出跳过（批次 10），文档旧「待办」表述已废弃；只读导出语义也已由 `canExportBackup`/`exportBackupSnapshot` 完成。
