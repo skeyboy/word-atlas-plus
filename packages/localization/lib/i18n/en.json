@@ -667,11 +667,13 @@
     "iosGuide": "iOS does not allow apps to install themselves. Open the release page to update through the App Store or TestFlight.",
     "windowsGuide": "The app will close automatically. The installer may ask for administrator permission and will reopen Word Atlas when done.",
     "macGuide": "Double-click the downloaded dmg, right-click the app and choose Open, then drag it into Applications. macOS may require you to approve it in System Settings → Privacy & Security.",
-    "androidGuide": "Allow installing unknown apps for Word Atlas when prompted, then retry.",
+    "androidGuide": "The system opens the “Install unknown apps” settings. Allow it and come back — installation continues automatically.",
     "done": "Installer finished. Please restart Word Atlas.",
     "failed": "Update failed",
+    "retry": "Retry",
+    "storeGuide": "The release page has been opened. Download and install the package manually.",
     "noAsset": "No package is available for this platform",
     "permission": "Install permission is required",
-    "permissionDenied": "Install permission was not granted. Enable it in system settings and try again."
+    "permissionDenied": "System settings have been opened. Once install permission is granted, installation continues automatically — no need to tap update again."
   }
 }

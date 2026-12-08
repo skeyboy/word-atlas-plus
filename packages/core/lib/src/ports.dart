@@ -154,6 +154,7 @@ enum UpdateInstallOutcome {
   /// iOS 等平台只能引导用户去商店/发布页。
   openedStore,
 
-  /// 需要用户先授予安装权限。
+  /// 需要用户先授予安装权限（Android 特殊权限，只能跳系统设置页）。
+  /// 实现负责在用户授权返回应用后继续安装，无需用户重走更新流程。
   needsPermission,
 }

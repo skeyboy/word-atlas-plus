@@ -98,19 +98,26 @@ class UpdateController extends Notifier<UpdateState> {
       final prefs = ref.read(updatePreferencesProvider);
       final lastCheck = await prefs.readLastCheckDate();
       if (!force &&
-          !shouldCheckForUpdate(lastCheckDate: lastCheck, now: DateTime.now())) {
+          !shouldCheckForUpdate(
+            lastCheckDate: lastCheck,
+            now: DateTime.now(),
+          )) {
+        state = state.copyWith(checking: false);
         return;
       }
-      await prefs.markChecked(updateDateKey(DateTime.now()));
 
       final current = (await PackageInfo.fromPlatform()).version;
       state = state.copyWith(currentVersion: current);
       final source = ref.read(updateSourceProvider);
-      final includePrerelease = RegExp(r'-|rc', caseSensitive: false)
-          .hasMatch(current);
+      final includePrerelease = RegExp(
+        r'-|rc',
+        caseSensitive: false,
+      ).hasMatch(current);
       final latest = await source.fetchLatest(
         includePrerelease: includePrerelease,
       );
+      // 只有成功拉取到发布列表才记当天已检测；网络失败允许下次自动重试。
+      await prefs.markChecked(updateDateKey(DateTime.now()));
       if (latest == null || !isNewerVersion(current, latest.version)) {
         state = state.copyWith(checking: false, upToDate: true);
         return;
@@ -130,11 +137,7 @@ class UpdateController extends Notifier<UpdateState> {
         );
         return;
       }
-      state = state.copyWith(
-        checking: false,
-        release: latest,
-        asset: asset,
-      );
+      state = state.copyWith(checking: false, release: latest, asset: asset);
     } on Object catch (e) {
       state = state.copyWith(
         checking: false,
@@ -158,18 +161,21 @@ class UpdateController extends Notifier<UpdateState> {
       clearMessage: true,
     );
     try {
-      final path = await ref.read(updateDownloaderProvider).download(
-        asset,
-        onProgress: (received, total) {
-          final p = total <= 0 ? 0.0 : received / total;
-          state = state.copyWith(progress: p.clamp(0.0, 1.0));
-        },
-      );
+      final path = await ref
+          .read(updateDownloaderProvider)
+          .download(
+            asset,
+            onProgress: (received, total) {
+              final p = total <= 0 ? 0.0 : received / total;
+              state = state.copyWith(progress: p.clamp(0.0, 1.0));
+            },
+          );
       state = state.copyWith(progress: 1);
       return await ref.read(updateInstallerProvider).install(path, release);
     } on Object catch (e) {
       state = state.copyWith(
         busy: false,
+        progress: 0,
         failure: UpdateFailure.install,
         message: '$e',
       );

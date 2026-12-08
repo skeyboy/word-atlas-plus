@@ -534,3 +534,17 @@ Windows 11（Parallels 共享盘）首次完成全仓基线验证与真实桌面
 
 **下一批候选**：更新包签名校验从「完整性」升级为「来源认证」（代码签名/公证）；Android 前台下载通知与恢复；更新失败后的自动回滚；设置页搜索。
 
+### §28 批次 21（2026-12-08，移动端更新续装 / APK 后台下载）
+
+| 范围 | 状态 | 落地要点 |
+| --- | --- | --- |
+| 更新检测与 rc 链路 | ✅ | 独立 GitHub API Dio + `/releases` 保留 prerelease；rc.12/rc.13 端到端验证、rc.14 桌面自杀竞态修复、rc.16/rc.17 已发（`.workbuddy/memory/2026-12-07.md:22-48,65-66`）；本批不重复实现 |
+| 安装包形态 | ✅ | Windows exe + macOS 双架构 dmg + Android apk（`docs/release.md:31-40`） |
+| Android 安装权限续装 | 🟡 | 原生把待装 APK 路径写入 `word_atlas_update`，`onResume` 授权后续装（30 分钟 TTL、文件缺失失效）；代码已落地（`MainActivity.kt:49-110`），真机待验（`docs/release.md:132`） |
+| APK 后台下载 / 重复点击 | 🟡 | 切后台入队并上报进度、进程回收复用活动任务；重复点击不以「吞掉第二次」为契约，改为每次明确转发且失败后状态复位可重试（`docs/verification.md` §30.2–30.4） |
+| 测试落点 | ✅ | `apps/mobile/test/background_update_downloader_test.dart`（8 条）、`apps/mobile/test/mobile_update_installer_test.dart`（6 类分支）、`packages/feature_me/test/update_controller_state_test.dart`（4 条） |
+| sha256 失败清理 / iOS 引导 | 🟡 | sha256 成功/失败清理与 failed `clear(deleteFile=true)` 已自动化覆盖；`store`→`openedStore` / `MissingPluginException` 回退发布页已覆盖，iOS 专用用例待补，见 `docs/verification.md` §30.5–30.6 |
+| 验收 | ⏳ | 本批不记「已通过」；自动化用例已落盘，真机矩阵待执行 |
+
+> 已完成项按记忆与文档交叉核对引用，不把「代码合并」写成「真机通过」；更新检测失效根因与 rc 链路细节见 `docs/verification.md` §29.5 与 §30.7。
+

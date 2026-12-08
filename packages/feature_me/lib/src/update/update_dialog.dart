@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_core/core.dart';
@@ -110,7 +112,11 @@ class UpdateDialog {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(t.update.check),
+        title: Text(
+          outcome == UpdateInstallOutcome.needsPermission
+              ? t.update.permission
+              : t.update.check,
+        ),
         content: Text(_outcomeText(t, outcome)),
         actions: [
           TextButton(
@@ -143,7 +149,7 @@ class UpdateDialog {
       case UpdateInstallOutcome.needsRestart:
         return t.update.done;
       case UpdateInstallOutcome.openedStore:
-        return t.update.iosGuide;
+        return t.update.storeGuide;
       case UpdateInstallOutcome.needsPermission:
         return t.update.permissionDenied;
     }
@@ -192,7 +198,7 @@ class _ProgressViewState extends ConsumerState<_ProgressView> {
   @override
   void initState() {
     super.initState();
-    _install();
+    unawaited(_install());
   }
 
   Future<void> _install() async {
@@ -218,12 +224,21 @@ class _ProgressViewState extends ConsumerState<_ProgressView> {
           const SizedBox(height: 6),
           Text(_error!, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(widget.translations.common.close),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(widget.translations.common.close),
+              ),
+              FilledButton(
+                onPressed: () {
+                  setState(() => _error = null);
+                  unawaited(_install());
+                },
+                child: Text(widget.translations.update.retry),
+              ),
+            ],
           ),
         ],
       );

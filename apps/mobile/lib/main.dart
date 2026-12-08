@@ -11,6 +11,7 @@ import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'src/app.dart';
 import 'src/di.dart';
+import 'src/update/background_update_downloader.dart';
 import 'src/update/mobile_update_installer.dart';
 
 Future<void> main() async {
@@ -35,7 +36,11 @@ Future<void> main() async {
       overrides: [
         updatePlatformProvider.overrideWithValue(platform),
         updateSourceProvider.overrideWithValue(GitHubUpdateSource(updateDio)),
-        updateDownloaderProvider.overrideWithValue(DioUpdateDownloader(dio)),
+        updateDownloaderProvider.overrideWithValue(
+          platform == UpdatePlatform.android
+              ? BackgroundUpdateDownloader()
+              : DioUpdateDownloader(dio),
+        ),
         updatePreferencesProvider.overrideWithValue(LocalUpdatePreferences()),
         updateInstallerProvider.overrideWithValue(
           MobileUpdateInstaller(platform),

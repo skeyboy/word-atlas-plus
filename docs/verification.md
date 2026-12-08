@@ -983,7 +983,7 @@ TBD
 - 规则：缺 `version` 视为旧格式兼容；`version == 2` 支持；`> 2` 判为 `unsupportedNewer`；`< 2` 或非整数判为 `malformed`；解析异常一律返回 null 不抛出。
 - 未改动 `Progress.fromJson` / `AppSettings.fromJson` 既有默认值兼容语义。
 - 30 条测试覆盖 v3/v1/v0/字符串版本、无版本旧格式、非 Map、空 Map 默认值、往返一致、未来版本 + 未知字段、确定性。
-- 尚未接入：`LocalProgressStore.load()` 与 `me_controller._backupKind` 仍直接 `fromJson`。接入需配合「由更新版本写入」的只读保护与提示文案，留待下一批。
+- 接入状态：批次 10 已完成接入——`packages/storage/lib/src/local_progress_store.dart:146,166,208,272` 用 `progressVersionStatus` / `tryParseProgress`；`packages/feature_me/lib/src/me_controller.dart:241` 调 `backupVersionStatus`，`unsupportedNewer` 返回 `-3`；`packages/feature_me/lib/src/settings/backup_version.dart` 有分组 worst 判定。旧表述「尚未接入」是文档过时描述，不是待办。
 
 #### 19.4 Release 预发布支持
 - `release.yml` 的 `prepare` 步骤：`push` 事件下若 `VERSION` 含连字符后缀（`v1.0.0-rc.1` / `v1.0.0-beta.2`），`prerelease` 自动置 `true`，不会被标记为 Latest。
@@ -1150,7 +1150,7 @@ TBD
 #### 23.2 发布产物与工作区
 - rc.3 产物对应批次 10 的代码，不包含批次 11–13；要出最新包需另打 `v1.0.0-rc.4`（约 25–30 分钟三平台构建）。
 - `apps/mobile/android/gradlew` 索引模式在 `0733ef7` 对齐为 644，CI 的 Android job 显式 `chmod +x`；macOS 工作副本需保持磁盘文件同为 644，否则 `git status` 出现纯 mode 噪音。
-- 遗留：rc.4 产物发布；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权；只读保护下 `exportBackup()` 的导出语义。
+- 遗留：rc.4 产物发布；Android §8 / iOS §13 完整真机压测；Web 平台配置；字体与插画授权。「只读保护下 `exportBackup()` 的导出语义」已在批次 14 解决，见本节「只读导出语义」行（docs/verification.md:1163）。
 
 ## 24. 2026-12-03 批次 14 验证（雅思专项 / 只读导出 / mobile→desktop 对齐 / CI 修复）
 
@@ -1432,4 +1432,51 @@ application-label:'词光' / application-label-en:'Word Atlas' / application-ico
 - 根因：`permission_handler_android` 要求 Android SDK 37，CI 环境只有 36，`compileReleaseJavaWithJavac` 找不到 `android-37`。`47285610702` 是 CI（分析/测试）成功记录，不代表 APK 打包成功。
 - 修复：去掉 `permission_handler` 依赖，安装未知应用权限的查询/跳转改走已有 `word_atlas/update` MethodChannel 的原生 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（API < 26 退回全局安全设置）；FileProvider 安装流程不变。
 - 回归：`flutter analyze --no-pub apps/mobile` 无问题；移动端 23 条测试通过。Windows 本地复现 `android_file_picker` Kotlin 增量缓存文件锁问题（W: 盘环境，非本次代码引入），CI 需以 rc.9 Release run 结果为准。
+
+## 30. 2026-12-08 移动端更新续装与 APK 后台下载（验证矩阵）
+
+本批把 Android 更新从「下载完跳权限页即结束」改为「授权返回后自动续装」，并让 APK 下载能跨切后台 / 进程回收复用。本节只登记操作步骤与预期；实现由并行 agent 收尾，**未在本节标记任何真机通过**。
+
+#### 30.1 安装权限开启后自动续装
+- 操作：Android 真机先关闭本应用的「安装未知应用」权限 → 设置页检查更新 → 点「更新」下载完成 → 原生跳系统设置页 → 打开允许 → 返回应用。
+- 预期：Dart 侧只收到一次 `needsPermission`（`apps/mobile/lib/src/update/mobile_update_installer.dart:44-53`）；`word_atlas_update` 记录的待装路径由 `MainActivity.onResume` 续装（`MainActivity.kt:74-110`）；系统安装器自动弹出，无需再次点更新；30 分钟 TTL 与文件缺失分支会清记录。
+- 测试：`apps/mobile/test/mobile_update_installer_test.dart`（已落盘，覆盖 `started`→`needsRestart`、`needsPermission` 不重复跳设置页、`INSTALL_FAILED` 补开权限、`store`→`openedStore`、`MissingPluginException` 回退发布页、重复点击每次转发 `installApk` 六类分支）。命令：`cd apps/mobile && flutter test --no-pub test/mobile_update_installer_test.dart`。`onResume` 自动续装属原生真机路径，mock 测试不能替代。
+- 状态：代码已落地、待真机复核。
+
+#### 30.2 重复点击更新
+- 操作：更新弹框出现后连续点「更新」；下载 / 安装失败后再次点「更新」。
+- 预期：**不以吞掉第二次点击为契约**——每次点击都明确转发并给出 outcome；失败后 `busy` / `progress` 复位可再次 `install()`；原生先清 pending 再启动安装器，回前台不会因旧记录重复弹安装器。
+- 测试：`apps/mobile/test/mobile_update_installer_test.dart`（重复点击每次都调 `installApk`）；`packages/feature_me/test/update_controller_state_test.dart`（今天已检测复位 `checking`、网络失败不写死日期可重试、下载失败复位 `busy`/`progress` 可再次安装、force 绕过已检测/忽略版本）。命令：`cd apps/mobile && flutter test --no-pub test/mobile_update_installer_test.dart`；`cd packages/feature_me && flutter test --no-pub test/update_controller_state_test.dart`。
+- 状态：自动化用例已落盘；真机点击与回前台幂等等待人工验证。
+
+#### 30.3 切后台下载继续
+- 操作：点「更新」开始下载 → 立即切 Home / 锁屏 30 秒 → 回前台。
+- 预期：下载任务不因 `initState`/`dispose` 被取消；回前台后进度与切走前连续（允许小幅前进，不允许回到 0 或重复下载完整包）；文件落到设备本地临时目录而不是备份/SharedPreferences。
+- 测试：`apps/mobile/test/background_update_downloader_test.dart`（8 条：Map 参数入队 `start`、400/1000 进度上报、success 保留文件、failed 带原因且 `clear(deleteFile=true)`、sha256 成功/失败清理、missing 不误删、30min 超时短注入、通道缺失转异常）。命令：`cd apps/mobile && flutter test --no-pub test/background_update_downloader_test.dart`。真机辅助：`adb shell dumpsys activity processes | grep wordAtlas` 确认进程存活。
+- 状态：自动化用例已落盘；切 Home / 锁屏的真实生命周期仍待人工验证。
+
+#### 30.4 进程被杀后重进复用
+- 操作：下载到一半时 `adb shell am force-stop com.skeyboy.wordAtlasMobile` → 重新启动应用 → 再次点更新。
+- 预期：复用未完成临时文件并续传（或断点续传失败时明确提示重试），不无脑重新下载完整包；复用后仍做 sha256 校验；原生待装记录仍在 30 分钟 TTL 内时，`onResume` 不重复弹安装器。
+- 测试：`apps/mobile/test/background_update_downloader_test.dart`（原生复用活动任务：进程被杀后再次点击不重下，复用已有任务；30min TTL 由短注入覆盖）。命令：`cd apps/mobile && flutter test --no-pub test/background_update_downloader_test.dart`。
+- 状态：自动化用例已落盘；`adb shell am force-stop` 真机路径仍待人工验证。
+
+#### 30.5 sha256 校验失败清理
+- 操作：在下载器测试里注入被篡改的字节流（或在临时目录预置坏包）后调用 `UpdateController.install()`。
+- 预期：校验失败即报错并停止安装；临时 APK 被删除，不留可误装文件；UI 显示下载/校验失败而非「已是最新版本」。
+- 测试：`packages/core/test/update_test.dart`（`cd packages/core && flutter test --no-pub test/update_test.dart`）覆盖纯逻辑；`apps/mobile/test/background_update_downloader_test.dart`（`cd apps/mobile && flutter test --no-pub test/background_update_downloader_test.dart`）覆盖 sha256 成功 / 失败清理、failed 带原因 `clear(deleteFile=true)`、missing 不误删。
+- 状态：自动化用例已落盘；真机临时目录残留待人工抽查。
+
+#### 30.6 iOS 仅引导发布页
+- 操作：iOS 模拟器或真机 → 设置页检查更新 → 弹框点「更新」。
+- 预期：不下载 APK/dmg、不调用安装器；用 `LaunchMode.externalApplication` 打开发布页 `https://github.com/skeyboy/word-atlas-plus/releases`（`apps/mobile/lib/src/update/mobile_update_installer.dart:5,20-23,56-64`）；结果映射为 `openedStore`。
+- 测试：`apps/mobile/test/mobile_update_installer_test.dart` 已覆盖 `store`→`openedStore` 且打开发布页、`MissingPluginException` 回退发布页；**iOS 平台专用用例待补**（当前无独立用例，iOS 分支行为直接是 `openStore()`→`openedStore`）。命令：`cd apps/mobile && flutter test --no-pub test/mobile_update_installer_test.dart`。
+- 状态：通用发布页引导已自动化覆盖；iOS 专用用例与真机跳转待补。
+
+#### 30.7 未完成 / 待验证项分类（交叉核对记忆与文档）
+- **已完成**：更新检测改用独立 GitHub API Dio，`/releases?per_page=10` 保留 rc 分流（`.workbuddy/memory/2026-12-07.md:22-38`；`docs/release.md:122-134`）；rc 版本链路 tag→`--build-name`→semver 已确认，桌面自杀竞态随 rc.14 发布（`2026-12-07.md:34-48`）；rc.16 run `47962192157` 产出 5 资产、rc.17 记录例句交互调整（`2026-12-07.md:65-66`，rc.17 记忆未记 run 号，不虚构）；安装包为 Windows exe / macOS 双 dmg（`docs/release.md:31-40`；`docs/verification.md:28.1-28.4`）；进度键与 schema 门禁已接入（`docs/verification.md:1007,1045-1046`）；`ContentPolicy` 授权闸门已生效（`docs/verification.md:72,144,1161,1177`）。
+- **已解决 / 文档陈旧**：`progress_guard` 接入（`docs/verification.md:986` 旧「尚未接入」已就地修正，批次 10 由 `local_progress_store.dart:146,166,208,272`、`me_controller.dart:241`、`settings/backup_version.dart` 完成）；只读导出语义（`docs/verification.md:1153` 旧「遗留」已就地修正，批次 14 见 `:1163`）。两者不再列为待办。
+- **进行中**：安装权限续装（原生代码已落地，`CHANGELOG.md:65`、`docs/release.md:132`，待真机）；APK 后台下载 / 重复点击 / 复用 / 失败清理的自动化用例已落盘（`apps/mobile/test/background_update_downloader_test.dart`、`apps/mobile/test/mobile_update_installer_test.dart`、`packages/feature_me/test/update_controller_state_test.dart`），真机矩阵未执行；iOS 专用用例待补。
+- **待人工验证**：§30.1–30.6 全部真机路径；iOS GUI 自动化与 Android §8 / iOS §13 完整压测（`docs/verification.md:1428`、`docs/development-roadmap.md:535`）。
+- **已废弃 / 不再作为方案**：`/releases/latest`（跳过 prerelease，`.workbuddy/memory/MEMORY.md:43`）；`permission_handler` 查询安装权限（SDK 37 要求导致 rc.8 APK 失败，`docs/verification.md:1430-1434`）；`choco upgrade innosetup` 找中文语言文件（`docs/release.md:54-55`）；整句点击播放例句（rc.17 改为仅按钮发声，`.workbuddy/memory/2026-12-07.md:66`）。
 

@@ -129,7 +129,8 @@ sha256sum -c SHA256SUMS.txt
 - 平台动作由宿主实现：`feature_me` 只做检测、弹框与下载；PC/mobile 各自注册 `UpdateInstaller`/`UpdatePlatform`。
   - Windows：Inno Setup `/VERYSILENT /NORESTART /CLOSEAPPLICATIONS`，UAC 不可绕过，完成后提示重启。
   - macOS：不自动挂载/复制未签名 dmg，打开 Finder 后由用户右键打开并拖入 Applications（Gatekeeper）。
-  - Android：`REQUEST_INSTALL_PACKAGES` 是特殊权限，先检查/引导「安装未知应用」，再通过 `FileProvider` content URI 交给系统安装器。
+  - Android：`REQUEST_INSTALL_PACKAGES` 是特殊权限，先检查/引导「安装未知应用」，再通过 `FileProvider` content URI 交给系统安装器。无权限时原生把待装包路径写入 `word_atlas_update` 偏好并跳设置页，用户授权返回前台后由 `onResume` 续装（30 分钟内有效），不需要用户重新走一遍更新流程；进程被回收时也能在下次启动 `onResume` 补完。
+  - Android 后台下载约定：APK 先落到设备本地临时目录，切后台不中断；进程被回收后重新进入复用未完成文件并续传，sha256 校验失败立即删除临时包、不交给安装器。重复点击与前台 / 后台进度门禁见 `docs/verification.md` §30.2–30.5（实现与真机验证随本批收尾）。
   - iOS：不能自行安装 IPA，只打开发布页 / App Store 引导。
 - 更新弹框正文使用可滚动 `SingleChildScrollView` + `ConstrainedBox(maxHeight)`，长 release notes 不会把操作按钮挤出屏幕；用户可选择更新、稍后或忽略版本。
 

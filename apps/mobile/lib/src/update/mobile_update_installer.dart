@@ -17,41 +17,40 @@ class MobileUpdateInstaller implements UpdateInstaller {
     String filePath,
     UpdateRelease release,
   ) async {
-    if (platform == UpdatePlatform.ios) {
-      await openStore();
-      return UpdateInstallOutcome.openedStore;
-    }
     if (platform != UpdatePlatform.android) {
       await openStore();
       return UpdateInstallOutcome.openedStore;
     }
 
-    // REQUEST_INSTALL_PACKAGES 是特殊权限，不会弹系统运行时对话框：
-    // 只能查询状态并跳转本应用的「安装未知应用」设置页（原生实现，
-    // 不引 permission_handler——其 SDK 37 要求会破坏 CI 构建）。
-    bool? granted;
+    // 权限判断与「授权后继续安装」都交给原生：
+    // REQUEST_INSTALL_PACKAGES 是特殊权限，只能跳「安装未知应用」设置页，
+    // 用户返回前台那一刻由 MainActivity.onResume 续装，Dart 侧无法感知该返回。
+    final String? nativeOutcome;
     try {
-      granted = await _channel.invokeMethod<bool>('canRequestInstall');
-    } on PlatformException {
-      granted = null;
+      nativeOutcome = await _channel.invokeMethod<String>('installApk', filePath);
     } on MissingPluginException {
-      granted = null;
-    }
-    if (granted != true) {
-      try {
-        await _channel.invokeMethod<void>('openInstallPermissionSettings');
-      } on PlatformException {
-        // 个别 ROM 不支持该 action 时退回发布页，让用户手动安装新版。
-        await openStore();
-        return UpdateInstallOutcome.openedStore;
+      // 通道未注册（异常产物或测试环境）：退回发布页让用户手动安装。
+      await openStore();
+      return UpdateInstallOutcome.openedStore;
+    } on PlatformException {
+      // 原生启动安装器失败：先确认是否只是缺权限，补开设置页再报权限不足。
+      final granted = await _canRequestInstall();
+      if (granted != true && await _openPermissionSettings()) {
+        return UpdateInstallOutcome.needsPermission;
       }
-      return UpdateInstallOutcome.needsPermission;
+      rethrow;
     }
 
-    // 通过 MethodChannel 交给原生 FileProvider 生成 content:// URI，
-    // 避免 Android 7+ 的 FileUriExposedException。
-    await _channel.invokeMethod<void>('installApk', filePath);
-    return UpdateInstallOutcome.needsRestart;
+    switch (nativeOutcome) {
+      case 'needsPermission':
+        // 原生已跳到设置页并记下待安装包；授权返回后会继续安装。
+        return UpdateInstallOutcome.needsPermission;
+      case 'store':
+        await openStore();
+        return UpdateInstallOutcome.openedStore;
+      default:
+        return UpdateInstallOutcome.needsRestart;
+    }
   }
 
   @override
@@ -61,6 +60,27 @@ class MobileUpdateInstaller implements UpdateInstaller {
       mode: LaunchMode.externalApplication,
     )) {
       throw StateError('无法打开发布页');
+    }
+  }
+
+  Future<bool?> _canRequestInstall() async {
+    try {
+      return await _channel.invokeMethod<bool>('canRequestInstall');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<bool> _openPermissionSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openInstallPermissionSettings');
+      return true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 }

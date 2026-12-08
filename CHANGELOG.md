@@ -38,6 +38,7 @@
 - **mobile 功能对齐 desktop**：逐项核对后确认宿主层无遗漏业务能力，补齐批次 14 新增 API / 数据源 / drill store 的 DI 注册；移动端平台特有能力不迁移。
 - **Windows 改为 exe 安装包**：新增 `apps/desktop/windows/installer/word_atlas.iss`（Inno Setup），安装向导默认简体中文、保留「选择安装位置」允许改目录、默认勾选创建桌面快捷方式；`AppId` 固定 GUID，装过旧版走升级而不是并排装。
 - **macOS 拆双架构 dmg**：同一 job 用 `FLUTTER_XCODE_ARCHS` 各构建一次，产出 `-x64.dmg` 与 `-arm64.dmg`（dmg 内含 `/Applications` 软链，拖入即装），并用 `lipo -archs` 校验主二进制真实切片，arm 包带 x64 切片即判失败。
+- **移动端更新验证矩阵**：`docs/verification.md` §30 登记安装权限续装、重复点击、切后台 / 进程回收复用、sha256 失败清理与 iOS 发布页引导的操作与预期；自动化用例已落盘（`background_update_downloader_test.dart`、`mobile_update_installer_test.dart`、`update_controller_state_test.dart`），真机矩阵待执行。
 
 ### 问题修复
 
@@ -62,6 +63,8 @@
 - **跨零点恢复后今日页数据陈旧**：日期在 provider build 内取一次并缓存，锁屏过夜后问候语是「早上好」但每日一词、今日计划、连续天数仍是昨天的，必须下拉刷新。现在按日期键判断跨天并失效相关 provider。
 - **移动端专项抽屉误关丢整轮作答**：窄屏用 `showModalBottomSheet`，下滑手势会关掉抽屉并销毁整轮页内作答（PC 的 Dialog 无此路径）。现在禁用拖拽与遮罩关闭，保留关闭按钮与系统返回。
 - **练习页 Timer 竞态**：两个定时回调先 `ref.read` 再判 `mounted`，pop/切 tab 瞬间会抛 `UnmountedRefException` 或触发 autoDispose provider 无谓重建。
+- **Android 应用内更新授权后不续装**：`REQUEST_INSTALL_PACKAGES` 只能在系统设置页授予，此前 `install()` 跳完设置页就返回 `needsPermission` 收工，用户授权返回后不会安装 APK。现在原生把待装包路径写入 `word_atlas_update` 偏好，`onResume` 检测到已授权即续装（30 分钟 TTL、文件缺失自动失效、进程被回收后同样生效）；`installApk` 合并权限判断并回传 `started`/`needsPermission`/`store`，Dart 侧不再各自判断权限。
+- **更新检测误报「已是最新版本」**：GitHub Releases 请求曾拼到词库域名返回 404；改用独立 `createGitHubApiDio()` 且保留 `/releases` 的 rc 分流，rc.12 端到端验证；桌面端安装自杀竞态随 rc.14 修复，不记为待办。
 
 ### 验证摘要
 
