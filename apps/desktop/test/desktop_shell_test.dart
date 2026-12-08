@@ -230,6 +230,9 @@ void main() {
       iconAsset: 'assets/tray/tray_32.png',
       iconIsTemplate: false,
       onProcessExit: () async => processExitCount += 1,
+      // 平台判断注入为恒真：真实行为由默认 Platform.isMacOS 决定，
+      // 测试平台（Linux/macOS）无关地验证兜底路径。
+      shouldFallbackExit: () => true,
     );
 
     await controller.start();
@@ -240,6 +243,29 @@ void main() {
             'quit 必须补 SystemNavigator.pop（这里用注入函数验证路径）');
     expect(window.destroyed, isTrue);
     expect(tray.destroyed, isTrue);
+  });
+
+  test('退出兜底：谓词为 false 时不触发进程结束动作（Windows 无需兜底）', () async {
+    final window = _FakeWindowPort();
+    final tray = _FakeTrayPort();
+    var processExitCount = 0;
+    final controller = DesktopShellController(
+      router: AppRouter(),
+      window: window,
+      tray: tray,
+      labels: zhLabels,
+      iconAsset: 'assets/tray/tray_32.png',
+      iconIsTemplate: false,
+      onProcessExit: () async => processExitCount += 1,
+      shouldFallbackExit: () => false,
+    );
+
+    await controller.start();
+    await controller.quit();
+
+    expect(processExitCount, 0,
+        reason: 'Windows 的 destroy 销毁 HWND 后进程自然退出，不需要兜底');
+    expect(window.destroyed, isTrue);
   });
 
   test('托盘创建失败时解除关闭拦截，避免窗口只能隐藏、无法恢复', () async {

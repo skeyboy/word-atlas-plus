@@ -59,6 +59,11 @@ class TrayMenuLabels {
   int get hashCode => Object.hash(open, today, atlas, quit);
 }
 
+/// 是否需要退出兜底的默认实现：仅 macOS（destroy 只关窗不终止进程）。
+///
+/// 抽成顶层函数是为了给构造参数提供默认值，同时便于测试注入。
+bool _defaultFallbackExit() => Platform.isMacOS;
+
 /// 桌面外壳的动作分发：菜单、关闭窗口、托盘点击恢复、退出。
 ///
 /// 平台细节全在端口后面；这里只做「一件事」：把用户动作翻译成
@@ -72,13 +77,15 @@ class DesktopShellController {
     required String iconAsset,
     required bool iconIsTemplate,
     Future<void> Function()? onProcessExit,
+    bool Function()? shouldFallbackExit,
   }) : _router = router,
        _window = window,
        _tray = tray,
        _labels = labels,
        _iconAsset = iconAsset,
        _iconIsTemplate = iconIsTemplate,
-       _onProcessExit = onProcessExit;
+       _onProcessExit = onProcessExit,
+       _shouldFallbackExit = shouldFallbackExit ?? _defaultFallbackExit;
 
   final AppRouter _router;
   final WindowPort _window;
@@ -89,6 +96,10 @@ class DesktopShellController {
   /// 退出兜底的进程结束动作，默认 macOS 用 [SystemNavigator.pop]。
   /// 可注入以便单测断言；生产代码不传。
   final Future<void> Function()? _onProcessExit;
+
+  /// 是否需要退出兜底：默认仅 macOS（destroy 只关窗不终止进程）。
+  /// 抽成谓词注入以便测试平台无关。
+  final bool Function() _shouldFallbackExit;
 
   TrayMenuLabels _labels;
   bool _started = false;
@@ -162,7 +173,7 @@ class DesktopShellController {
     await _window.setPreventClose(false);
     await _tray.destroy();
     await _window.destroy();
-    if (Platform.isMacOS) {
+    if (_shouldFallbackExit()) {
       await (_onProcessExit ?? SystemNavigator.pop)();
     }
   }
