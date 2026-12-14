@@ -1,4 +1,4 @@
-# word-atlas-plus 长期笔记（精简版 2026-12-04）
+# word-atlas-plus 长期笔记（精简版 2026-12-14）
 
 ## 定位与结构
 「词光 Word Atlas Plus」= 开源词光（IELTS 7298 词/插画/英美发音/FSRS）的模块化 Flutter 重构。PC（macOS/Windows）与 mobile（iOS/Android）为独立宿主，业务在 packages 复用。
@@ -13,6 +13,7 @@
 ## 高频不变量（踩坑记录）
 - freezed 4：`abstract class with _$X`；Retrofit part 为 `.g.dart`，返回类型用非前缀 core 类型。
 - 路由：跨包由宿主显式 PageRouteInfo；主 tab 子路由必须小写 `path`（`path:'atlas'`），否则深链/Redirect 失效；**AppRouter 只能用 `appRouterProvider` 的唯一实例**（每帧 `AppRouter()` 会重建 Navigator）；切 tab 用 `navigatePath`/`setActiveIndex`，禁用 `pushPath`。回归 `apps/*/test/router_{paths,stability}_test.dart`。
+- 启动页（批次 22）：`StartupRoute` 独立根路由 `path:'/startup'` + `initial:true`；倒计时结束 `replaceAll([MainRoute()])` 出栈（返回不回启动页）。**MainShell 必须显式 `path:'/'`**（不再是 initial 时 auto_route 生成 `/MainShell`，tab 深链全挂）。**auto_route 的 `initial` 不参与正常冷启动**（location=`'/'` 直接 matcher 解析），靠两端 `router.config(deepLinkBuilder: startupDeepLinkBuilder)` 拦截首次根路径改道到 StartupRoute，具体路径深链跳过启动页直达。启动页组件在 ui_kit，`startupDurationProvider` 默认 Duration.zero（测试放行），main override 2 秒。widget test 里 replaceAll 后旧页有转场残留 ~6 帧，断言"启动页消失"用导航栈而非瞬时 finder。黄金表顶层路由含 Startup、MainShell path `'/'`。**进度/数字类动画必须在 AnimatedBuilder 的 builder 内部算值**——在 `build()` 里算好再被闭包捕获会导致整段冻结（真机曾出现倒计时恒为 2、进度环不动，`packages/ui_kit/test/startup_splash_test.dart` 是门禁）。**本地无 `android/key.properties` 时 release 用 debug 签名，与 CI 包签名冲突只能卸载重装**；mobile pubspec 无 version 字段，本地构建须显式传 `--build-number`（否则默认 code 1，覆盖不了旧包）。真机时序验证用 `screenrecord` + `ffmpeg fps=4,tile=5x4` 抽帧网格，单张 screencap 有 0.5s 级延迟易误判。
 - 进度键 `word-atlas:v2:<datasetId>`；`progress.datasetId` 必须恒等于 `progressDatasetId(settings.dataset)`，否则导入的进度重启后消失并覆盖别的词库。备份导入一律并入当前词库（不隐式切换）；契约 `app='word-atlas'`、外层/进度 version=2，不支持版本拒绝且零改动；门禁唯一入口 `progress_guard.dart`（`load()` 与 `_backupKind` 接入仍是待办）；测试必须断言真实 SP 键。
 - 只读导出：`canExportBackup`/`exportBackupSnapshot()`；只读单库导出拒绝。
 - 内容授权：release/AOT 默认关闭远程正文，需 `--dart-define=CONTENT_LICENSE=granted`；线上 private JSON 只能经 ContentPolicy 门控，禁止入库。

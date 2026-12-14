@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
 import 'package:word_atlas_feature_atlas/feature_atlas.dart';
 import 'package:word_atlas_feature_books/feature_books.dart';
 import 'package:word_atlas_feature_learn/feature_learn.dart';
@@ -6,8 +9,35 @@ import 'package:word_atlas_feature_me/feature_me.dart';
 import 'package:word_atlas_feature_practice/feature_practice.dart';
 import 'package:word_atlas_feature_reading/feature_reading.dart';
 import 'package:word_atlas_feature_today/feature_today.dart';
+import 'package:word_atlas_ui_kit/ui_kit.dart';
 
 import 'shell.dart';
+
+/// 启动页：根栈 initial 路由，冷启动先于含 tabbar 的 MainShell 显示。
+///
+/// 倒计时结束（见 [StartupSplashPage]）后通过 [StartupGate] 用 `replaceAll`
+/// 把启动页替换成 MainShell——启动页不留在导航栈里，进入 tabbar 后按返回键
+/// 不会回到启动页。
+class StartupRoute extends PageRouteInfo<void> {
+  const StartupRoute() : super(name);
+
+  static const String name = 'Startup';
+  static PageInfo page = PageInfo(name, builder: (_) => const StartupGate());
+}
+
+/// 把 [StartupSplashPage] 的完成回调接到 router：`replaceAll` 而非 `push`。
+class StartupGate extends StatelessWidget {
+  const StartupGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StartupSplashPage(
+      onFinished: () => unawaited(
+        context.router.replaceAll(<PageRouteInfo>[const MainRoute()]),
+      ),
+    );
+  }
+}
 
 /// 显式路由类：跨 package 的 @RoutePage 由各 feature 维护，宿主在此聚合。
 class MainRoute extends PageRouteInfo<void> {

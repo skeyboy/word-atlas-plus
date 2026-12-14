@@ -419,6 +419,77 @@ void main() {
     );
   });
 
+  testWidgets('冷启动先显示启动页，倒计时中不进 tabbar', (tester) async {
+    // deepLinkBuilder 是 FutureOr：首帧后需多 pump 几帧让 navigateAll 落定。
+    // 时长给足 30s，保证整段断言期间倒计时不会结束。
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          startupDurationProvider.overrideWithValue(const Duration(seconds: 30)),
+        ],
+        child: const WordAtlasApp(),
+      ),
+    );
+    await settle(tester);
+    expect(find.byType(StartupSplashPage), findsOneWidget);
+    expect(find.byType(MainShell), findsNothing);
+  });
+
+  testWidgets('倒计时结束进入 tabbar，启动页被 replaceAll 移出栈', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          startupDurationProvider.overrideWithValue(const Duration(milliseconds: 120)),
+        ],
+        child: const WordAtlasApp(),
+      ),
+    );
+    await settle(tester, frames: 2);
+    expect(find.byType(StartupSplashPage), findsOneWidget);
+
+    // 推进超过倒计时：replaceAll 进入 MainShell，启动页消失。
+    await settle(tester, frames: 8);
+    expect(find.byType(MainShell), findsOneWidget);
+    expect(find.byType(StartupSplashPage), findsNothing);
+
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(WordAtlasApp)),
+      listen: false,
+    ).read(appRouterProvider);
+    // 关键契约：导航栈里没有 Startup（replaceAll 而非 push）。
+    expect(
+      router.stack.any((p) => p.routeData.name == 'Startup'),
+      isFalse,
+      reason: '启动页必须被 replaceAll 移出栈，否则返回键会回到启动页',
+    );
+    expect(router.pageCount, 1);
+    expect(router.currentPath, '/');
+
+    // 在 tabbar 里按系统返回也不会回到启动页。
+    unawaited(router.maybePopTop());
+    await settle(tester);
+    expect(find.byType(StartupSplashPage), findsNothing);
+  });
+
+  testWidgets('启动页 override 为零时长时首帧即放行到 tabbar', (tester) async {
+    final container = await pumpApp(tester);
+    // 导航栈在首帧就已替换为 MainShell；页面转场动画会短暂残留旧页 widget，
+    // 故这里断言栈与最终页面，而非 widget 的瞬时数量。
+    final router = container.read(appRouterProvider);
+    expect(router.stack.map((p) => p.routeData.name), ['MainShell']);
+    expect(router.currentPath, '/');
+    await settle(tester, frames: 4);
+    expect(find.byType(StartupSplashPage), findsNothing);
+    expect(find.byType(MainShell), findsOneWidget);
+  });
+
+  test('深链 /startup 可独立解析到启动页路由', () {
+    final router = AppRouter();
+    final match = router.matcher.match('/startup');
+    expect(match, isNotNull);
+    expect(match!.last.name, 'Startup');
+  });
+
   test('路由表与 desktop 共享同一张黄金表（含 tab 顺序与 path 约定）', () {
     final router = AppRouter();
 
@@ -427,7 +498,8 @@ void main() {
       for (final r in pageRoutes) r.name: r.path,
     };
     expect(top, {
-      'MainShell': '',
+      'Startup': '/startup',
+      'MainShell': '/',
       'Learn': '/learn',
       'Settings': '/settings',
       'Books': '/books',
@@ -437,9 +509,14 @@ void main() {
       'Listening': '/listen/:id/:chapter',
     });
 
-    final shell = pageRoutes.first;
+    // 启动页是唯一 initial 根路由；MainShell 退为普通根路由，冷启动先显示启动页。
+    final startup = pageRoutes.first;
+    expect(startup.name, 'Startup');
+    expect(startup.initial, isTrue);
+    expect(startup.path, '/startup');
+    final shell = pageRoutes[1];
     expect(shell.name, 'MainShell');
-    expect(shell.initial, isTrue);
+    expect(shell.initial, isFalse);
     expect(
       [for (final c in shell.children ?? const <AutoRoute>[]) c.name],
       ['Today', 'Atlas', 'Read', 'Practice', 'Me'],

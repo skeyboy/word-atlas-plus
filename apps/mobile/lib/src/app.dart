@@ -65,7 +65,8 @@ class WordAtlasApp extends ConsumerWidget {
               ),
             );
           },
-          routerConfig: router.config(),
+          // 冷启动（根路径）先走启动页；带路径的深链直达目标页。
+          routerConfig: router.config(deepLinkBuilder: startupDeepLinkBuilder),
         ),
       ),
     );

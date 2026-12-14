@@ -33,6 +33,8 @@ Future<void> main() async {
         updateInstallerProvider.overrideWithValue(
           DesktopUpdateInstaller(platform),
         ),
+        // 冷启动停留 2 秒的启动页；测试默认 Duration.zero 立即放行。
+        startupDurationProvider.overrideWithValue(kStartupSplashDuration),
       ],
       child: const DesktopShellBootstrap(child: WordAtlasApp()),
     ),

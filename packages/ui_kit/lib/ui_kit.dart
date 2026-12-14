@@ -8,6 +8,7 @@ export 'src/widgets/pronunciation_bar.dart';
 export 'src/widgets/heatmap.dart';
 export 'src/widgets/starlight_splash.dart';
 export 'src/widgets/starlight_splash_logic.dart';
+export 'src/startup/startup_splash.dart';
 export 'src/state/app_providers.dart';
 export 'src/state/illus_style.dart';
 export 'src/state/word_prefetch.dart';

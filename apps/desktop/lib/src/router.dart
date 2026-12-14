@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:word_atlas_feature_books/feature_books.dart';
@@ -21,9 +23,14 @@ final appRouterProvider = Provider<AppRouter>((ref) => AppRouter());
 class AppRouter extends RootStackRouter {
   @override
   List<AutoRoute> get routes => [
+    // 启动页作为独立 initial 路由：冷启动先显示启动页，倒计时结束由
+    // StartupGate 用 replaceAll 进入 MainShell（启动页不出栈，返回回不去）。
+    AutoRoute(page: StartupRoute.page, path: '/startup', initial: true),
+    // MainShell 必须显式声明 '/'：它不再是 initial，auto_route 不会自动给它
+    // 生成根路径；不写会得到 '/MainShell'，导致 /atlas 等 tab 深链失效。
     AutoRoute(
       page: MainRoute.page,
-      initial: true,
+      path: '/',
       children: [
         AutoRoute(page: TodayRoute.page, initial: true),
         // 子路由显式声明小写路径：auto_route 默认用 PascalCase 的 route name，
@@ -48,6 +55,23 @@ class AppRouter extends RootStackRouter {
     // 旧「星图」tab 的深链入口统一收敛到图鉴的星图视图。
     RedirectRoute(path: '/galaxy', redirectTo: '/atlas?view=galaxy'),
   ];
+}
+
+/// 冷启动（平台默认根路径 `/`）改走启动页；带路径的深链原样放行。
+///
+/// auto_route 的 `initial` 只在「无法解析初始 location」时生效，正常冷启动
+/// location 是 `/`，会被解析成 MainShell，启动页不显示。这里在 delegate 的
+/// deepLinkBuilder 层拦截首次根路径 deep link 到 StartupRoute。
+FutureOr<DeepLink> startupDeepLinkBuilder(PlatformDeepLink deepLink) {
+  if (deepLink.initial && _isRootLocation(deepLink.path)) {
+    return DeepLink.single(const StartupRoute());
+  }
+  return deepLink;
+}
+
+bool _isRootLocation(String path) {
+  final trimmed = path.trim();
+  return trimmed.isEmpty || trimmed == '/' || trimmed == '//';
 }
 
 /// 全屏聆听页适配器：与 BookDetail/Chapter 一样，args 供应用内跳转、
