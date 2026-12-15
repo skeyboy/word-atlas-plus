@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:word_atlas_core/core.dart';
+
+import 'recovery_snapshot.dart';
 
 /// 备份的种类。
 enum BackupKind {
@@ -74,7 +77,13 @@ class _BackupParse {
 /// 进入只读，期间所有写路径短路，避免当前版本静默降级后覆盖不可逆的数据。
 @LazySingleton(as: ProgressStore)
 class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
-  LocalProgressStore();
+  /// [recovery] 为可选的影子备份存储：默认 null 时行为与历史版本完全一致
+  /// （大量单测以无参构造运行）。宿主 DI 注入真实实现后启用跨卸载恢复。
+  LocalProgressStore({RecoverySnapshotStore? recovery})
+      : _recovery = recovery;
+
+  /// 影子备份端口。读/写失败由实现内部吞掉，这里只负责编排。
+  final RecoverySnapshotStore? _recovery;
 
   SharedPreferences? _prefs;
 
@@ -172,6 +181,47 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     if (isPrivateDataset(_settings.dataset)) {
       await switchDataset(progressDatasetId(_settings.dataset));
     }
+    // 全新安装（本地无进度/设置）时从影子快照恢复，先于对外暴露进度。
+    await _restoreFromSnapshotIfPristine(prefs);
+  }
+
+  /// 全新安装判定：磁盘上既无设置键，也无任何 `word-atlas:v2:` 进度键。
+  /// 只有在此状态下才允许影子恢复，避免覆盖用户主动清空/已有进度。
+  bool _isPristine(SharedPreferences prefs) =>
+      !prefs.containsKey(_settingsKey) &&
+      !prefs.getKeys().any((key) => key.startsWith('word-atlas:v2:'));
+
+  Future<void> _restoreFromSnapshotIfPristine(SharedPreferences prefs) async {
+    final recovery = _recovery;
+    if (recovery == null || !_isPristine(prefs)) return;
+    final String? json;
+    try {
+      json = await recovery.readSnapshot();
+    } catch (_) {
+      return;
+    }
+    if (json == null || json.isEmpty) return;
+    try {
+      // importAndSave 复用既有版本门禁与零改动校验；非法快照返回 false。
+      final ok = await importAndSave(json);
+      if (ok && _readOnly == ProgressReadOnlyReason.none) {
+        // 分组快照含 settings，导入只更新内存，这里补齐落盘，避免下次又
+        // 走恢复路径；单库快照的 dataset 强制对齐当前词库，同样要落盘。
+        await saveSettings(_settings);
+      }
+    } catch (_) {
+      // 快照损坏或任何异常都不得阻断启动；内存/磁盘已由 importAndSave 保证
+      // 拒绝时零改动。
+    }
+  }
+
+  /// 把当前全部词库进度 + 设置的分组快照镜像到影子存储。
+  /// 只读期间跳过：此时磁盘原文由更高版本写入或畸形，导出会是空进度，
+  /// 不能拿它覆盖快照里可能完好的数据。
+  Future<void> _mirrorSnapshot() async {
+    final recovery = _recovery;
+    if (recovery == null || _readOnly != ProgressReadOnlyReason.none) return;
+    await recovery.writeSnapshot(exportAllBackups());
   }
 
   @override
@@ -180,6 +230,8 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     _progress = progress;
     final prefs = await _instance();
     await prefs.setString(_keyFor(progress.datasetId), jsonEncode(progress.toJson()));
+    // 影子备份不阻塞主流程：无插件/受限目录时插件调用可能挂起或变慢。
+    unawaited(_mirrorSnapshot());
   }
 
   @override
@@ -188,6 +240,8 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     _settings = settings;
     final prefs = await _instance();
     await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+    // 影子备份不阻塞主流程：无插件/受限目录时插件调用可能挂起或变慢。
+    unawaited(_mirrorSnapshot());
   }
 
   /// 切换词库：先把当前进度写回自身键，再从目标词库键载入。
@@ -219,6 +273,9 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     _progress = const Progress().copyWith(datasetId: _progress.datasetId);
     final prefs = await _instance();
     await prefs.remove(key);
+    // 同步镜像：用户主动清空后快照里该词库键消失，重装才不会错误恢复旧数据。
+    // 影子备份不阻塞主流程：无插件/受限目录时插件调用可能挂起或变慢。
+    unawaited(_mirrorSnapshot());
   }
 
   /// 用户确认放弃只读保护：仅清标志，不落盘；后续 save 才会覆盖。
@@ -458,6 +515,10 @@ class LocalProgressStore implements ProgressStore, ProgressReadOnlyGuard {
     } else {
       await saveProgress(_progress);
     }
+    // 分组导入走 _writeDatasets 直写多库键，不经过 saveProgress，
+    // 这里统一镜像一次确保快照覆盖所有词库；单库重复镜像是幂等的。
+    // 影子备份不阻塞主流程：无插件/受限目录时插件调用可能挂起或变慢。
+    unawaited(_mirrorSnapshot());
     return true;
   }
 

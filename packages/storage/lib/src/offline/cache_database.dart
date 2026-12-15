@@ -4,7 +4,8 @@ import 'package:drift/backends.dart';
 import 'package:drift/drift.dart' show OpeningDetails;
 import 'package:drift/native.dart';
 import 'package:drift_flutter/drift_flutter.dart';
-import 'package:path_provider/path_provider.dart';
+
+import '../recovery_snapshot.dart';
 
 /// 离线缓存的本地数据库（schema v1）。
 ///
@@ -35,19 +36,24 @@ class CacheDatabase {
   /// 内存库，仅供测试与一次性统计使用。
   CacheDatabase.memory() : this(NativeDatabase.memory());
 
-  /// 打开应用支持目录下 `offline/offline.sqlite`。
+  /// 打开持久隐藏根目录下 `offline/offline.sqlite`。
   ///
+  /// 该根由 [persistentRootDirectory] 提供（`<Documents>/.word-atlas`）：
+  /// 桌面端 app 删除后离线库保留，重装可直接复用；移动端仍在沙盒内。
   /// 目录与 `books-cache/` 平级、独立成根，避免被 `CachedBooksSource.clearCache`
   /// 整删（见方案 §3.4）。宿主 DI 注册在 P2 落地，本批次只提供工厂。
-  factory CacheDatabase.open({String fileName = 'offline.sqlite'}) {
+  factory CacheDatabase.open({
+    String fileName = 'offline.sqlite',
+    Future<Directory> Function()? rootDirectory,
+  }) {
     return CacheDatabase(
       driftDatabase(
         name: fileName,
         native: DriftNativeOptions(
           databaseDirectory: () async {
-            final support = await getApplicationSupportDirectory();
+            final root = await (rootDirectory ?? persistentRootDirectory)();
             final dir = Directory(
-              '${support.path}${Platform.pathSeparator}offline',
+              '${root.path}${Platform.pathSeparator}offline',
             );
             if (!dir.existsSync()) await dir.create(recursive: true);
             return dir;

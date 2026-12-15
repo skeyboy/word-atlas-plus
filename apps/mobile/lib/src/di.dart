@@ -28,7 +28,11 @@ Future<void> configureDependencies() async {
 
   // ---- storage ----
   if (!appLocator.isRegistered<ProgressStore>()) {
-    final store = LocalProgressStore();
+    // 影子备份：进度 + 设置的分组快照写入持久隐藏目录。移动端该目录在应用
+    // 沙盒内，卸载会被清除，仅作同版本内的数据损坏兜底（桌面端才跨卸载）。
+    final store = LocalProgressStore(
+      recovery: const DocumentsRecoverySnapshotStore(),
+    );
     appLocator.registerLazySingleton<ProgressStore>(() => store);
     appLocator.registerLazySingleton<LocalProgressStore>(() => store);
   }

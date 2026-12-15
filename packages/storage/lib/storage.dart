@@ -1,6 +1,7 @@
 export 'src/books_cache.dart';
 export 'src/books_cache_host.dart';
 export 'src/local_progress_store.dart';
+export 'src/recovery_snapshot.dart';
 export 'src/local_wordbook_store.dart';
 export 'src/offline/cache_database.dart';
 export 'src/offline/cache_rows.dart';

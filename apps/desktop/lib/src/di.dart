@@ -29,7 +29,11 @@ Future<void> configureDependencies() async {
 
   // ---- storage ----
   if (!appLocator.isRegistered<ProgressStore>()) {
-    final store = LocalProgressStore();
+    // 影子备份：进度 + 设置的分组快照写入 `<用户 Documents>/.word-atlas`，
+    // 桌面端 app 删除后仍存在，重装全新启动时自动恢复。
+    final store = LocalProgressStore(
+      recovery: const DocumentsRecoverySnapshotStore(),
+    );
     appLocator.registerLazySingleton<ProgressStore>(() => store);
     appLocator.registerLazySingleton<LocalProgressStore>(() => store);
   }
