@@ -28,6 +28,7 @@ void main() {
     expect(appLocator.isRegistered<ProgressStore>(), isTrue);
     expect(appLocator.isRegistered<LocalProgressStore>(), isTrue);
     expect(appLocator.isRegistered<BooksStore>(), isTrue);
+    expect(appLocator.isRegistered<UpdateArtifactRegistry>(), isTrue);
     expect(appLocator.isRegistered<Dio>(), isTrue);
     expect(appLocator.isRegistered<AtlasApi>(), isTrue);
     expect(appLocator.isRegistered<BooksApi>(), isTrue);

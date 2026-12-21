@@ -67,6 +67,9 @@ final updateSourceProvider = Provider<UpdateSource>(
 final updateDownloaderProvider = Provider<UpdateDownloader>(
   (ref) => appLocator<UpdateDownloader>(),
 );
+final updateArtifactRegistryProvider = Provider<UpdateArtifactRegistry>(
+  (ref) => appLocator<UpdateArtifactRegistry>(),
+);
 final updatePreferencesProvider = Provider<UpdatePreferences>(
   (ref) => appLocator<UpdatePreferences>(),
 );
@@ -108,6 +111,13 @@ class UpdateController extends Notifier<UpdateState> {
 
       final current = (await PackageInfo.fromPlatform()).version;
       state = state.copyWith(currentVersion: current);
+      // 本次检测已确认当前版本：顺手清理「当前版本已安装」的旧包。
+      // 失败不影响更新检测，用 try/catch 隔离。
+      try {
+        await ref.read(updateArtifactRegistryProvider).cleanupInstalled(current);
+      } on Object {
+        // 清理是善后，绝不能阻断更新检测。
+      }
       final source = ref.read(updateSourceProvider);
       final includePrerelease = RegExp(
         r'-|rc',
@@ -161,16 +171,30 @@ class UpdateController extends Notifier<UpdateState> {
       clearMessage: true,
     );
     try {
-      final path = await ref
-          .read(updateDownloaderProvider)
-          .download(
-            asset,
-            onProgress: (received, total) {
-              final p = total <= 0 ? 0.0 : received / total;
-              state = state.copyWith(progress: p.clamp(0.0, 1.0));
-            },
-          );
+      final registry = ref.read(updateArtifactRegistryProvider);
+      final current = state.currentVersion;
+      // 优先复用已下载且校验通过的包（重启后依然有效），不重复下载。
+      var path = current.isEmpty
+          ? null
+          : await registry.findReusable(asset, current);
+      if (path == null) {
+        path = await ref
+            .read(updateDownloaderProvider)
+            .download(
+              asset,
+              onProgress: (received, total) {
+                final p = total <= 0 ? 0.0 : received / total;
+                state = state.copyWith(progress: p.clamp(0.0, 1.0));
+              },
+            );
+      }
       state = state.copyWith(progress: 1);
+      // 登记下载产物：装到目标版本后，下次启动的 check 会清理它。
+      try {
+        await registry.record(asset, release.version, path);
+      } on Object {
+        // 登记失败不影响本次安装。
+      }
       return await ref.read(updateInstallerProvider).install(path, release);
     } on Object catch (e) {
       state = state.copyWith(

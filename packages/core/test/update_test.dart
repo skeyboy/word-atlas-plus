@@ -18,6 +18,13 @@ void main() {
       expect(tryParseVersion('nope'), isNull);
     });
 
+    test('两段补位只补末段，不误伤主版本相同子串', () {
+      expect(tryParseVersion('1.1')?.toString(), '1.1.0');
+      expect(tryParseVersion('2.2')?.toString(), '2.2.0');
+      expect(tryParseVersion('1.2-rc.3')?.toString(), '1.2.0-rc.3');
+      expect(tryParseVersion('1.0+7')?.toString(), '1.0.0+7');
+    });
+
     test('正式版 > 预发布；预发布按序号比较', () {
       expect(isNewerVersion('1.0.0-rc.7', '1.0.0-rc.8'), isTrue);
       expect(isNewerVersion('1.0.0-rc.8', '1.0.0-rc.7'), isFalse);
@@ -32,6 +39,24 @@ void main() {
     test('非法版本不误报', () {
       expect(isNewerVersion('bad', '1.0.0'), isFalse);
       expect(isNewerVersion('1.0.0', 'bad'), isFalse);
+    });
+  });
+
+  group('isUpdateInstalled', () {
+    test('当前版本不低于包版本才算已安装', () {
+      expect(isUpdateInstalled('1.0.0-rc.22', '1.0.0-rc.21'), isTrue);
+      expect(isUpdateInstalled('1.0.0-rc.22', '1.0.0-rc.22'), isTrue);
+      expect(isUpdateInstalled('1.0.0-rc.21', '1.0.0-rc.22'), isFalse);
+      expect(isUpdateInstalled('1.0.0', '1.0.0-rc.22'), isTrue);
+    });
+
+    test('非法版本保守返回 false，不误删安装包', () {
+      expect(isUpdateInstalled('bad', '1.0.0'), isFalse);
+      expect(isUpdateInstalled('1.0.0', 'bad'), isFalse);
+    });
+
+    test('build metadata 不参与判定', () {
+      expect(isUpdateInstalled('1.0.0+7', '1.0.0+8'), isTrue);
     });
   });
 

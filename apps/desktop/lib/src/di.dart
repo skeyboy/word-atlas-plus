@@ -42,6 +42,12 @@ Future<void> configureDependencies() async {
       () => BooksStore(appLocator<ProgressStore>()),
     );
   }
+  // 更新包登记：持久目录里的已下载包按版本复用/清理。
+  if (!appLocator.isRegistered<UpdateArtifactRegistry>()) {
+    appLocator.registerLazySingleton<UpdateArtifactRegistry>(
+      () => LocalUpdateArtifactRegistry(),
+    );
+  }
   if (!appLocator.isRegistered<WordbookStore>()) {
     appLocator.registerLazySingleton<WordbookStore>(
       () => LocalWordbookStore(),

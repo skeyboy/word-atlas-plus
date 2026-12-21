@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:word_atlas_core/core.dart';
+
+import 'recovery_snapshot.dart';
+import 'update_artifact_registry.dart';
 
 /// 下载失败；消息可直接展示给用户。
 class UpdateDownloadException implements Exception {
@@ -15,49 +17,72 @@ class UpdateDownloadException implements Exception {
   String toString() => message;
 }
 
-/// 基于 dio 的更新包下载器：下载到临时目录并做 sha256 校验。
+/// 基于 dio 的更新包下载器（桌面端与 iOS 使用）。
 ///
-/// 只用临时目录，不写应用文档目录：安装包是一次性产物，装完即可丢弃；
-/// 校验不通过时删除文件，避免下次误用坏包。
+/// 下载到持久目录 `<persistentRoot>/updates/`，由 LocalUpdateArtifactRegistry
+/// 登记与复用：app 重启后已下载且校验通过的包仍有效，不必重新下载；
+/// 只有装到对应版本后才清理。校验不通过时删除文件，避免下次误用坏包。
+///
+/// 注意：这里不再「下载前先删旧文件」——同路径文件会被 dio 覆盖写，
+/// 复用判定交给 registry，避免误删还没安装的完好包。
 @LazySingleton(as: UpdateDownloader)
 class DioUpdateDownloader implements UpdateDownloader {
-  DioUpdateDownloader(this._dio);
+  DioUpdateDownloader(
+    this._dio, {
+    Future<String> Function(UpdateAsset asset)? pathResolver,
+  }) : _pathResolver = pathResolver;
 
   final Dio _dio;
+  final Future<String> Function(UpdateAsset asset)? _pathResolver;
+
+  Future<String> _resolvePath(UpdateAsset asset) async {
+    final resolver = _pathResolver;
+    if (resolver != null) return resolver(asset);
+    final root = await persistentRootDirectory();
+    final dir = Directory(
+      '${root.path}${Platform.pathSeparator}'
+      '${LocalUpdateArtifactRegistry.kUpdatesSubDirectory}',
+    );
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    return '${dir.path}${Platform.pathSeparator}'
+        '${LocalUpdateArtifactRegistry.fileNameFor(asset)}';
+  }
 
   @override
   Future<String> download(
     UpdateAsset asset, {
     void Function(int received, int total)? onProgress,
   }) async {
-    final dir = await getTemporaryDirectory();
-    final safeName = asset.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    final path = '${dir.path}${Platform.pathSeparator}update-$safeName';
+    final path = await _resolvePath(asset);
     final file = File(path);
-    if (await file.exists()) await file.delete();
-
+    // 临时分片：下载失败/校验失败时只删分片，不破坏可能仍有效的旧包。
+    final part = File('$path.part');
     try {
+      if (part.existsSync()) await part.delete();
       await _dio.download(
         asset.url,
-        path,
+        part.path,
         onReceiveProgress: onProgress,
         options: Options(
           followRedirects: true,
           receiveTimeout: const Duration(minutes: 5),
         ),
       );
-      final bytes = await file.readAsBytes();
+      final bytes = await part.readAsBytes();
       if (asset.sha256 != null && !verifySha256(bytes, asset.sha256)) {
-        await file.delete();
+        await part.delete();
         throw const UpdateDownloadException('安装包校验失败，已丢弃该文件');
       }
+      // 原子替换：先删目标再改名，避免留下半截文件。
+      if (file.existsSync()) await file.delete();
+      await part.rename(path);
       return path;
     } on UpdateDownloadException {
       rethrow;
     } on Object catch (e) {
-      if (await file.exists()) {
+      if (part.existsSync()) {
         try {
-          await file.delete();
+          await part.delete();
         } on Object {
           // 清理失败不影响错误上报。
         }

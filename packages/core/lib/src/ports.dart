@@ -108,6 +108,33 @@ abstract interface class UpdateDownloader {
   });
 }
 
+/// 已下载安装包的持久化登记端口。
+///
+/// 安装包下载到持久目录（重启后仍有效），在此登记「资产 → 目标版本 → 路径」。
+/// 复用与清理都以版本为准：仅当本地包校验通过且目标版本高于当前版本时才复用；
+/// 仅当当前版本已不低于包版本（说明对应版本已装上）时才清理。
+abstract interface class UpdateArtifactRegistry {
+  /// 找一个可复用、校验通过的已下载包路径；没有返回 null。
+  ///
+  /// [currentVersion] 是当前运行版本，用于避免复用已安装版本对应的旧包。
+  Future<String?> findReusable(
+    UpdateAsset asset,
+    String currentVersion,
+  );
+
+  /// 登记一个下载完成并通过校验的包。
+  Future<void> record(UpdateAsset asset, String version, String path);
+
+  /// 清理「当前版本已不低于其目标版本」的旧包，返回清理的文件数。
+  ///
+  /// 安装成功后 app 会被替换/重启，新版本启动时调用本方法，
+  /// 即可删掉那些确实已安装对应的安装包。
+  Future<int> cleanupInstalled(String currentVersion);
+
+  /// 登记包与实际文件不符（损坏/缺失）时丢弃，避免后续误用。
+  Future<void> discard(String path);
+}
+
 /// 更新检测日期与「忽略此版本」的本地持久化端口。
 abstract interface class UpdatePreferences {
   /// 上次检测日期 `yyyy-MM-dd`，空串表示从未检测。

@@ -54,6 +54,30 @@ class _FakeDownloader implements UpdateDownloader {
   }
 }
 
+class _FakeRegistry implements UpdateArtifactRegistry {
+  String? reusable;
+  final List<(UpdateAsset, String, String)> recorded = <(UpdateAsset, String, String)>[];
+  String? cleanedAt;
+
+  @override
+  Future<String?> findReusable(UpdateAsset asset, String currentVersion) async =>
+      reusable;
+
+  @override
+  Future<void> record(UpdateAsset asset, String version, String path) async {
+    recorded.add((asset, version, path));
+  }
+
+  @override
+  Future<int> cleanupInstalled(String currentVersion) async {
+    cleanedAt = currentVersion;
+    return 0;
+  }
+
+  @override
+  Future<void> discard(String path) async {}
+}
+
 class _FakeInstaller implements UpdateInstaller {
   int calls = 0;
 
@@ -103,6 +127,7 @@ void main() {
   late _FakePrefs prefs;
   late _FakeDownloader downloader;
   late _FakeInstaller installer;
+  late _FakeRegistry registry;
   late ProviderContainer container;
 
   setUp(() {
@@ -110,12 +135,14 @@ void main() {
     prefs = _FakePrefs();
     downloader = _FakeDownloader();
     installer = _FakeInstaller();
+    registry = _FakeRegistry();
     container = ProviderContainer(
       overrides: [
         updateSourceProvider.overrideWithValue(source),
         updatePreferencesProvider.overrideWithValue(prefs),
         updateDownloaderProvider.overrideWithValue(downloader),
         updateInstallerProvider.overrideWithValue(installer),
+        updateArtifactRegistryProvider.overrideWithValue(registry),
         updatePlatformProvider.overrideWithValue(UpdatePlatform.android),
       ],
     );
@@ -174,6 +201,25 @@ void main() {
     expect(state.progress, 1);
     expect(downloader.calls, 2);
     expect(installer.calls, 1);
+  });
+
+  test('check 拿到当前版本后清理已安装的旧包', () async {
+    source.release = release;
+    await controller().check();
+    expect(registry.cleanedAt, '1.0.0');
+  });
+
+  test('有可复用包时跳过下载，但仍登记并交给安装器', () async {
+    source.release = release;
+    await controller().check();
+
+    registry.reusable = '/persistent/update.apk';
+    final outcome = await controller().install();
+    expect(outcome, UpdateInstallOutcome.needsRestart);
+    expect(downloader.calls, 0, reason: '有已下载包不应重复下载');
+    expect(installer.calls, 1);
+    expect(registry.recorded, hasLength(1));
+    expect(registry.recorded.single.$2, '1.0.1');
   });
 
   test('force 检测绕过「今天已检测」与「忽略此版本」', () async {

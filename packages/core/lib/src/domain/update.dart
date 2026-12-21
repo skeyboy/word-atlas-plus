@@ -32,6 +32,30 @@ abstract class UpdateAsset with _$UpdateAsset {
   }) = _UpdateAsset;
 }
 
+/// 一份已下载到本机的安装包元数据。
+///
+/// 由 UpdateArtifactRegistry 持久化：下载成功后登记，安装到对应版本后清理。
+/// 目的是让安装包在 app 重启后仍可复用，直到「对应的版本确实装上」才删除。
+@freezed
+abstract class UpdateArtifact with _$UpdateArtifact {
+  const factory UpdateArtifact({
+    /// 下载的资产文件名（与 UpdateAsset.name 一致，用于匹配同一次更新）。
+    required String assetName,
+
+    /// 该包对应的目标版本（UpdateRelease.version）。
+    required String version,
+
+    /// 本地文件路径。
+    required String path,
+
+    /// 下载时的 sha256（与资产一致时用于复用前校验）。
+    String? sha256,
+
+    /// 登记时间（毫秒 epoch），仅用于排序与排障。
+    required int savedAt,
+  }) = _UpdateArtifact;
+}
+
 /// 一次可安装的更新版本。
 @freezed
 abstract class UpdateRelease with _$UpdateRelease {
@@ -63,13 +87,39 @@ Version? tryParseVersion(String raw) {
     text = text.substring(1);
   }
   // semver 要求三段；历史版本号偶尔写成 1.0，补 0 而不是拒绝更新检测。
-  final parts = text.split('+')[0].split('-')[0].split('.');
-  if (parts.length == 2) text = text.replaceFirst(parts[1], '${parts[1]}.0');
+  // 必须重建整段版本号：用 replaceFirst 会把主版本里的相同子串也替换掉
+  // （例如 1.1 → 1.0.1），因此按段拆分后精确补位。
+  final build = text.contains('+') ? text.substring(text.indexOf('+')) : '';
+  final withoutBuild = text.substring(0, text.length - build.length);
+  final split = withoutBuild.split('-');
+  final nums = split.first.split('.');
+  if (nums.length == 2) {
+    final prerelease = split.length > 1 ? '-${split.sublist(1).join('-')}' : '';
+    text = '${nums[0]}.${nums[1]}.0$prerelease$build';
+  }
   try {
     return Version.parse(text);
   } on FormatException {
     return null;
   }
+}
+
+/// 下载包对应的版本是否已经被安装（即当前版本 ≥ 包版本）。
+///
+/// 用于「安装成功后才清理安装包」的判定：仅当当前运行版本不低于包版本，
+/// 才认为该包已被消费、可以安全删除。任一版本无法解析时返回 false，
+/// 宁可保留安装包也不误删。build metadata 不参与比较（同版本不同 build 视为已安装）。
+bool isUpdateInstalled(String currentVersion, String packageVersion) {
+  final current = tryParseVersion(currentVersion);
+  final package = tryParseVersion(packageVersion);
+  if (current == null || package == null) return false;
+  Version clean(Version v) => Version(
+        v.major,
+        v.minor,
+        v.patch,
+        pre: v.preRelease.isEmpty ? null : v.preRelease.join('.'),
+      );
+  return clean(current) >= clean(package);
 }
 
 /// [latest] 是否严格新于 [current]。

@@ -130,9 +130,20 @@ sha256sum -c SHA256SUMS.txt
   - Windows：Inno Setup `/VERYSILENT /NORESTART /CLOSEAPPLICATIONS`，UAC 不可绕过，完成后提示重启。
   - macOS：不自动挂载/复制未签名 dmg，打开 Finder 后由用户右键打开并拖入 Applications（Gatekeeper）。
   - Android：`REQUEST_INSTALL_PACKAGES` 是特殊权限，先检查/引导「安装未知应用」，再通过 `FileProvider` content URI 交给系统安装器。无权限时原生把待装包路径写入 `word_atlas_update` 偏好并跳设置页，用户授权返回前台后由 `onResume` 续装（30 分钟内有效），不需要用户重新走一遍更新流程；进程被回收时也能在下次启动 `onResume` 补完。
-  - Android 后台下载约定：APK 先落到设备本地临时目录，切后台不中断；进程被回收后重新进入复用未完成文件并续传，sha256 校验失败立即删除临时包、不交给安装器。重复点击与前台 / 后台进度门禁见 `docs/verification.md` §30.2–30.5（实现与真机验证随本批收尾）。
+  - Android 后台下载约定：APK 由系统 `DownloadManager` 下载到应用专属目录，切后台 / 进程被回收都不中断；同 URL 的活动任务会被原生复用，sha256 校验失败立即删包、不交给安装器。重复点击与前台 / 后台进度门禁见 `docs/verification.md` §30.2–30.5。
   - iOS：不能自行安装 IPA，只打开发布页 / App Store 引导。
 - 更新弹框正文使用可滚动 `SingleChildScrollView` + `ConstrainedBox(maxHeight)`，长 release notes 不会把操作按钮挤出屏幕；用户可选择更新、稍后或忽略版本。
+
+### 更新包生命周期（持久化 / 复用 / 清理）
+
+三平台统一由 `UpdateArtifactRegistry` 管理已下载安装包的元数据，满足「**重启后已下载的包依然有效，直到对应的版本确实装上才清理**」：
+
+- **落盘位置**：桌面端与 iOS 由 `DioUpdateDownloader` 下载到持久目录 `<persistentRoot>/updates/`（桌面在用户根目录 `.word-atlas`，见 `docs/recovery-snapshot.md`；移动端在沙盒 Documents）；Android 由 `DownloadManager` 落到应用专属下载目录。下载走 `*.part` 分片 + 原子替换，校验失败只删分片，不破坏可能仍有效的旧包。
+- **登记**：下载并校验通过后 `controller.install()` 调 `record(asset, version, path)`，把「资产名 → 目标版本 → 路径 → sha256」写入本地清单 `word-atlas:update:artifacts`（不进备份）。
+- **复用**：再次更新时 `controller.install()` 先 `findReusable(asset, currentVersion)`——文件存在、sha256 匹配、且目标版本高于当前版本（`isUpdateInstalled` 判定）时直接用本地包，不重复下载。app 重启后清单与文件都还在，因此已下载的包跨重启有效。
+- **清理**：每天首次检测拿到当前版本后，controller 调 `cleanupInstalled(currentVersion)`——仅删除「当前版本已不低于其目标版本」（= 对应版本已安装）的包并移除清单项；更高版本、尚未安装的包会保留。非法版本保守不清理。
+- 清单损坏按空处理、单包 IO 失败不影响其它包与更新主流程；所有 registry 调用都在 controller 内 `try/catch` 隔离。
+- 端到端验证：`flutter test scripts/verify_update_artifact_test.dart`，覆盖「下载 → 重启复用 → 安装后清理 → 未安装版本保留」。
 
 ## 已知边界
 
