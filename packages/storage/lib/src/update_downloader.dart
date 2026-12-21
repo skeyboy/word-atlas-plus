@@ -7,6 +7,9 @@ import 'package:word_atlas_core/core.dart';
 import 'recovery_snapshot.dart';
 import 'update_artifact_registry.dart';
 
+/// 解析更新包落盘路径的回调（injectable 无法解析内联函数类型，需 typedef）。
+typedef UpdateArtifactPathResolver = Future<String> Function(UpdateAsset asset);
+
 /// 下载失败；消息可直接展示给用户。
 class UpdateDownloadException implements Exception {
   const UpdateDownloadException(this.message);
@@ -29,11 +32,11 @@ class UpdateDownloadException implements Exception {
 class DioUpdateDownloader implements UpdateDownloader {
   DioUpdateDownloader(
     this._dio, {
-    Future<String> Function(UpdateAsset asset)? pathResolver,
+    UpdateArtifactPathResolver? pathResolver,
   }) : _pathResolver = pathResolver;
 
   final Dio _dio;
-  final Future<String> Function(UpdateAsset asset)? _pathResolver;
+  final UpdateArtifactPathResolver? _pathResolver;
 
   Future<String> _resolvePath(UpdateAsset asset) async {
     final resolver = _pathResolver;

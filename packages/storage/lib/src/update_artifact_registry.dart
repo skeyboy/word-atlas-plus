@@ -7,6 +7,9 @@ import 'package:word_atlas_core/core.dart';
 
 import 'recovery_snapshot.dart';
 
+/// 解析更新包持久目录的回调（injectable 无法解析内联函数类型，需 typedef）。
+typedef UpdateArtifactDirectoryResolver = Future<Directory> Function();
+
 /// 已下载安装包的持久化登记。
 ///
 /// 清单存 SharedPreferences（键 [kArtifactsKey]），文件落在持久目录
@@ -26,7 +29,7 @@ import 'recovery_snapshot.dart';
 class LocalUpdateArtifactRegistry implements UpdateArtifactRegistry {
   LocalUpdateArtifactRegistry({
     SharedPreferences? prefs,
-    Future<Directory> Function()? updatesDirectory,
+    UpdateArtifactDirectoryResolver? updatesDirectory,
   })  : _prefs = prefs,
         _updatesDirectory = updatesDirectory;
 
